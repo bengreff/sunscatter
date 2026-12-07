@@ -27,6 +27,10 @@ needless_range_loop = "allow"
 # Bevy is slow unoptimized; optimize dependencies even in dev builds.
 [profile.dev.package."*"]
 opt-level = 3
+# Dependencies' debug info is rarely needed and was most of target/debug (owner, 2026-11-14).
+debug = false
 
 [profile.dev]
 opt-level = 1
+# Line tables keep backtraces readable without the full debug-info objects (owner, 2026-11-14).
+debug = "line-tables-only"
