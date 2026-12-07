@@ -14,10 +14,13 @@
 //!   production defaults, provenance) and units (serial, seed, variation,
 //!   wear).
 //! * [`calibration`]: targets, records and the log (D134).
+//! * [`network`]: one netlist per domain (D133): elements with terminals,
+//!   nets of joined terminals, islands. Structure only, no solvers.
 
 pub mod calibration;
 pub mod design;
 pub mod mount;
+pub mod network;
 pub mod param;
 pub mod shape;
 pub mod types;
