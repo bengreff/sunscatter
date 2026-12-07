@@ -2,7 +2,21 @@
 
 A SessionStart hook loads this file automatically after `/clear` or at startup. It is kept current by `/handoff`.
 
-*Updated 2026-11-10 by sun (the Director's worker). **From 2026-11-02 sunscatter is managed by the Director** (owner). Design session 1 (the craft data model) is consolidated; design session 2 (time and warp) runs with the Director (`docs/design/foundation/session-2-time-warp.md`, the Director's, untracked). The tree is clean apart from untracked files that are not the worker's (`chatGPT/`, `codex-research/`, three in `archive/v0.1/`, the session-2 file).*
+*Updated 2026-12-07 by the lead session (owner-directed this week; see below). Before that, 2026-11-10 by sun (the Director's worker). **From 2026-11-02 sunscatter is managed by the Director** (owner). Design session 1 (the craft data model) is consolidated; design session 2 (time and warp) runs with the Director (`docs/design/foundation/session-2-time-warp.md`, the Director's, untracked). The tree is clean apart from untracked files that are not the worker's (`chatGPT/`, `codex-research/`, three in `archive/v0.1/`, the session-2 file).*
+
+## This week (owner, 2026-12-07): Falcon 1 to orbit by Friday 2026-12-11
+
+**This session leads** (owner, 2026-12-07; not the Director this week): one lead plus up to 3 agents, up to ~60% of the weekly usage limit. Goals by Friday 2026-12-11:
+1. **A full Falcon 1 orbital flight**: Flight 4 (RatSat, 28 Sep 2008) is now the first calibration vehicle, replacing Electron in D134 (amend D134 tonight). Built only from generic part types and parameters, flown by its own flight software in a headless mission test.
+2. **The generalized ship model**: D130-D136 built (spec `technical/craft-data-model.md`; module map steps 2-3).
+3. **Full spec physics** (owner's choice over a Falcon-1-only subset): the D133 networks at the spec's fidelity.
+
+Design session with the owner the evening of 2026-12-07. Preliminary agents launched 13:30 (none commit docs; none push):
+- FALCON1-DATA (Sonnet): `docs/vehicles/falcon1.md`, the Flight 4 data sheet (its own State at the top).
+- PHYSICS (Opus): `docs/technical/network-solvers.md` plus two spikes (fluid properties: CoolProp vs offline tables, bit-identical Mac vs backhouse; CEA tables for Merlin 1C and Kestrel). Brief: [brief-physics.md](brief-physics.md).
+- CORE (Opus): the new types beside the old ones in `sim` (local commits through a private index, not pushed). Brief: [brief-core.md](brief-core.md).
+
+Not pushed yet: e7ca90e and 70bbfee (the 2026-11-14 owner note's disk fixes: line-table debug info, none for dependencies, none in the pre-push mirror). The first code push rebuilds the mirror cold: run it in the background with `df -h` over ~15 GB. Disk was 22 GB free on 2026-12-07 (measured), under the 30 GB rule.
 
 ## State
 
@@ -42,4 +56,5 @@ DROPPED (owner, 2026-11-03): the ~50 defaults in [owner-questions.md](owner-ques
 - **A vessel's first warp-stop check (+60 s, `systems::STEP`) only records the risks it starts with** (`Watch::primed`): a test that breaks something before then gets no stop.
 - **A linker error `Undefined symbols … _anon.….llvm`** is a corrupt incremental cache: `cargo clean -p sim`.
 - **Disk:** keep ≥ 30 GB free; the pre-push mirror's `target/prepush/target` grew to ~45 GB in a night (delete it under the pre-push lock when no push runs; the next push rebuilds it).
+- **Stale build artifacts:** clear now and then with `cargo clean --profile dev` (or `cargo sweep` if installed); 13 `libsyn` rlibs were in `debug/deps` on 2026-11-14.
 - egui's proportional font lacks ▲ ▼ ▸ →: use ⏶ ⏷. egui areas default to 400 px tall: set the max height before a scroll area.
