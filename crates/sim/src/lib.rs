@@ -18,6 +18,7 @@ pub mod chute;
 pub mod comms;
 pub mod contact;
 pub mod craft;
+pub mod craft_model;
 pub mod ephem;
 pub mod fluids;
 pub mod forces;
