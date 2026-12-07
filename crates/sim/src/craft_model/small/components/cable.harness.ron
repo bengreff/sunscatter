@@ -1,0 +1,17 @@
+// A wiring harness carrying a power line and a data bus, sized freely.
+(
+    id: "cable.harness",
+    family: "cable",
+    version: 1,
+    make: Parametric,
+    params: [
+        (name: "length", class: Geometry, kind: Number(unit: "m", min: Fixed(0.1), max: Fixed(100.0))),
+        (name: "mass", class: Geometry, kind: Number(unit: "kg", min: Fixed(0.01), max: Fixed(100.0))),
+    ],
+    envelope: Cylinder(radius: Lit(0.02), length: Param("length")),
+    mass: Param("mass"),
+    elements: [
+        (name: "power", domain: Power, role: Link, model: "wire", terminals: ["a", "b"]),
+        (name: "data", domain: Data, role: Link, model: "bus", terminals: ["a", "b"]),
+    ],
+)

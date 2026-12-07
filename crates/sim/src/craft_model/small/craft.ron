@@ -1,0 +1,14 @@
+// The test rocket on the craft model's types: a tank and an engine joined
+// ring to ring, the stage's mass a made-up published value (test).
+(
+    name: "Test rocket (craft model)",
+    parts: [
+        (id: "tank", design: "test-tank", operational: {"lower_fill": 0.95, "upper_fill": 0.95}),
+        (id: "engine", design: "test-engine"),
+    ],
+    joints: [(a: ("tank", "bottom"), b: ("engine", "mount"))],
+    groups: {
+        "stage": (parts: ["tank", "engine"],
+                  targets: [(quantity: "dry_mass", value: 300.0, source: "test: a made-up published stage mass")]),
+    },
+)

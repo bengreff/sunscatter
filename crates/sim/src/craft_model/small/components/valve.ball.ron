@@ -1,0 +1,19 @@
+// An on/off ball valve (type catalog: valve.ball), sized freely (ruling 2).
+(
+    id: "valve.ball",
+    family: "valve",
+    version: 1,
+    make: Parametric,
+    params: [
+        (name: "diameter", class: Geometry, kind: Number(unit: "m", min: Fixed(0.003), max: Fixed(0.5))),
+        (name: "mass", class: Geometry, kind: Number(unit: "kg", min: Fixed(0.01), max: Fixed(200.0))),
+        (name: "state", class: Operational, kind: Choice(["open", "closed"]), default: "closed"),
+    ],
+    envelope: Sphere(radius: Param("diameter")),
+    mass: Param("mass"),
+    elements: [
+        (name: "valve", domain: Fluids, role: Link, model: "valve", terminals: ["in", "out"]),
+        (name: "actuator", domain: Data, role: Node, model: "actuator", terminals: ["bus"]),
+    ],
+    failures: [(name: "stuck", kind: Fatigue)],
+)

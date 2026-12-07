@@ -136,7 +136,8 @@ fn number(uf: &mut UnionFind, n: usize) -> Vec<u32> {
 }
 
 /// A terminal in a part's data: `<element>.<terminal>` of the part's own
-/// elements, `<component>:<element>.<terminal>` of a component's.
+/// elements, `<component>:<element>.<terminal>` of a component's (the
+/// component by its name, or by the name of a slot that holds only it).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TermRef {
     pub component: Option<String>,

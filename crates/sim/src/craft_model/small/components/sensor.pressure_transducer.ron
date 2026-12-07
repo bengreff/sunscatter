@@ -1,0 +1,19 @@
+// A pressure transducer (type catalog: pressure_transducer): a tap on a
+// fluid volume and a reading on the data bus. Parametric; the fixture uses
+// a named design of it too (both paths of spec 16.18).
+(
+    id: "sensor.pressure_transducer",
+    family: "sensor",
+    version: 1,
+    make: Parametric,
+    params: [
+        (name: "range", class: Geometry, kind: Number(unit: "Pa", min: Fixed(1.0e4), max: Fixed(1.0e8))),
+        (name: "mass", class: Geometry, kind: Number(unit: "kg", min: Fixed(0.01), max: Fixed(5.0))),
+    ],
+    envelope: Cylinder(radius: Lit(0.015), length: Lit(0.08)),
+    mass: Param("mass"),
+    elements: [
+        (name: "tap", domain: Fluids, role: Node, model: "pressure_tap", terminals: ["port"]),
+        (name: "out", domain: Data, role: Node, model: "sensor", terminals: ["bus"]),
+    ],
+)

@@ -1,0 +1,39 @@
+// A liquid bipropellant engine: its chamber is a node of the fluid network
+// (the engine table reads its inlets, ruling 16); its valves and controller
+// are components. Test data for craft_model::small; ranges are placeholders (E).
+(
+    id: "engine.liquid_bipropellant",
+    family: "engine",
+    version: 1,
+    nodes: ["engine.liquid.small"],
+    shape: Engine,
+    params: [
+        (name: "chamber_radius", class: Geometry, kind: Number(unit: "m", min: Fixed(0.02), max: Fixed(1.0))),
+        (name: "chamber_length", class: Geometry, kind: Number(unit: "m", min: Fixed(0.05), max: Fixed(2.0))),
+        (name: "throat_radius", class: Geometry, kind: Number(unit: "m", min: Fixed(0.01), max: Fixed(0.8))),
+        (name: "exit_radius", class: Geometry, kind: Number(unit: "m", min: Fixed(0.02), max: Fixed(3.0))),
+        (name: "nozzle_length", class: Geometry, kind: Number(unit: "m", min: Fixed(0.05), max: Fixed(5.0))),
+        (name: "wall", class: Geometry, kind: Number(unit: "m", min: Fixed(0.0005), max: Fixed(0.02))),
+        (name: "mount_diameter", class: Geometry, kind: Number(unit: "m", min: Fixed(0.1), max: Fixed(12.0))),
+        (name: "oxidizer", class: Geometry, kind: Choice(["LOX", "N2O4"])),
+        (name: "fuel", class: Geometry, kind: Choice(["RP-1", "LH2", "CH4", "MMH"])),
+        (name: "material", class: Production, kind: Material(["niobium-c103", "inconel-718", "copper-narloy-z"]), default: "niobium-c103"),
+    ],
+    surfaces: [
+        (name: "mount", anchor: "mount", mount: Ring(diameter: Param("mount_diameter"), class: L2), ports: [
+            (name: "ox", kind: Fluid, medium: Param("oxidizer"), clock_deg: 0.0, offset: Lit(0.3), terminal: "ox_valve:valve.in"),
+            (name: "fuel", kind: Fluid, medium: Param("fuel"), clock_deg: 180.0, offset: Lit(0.3), terminal: "fuel_valve:valve.in"),
+            (name: "power", kind: Power, medium: Lit("28V"), clock_deg: 270.0, offset: Lit(0.4), terminal: "controller:power.in"),
+            (name: "data", kind: Data, medium: Lit("RS-422"), clock_deg: 90.0, offset: Lit(0.4), terminal: "controller:bus.port"),
+        ]),
+    ],
+    slots: [
+        (name: "ox_valve", fits: ["valve.*"], region: Volume, min: 1, max: 1),
+        (name: "fuel_valve", fits: ["valve.*"], region: Volume, min: 1, max: 1),
+        (name: "controller", fits: ["computer.*"], region: Volume, min: 1, max: 1),
+    ],
+    elements: [
+        (name: "chamber", domain: Fluids, role: Node, model: "chamber", terminals: ["ox_in", "fuel_in"]),
+    ],
+    failures: [(name: "burn-through", kind: Melt)],
+)

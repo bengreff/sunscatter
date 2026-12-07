@@ -1,0 +1,7 @@
+// The test engine's controller: a designed component (ruling 2).
+(
+    id: "test-ecu",
+    of: "computer.engine_controller",
+    geometry: {"channels": 2, "mass": 4.0},
+    rated: {"power": (value: 30.0, spread: 0.0)},
+)

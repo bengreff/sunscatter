@@ -1,0 +1,47 @@
+// A cylindrical liquid tank with a common bulkhead: one part, two fluid
+// volumes (ruling 17). Test data for the craft model's first fixture
+// (craft_model::small); ranges are placeholders (E), not calibrated.
+(
+    id: "tank.cylindrical",
+    family: "tank",
+    version: 1,
+    nodes: ["tankage.ground.small", "tankage.common_bulkhead"],
+    shape: Tank,
+    params: [
+        (name: "diameter", class: Geometry,
+         kind: Number(unit: "m", min: Fixed(0.3), max: ByLevel(field: "F5", table: [(1.0, 4.0), (3.0, 12.0)]))),
+        (name: "length", class: Geometry, kind: Number(unit: "m", min: Fixed(0.5), max: Fixed(60.0))),
+        (name: "dome_ratio", class: Geometry, kind: Number(unit: "1", min: Fixed(0.3), max: Fixed(1.0)), default: 0.707),
+        (name: "bulkhead", class: Geometry, kind: Number(unit: "1", min: Fixed(0.05), max: Fixed(0.95))),
+        (name: "wall", class: Geometry, kind: Number(unit: "m", min: Fixed(0.0005), max: Fixed(0.05))),
+        // The fluid each compartment is designed for: fixed by the design.
+        (name: "lower_fluid", class: Geometry, kind: Choice(["LOX", "RP-1", "LH2", "CH4"])),
+        (name: "upper_fluid", class: Geometry, kind: Choice(["LOX", "RP-1", "LH2", "CH4"])),
+        (name: "material", class: Production, kind: Material(["al-2219", "al-li-2195", "al-li-2198"]), default: "al-2219"),
+        (name: "lower_fill", class: Operational, kind: Number(unit: "1", min: Fixed(0.0), max: Fixed(1.0)), default: 0.0),
+        (name: "upper_fill", class: Operational, kind: Number(unit: "1", min: Fixed(0.0), max: Fixed(1.0)), default: 0.0),
+    ],
+    surfaces: [
+        (name: "top", anchor: "top", mount: Ring(diameter: Param("diameter"), class: L2), ports: [
+            (name: "power", kind: Power, medium: Lit("28V"), clock_deg: 90.0, offset: Lit(0.4), terminal: "harness:power.a"),
+            (name: "data", kind: Data, medium: Lit("RS-422"), clock_deg: 270.0, offset: Lit(0.4), terminal: "harness:data.a"),
+        ]),
+        (name: "bottom", anchor: "bottom", mount: Ring(diameter: Param("diameter"), class: L2), ports: [
+            (name: "ox", kind: Fluid, medium: Param("lower_fluid"), clock_deg: 0.0, offset: Lit(0.3), terminal: "lower.outlet"),
+            (name: "fuel", kind: Fluid, medium: Param("upper_fluid"), clock_deg: 180.0, offset: Lit(0.3), terminal: "feed_line:line.b"),
+            (name: "power", kind: Power, medium: Lit("28V"), clock_deg: 90.0, offset: Lit(0.4), terminal: "harness:power.b"),
+            (name: "data", kind: Data, medium: Lit("RS-422"), clock_deg: 270.0, offset: Lit(0.4), terminal: "harness:data.b"),
+        ]),
+    ],
+    slots: [
+        // The upper compartment's line down past the lower one.
+        (name: "feed_line", fits: ["line.*", "conduit.*"], region: Volume, min: 0, max: 1),
+        (name: "sensors", fits: ["sensor.*"], region: Wall, min: 0, max: 8),
+        (name: "harness", fits: ["cable.*"], region: Wall, min: 0, max: 1),
+    ],
+    elements: [
+        (name: "lower", domain: Fluids, role: Node, model: "volume", terminals: ["outlet", "pressurant", "vent", "sense"]),
+        (name: "upper", domain: Fluids, role: Node, model: "volume", terminals: ["outlet", "pressurant", "vent", "sense"]),
+    ],
+    failures: [(name: "burst", kind: Burst), (name: "buckle", kind: Buckle)],
+)

@@ -1,0 +1,7 @@
+// A named design of a parametric component (spec 16.18's other path).
+(
+    id: "test-transducer",
+    of: "sensor.pressure_transducer",
+    geometry: {"range": 1.0e6, "mass": 0.3},
+    labels: {"mass": E("test value")},
+)

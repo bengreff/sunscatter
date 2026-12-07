@@ -14,13 +14,24 @@
 //!   production defaults, provenance) and units (serial, seed, variation,
 //!   wear).
 //! * [`calibration`]: targets, records and the log (D134).
+//! * [`file`]: the craft file (designs, joints, production choices,
+//!   groups); [`load`]: RON loading, errors naming the file and field.
+//! * [`build`]: craft file and library to a built craft: placed parts,
+//!   surfaces, components, port pairs, networks, the calibration log.
+//! * [`small`]: the first fixture, a two-part test rocket.
 //! * [`network`]: one netlist per domain (D133): elements with terminals,
 //!   nets of joined terminals, islands. Structure only, no solvers.
 
+pub mod build;
 pub mod calibration;
 pub mod design;
+pub mod file;
+pub mod load;
 pub mod mount;
 pub mod network;
 pub mod param;
 pub mod shape;
+pub mod small;
+#[cfg(test)]
+mod tests;
 pub mod types;

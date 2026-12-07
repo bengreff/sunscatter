@@ -1,0 +1,26 @@
+// The test rocket's engine: about 100 kN class (E), a niobium chamber and
+// nozzle, two ball valves and a controller. Every value is a test value (E).
+(
+    id: "test-engine",
+    of: "engine.liquid_bipropellant",
+    geometry: {
+        "chamber_radius": 0.12, "chamber_length": 0.3, "throat_radius": 0.06, "exit_radius": 0.3,
+        "nozzle_length": 0.8, "wall": 0.002, "mount_diameter": 1.2, "oxidizer": "LOX", "fuel": "RP-1",
+    },
+    rated: {"thrust_vac": (value: 1.0e5, spread: 0.01), "isp_vac": (value: 300.0, spread: 0.005)},
+    production: (
+        params: {"material": "niobium-c103"},
+        fills: {
+            "ox_valve": [(name: "ox_valve", pick: Sized(of: "valve.ball", params: {"diameter": 0.05, "mass": 2.0}))],
+            "fuel_valve": [(name: "fuel_valve", pick: Sized(of: "valve.ball", params: {"diameter": 0.05, "mass": 2.0}))],
+            "controller": [(name: "controller", pick: Design("test-ecu"))],
+        },
+        routes: [
+            ("ox_valve:valve.out", "chamber.ox_in"),
+            ("fuel_valve:valve.out", "chamber.fuel_in"),
+            ("controller:bus.port", "ox_valve:actuator.bus"),
+            ("controller:bus.port", "fuel_valve:actuator.bus"),
+        ],
+    ),
+    labels: {"thrust_vac": E("test value"), "isp_vac": E("test value")},
+)

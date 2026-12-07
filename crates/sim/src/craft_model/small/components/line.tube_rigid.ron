@@ -1,0 +1,15 @@
+// A rigid tube (type catalog: line.tube_rigid), sized freely (ruling 2).
+(
+    id: "line.tube_rigid",
+    family: "line",
+    version: 1,
+    make: Parametric,
+    params: [
+        (name: "diameter", class: Geometry, kind: Number(unit: "m", min: Fixed(0.003), max: Fixed(1.0))),
+        (name: "length", class: Geometry, kind: Number(unit: "m", min: Fixed(0.05), max: Fixed(80.0))),
+        (name: "mass", class: Geometry, kind: Number(unit: "kg", min: Fixed(0.01), max: Fixed(500.0))),
+    ],
+    envelope: Cylinder(radius: Param("diameter"), length: Param("length")),
+    mass: Param("mass"),
+    elements: [(name: "line", domain: Fluids, role: Link, model: "line", terminals: ["a", "b"])],
+)

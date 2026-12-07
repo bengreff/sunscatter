@@ -1,0 +1,25 @@
+// The test rocket's tank: LOX below the common bulkhead, RP-1 above, the
+// RP-1 line down past the LOX. Every value is a test value (E).
+(
+    id: "test-tank",
+    of: "tank.cylindrical",
+    geometry: {
+        "diameter": 1.2, "length": 6.0, "dome_ratio": 0.707, "bulkhead": 0.6, "wall": 0.003,
+        "lower_fluid": "LOX", "upper_fluid": "RP-1",
+    },
+    rated: {"burst_pressure": (value: 6.0e5, spread: 0.03)},
+    production: (
+        params: {"material": "al-2219"},
+        fills: {
+            "feed_line": [(name: "fuel_line", pick: Sized(of: "line.tube_rigid", params: {"diameter": 0.05, "length": 4.0, "mass": 3.0}))],
+            "sensors": [(name: "lox_pressure", pick: Design("test-transducer"))],
+            "harness": [(name: "harness", pick: Sized(of: "cable.harness", params: {"length": 6.5, "mass": 2.0}))],
+        },
+        routes: [
+            ("upper.outlet", "fuel_line:line.a"),
+            ("lower.sense", "lox_pressure:tap.port"),
+            ("lox_pressure:out.bus", "harness:data.b"),
+        ],
+    ),
+    labels: {"diameter": E("test value"), "wall": E("test value"), "burst_pressure": E("test value")},
+)
