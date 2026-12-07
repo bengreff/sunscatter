@@ -24,7 +24,7 @@ The owner's answers tonight ([interview-2026-10-30-roadmap.md](../interviews/int
 
 You continue from ONEKIND-3's State. Your name is ONEKIND-4; your target dir is `target/agents/onekind4`: start warm with `mv target/agents/onekind3 target/agents/onekind4`. Running now:
 - **PLANNER-3** ([brief-planner.md](brief-planner.md)) moves the game's planner, `predict_tests` and `landing::model` onto nodes, and MCP's `set_plan` (`game::agent`). It says in its State when nothing needs the open-loop burn law any more.
-- **INTERFACE** ([brief-interface.md](../../plans/brief-interface.md)) works in `game::systems_screen` and `game::interface`. Before you edit a game test file there, check `git status` for its uncommitted changes; if it has some, do other work first.
+- **INTERFACE** ([brief-interface.md](brief-interface.md)) works in `game::systems_screen` and `game::interface`. Before you edit a game test file there, check `git status` for its uncommitted changes; if it has some, do other work first.
 
 The order:
 1. ONEKIND-3's Left 1, what remains: the sim unit tests, the examples that name the test craft, `GameCommand::SpawnTestShips` replaced by a developer MCP tool that spawns n craft of parts, then the game tests.

@@ -1,6 +1,6 @@
 # Warp invariance: the same course of events at every warp (D129)
 
-**Status: audit** (AUDIT, 2026-10-30, at 14c2a4d). This doc maps how every subsystem advances, whether frame-sized chunks give the same bits, where events are found, and where anything is decided from the warp. It proves what it can with `crates/sim/tests/warp_course.rs`. Nothing here is fixed yet: ADVANCE fixes the sim's side and LAYERS the warp stop ([brief-advance.md](../plans/brief-advance.md), [brief-layers.md](../plans/brief-layers.md)). The system: [motion](../systems/motion.md).
+**Status: audit** (AUDIT, 2026-10-30, at 14c2a4d). This doc maps how every subsystem advances, whether frame-sized chunks give the same bits, where events are found, and where anything is decided from the warp. It proves what it can with `crates/sim/tests/warp_course.rs`. Nothing here is fixed yet: ADVANCE fixes the sim's side and LAYERS the warp stop ([brief-advance.md](../archive/briefs/brief-advance.md), [brief-layers.md](../archive/briefs/brief-layers.md)). The system: [motion](../systems/motion.md).
 
 D129: "EXACTLY the same behavior at 100,000 warp as you would get at 1x warp." Only the player's input changes the course of events, and that input lands at the epoch of the frame it arrives in (the one accepted break, coarser at high warp). A craft's model is chosen by its state, never by the warp. Where a model cannot give the same events at high warp, the warp is restricted, and the model is not changed.
 

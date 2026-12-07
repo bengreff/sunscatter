@@ -1,6 +1,6 @@
 # Brief: SEQUENCE, the sequence bug sweep (2026-10-29)
 
-The owner's queue, item 2 ([interview-2026-10-29.md](../interviews/interview-2026-10-29.md); the bugs are listed in [open-issues.md](../../plans/open-issues.md), "From the night's review"). Follow [agent-rules.md](../../plans/agent-rules.md). Your name is SEQUENCE; your target dir is `target/agents/sequence`. The lead stays out of `crates/sim` while you run.
+The owner's queue, item 2 ([interview-2026-10-29.md](../interviews/interview-2026-10-29.md); the bugs are listed in [open-issues.md](../plans/open-issues.md), "From the night's review"). Follow [agent-rules.md](../../plans/agent-rules.md). Your name is SEQUENCE; your target dir is `target/agents/sequence`. The lead stays out of `crates/sim` while you run.
 
 ## The work, in order
 

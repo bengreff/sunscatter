@@ -4,11 +4,11 @@ The owner, 2026-10-31: "At least one agent should work on cleaning things up for
 
 D123 froze visual work until both flights fly. The owner's request is an exception for the interface (recorded in D123): access to information and controls, and the systems screen's two features. The look itself stays frozen: no restyling, no plume, cloud or terrain work.
 
-Follow [agent-rules.md](agent-rules.md). Your name is INTERFACE and your target dir is `target/agents/interface` (a cold start; you need a release build of the game for headless runs).
+Follow [agent-rules.md](../../plans/agent-rules.md). Your name is INTERFACE and your target dir is `target/agents/interface` (a cold start; you need a release build of the game for headless runs).
 
 Two other agents run at the same time:
-- **PLANNER-3** ([brief-planner.md](../archive/briefs/brief-planner.md)) moves the game's planner onto nodes: `game::planner`, `interface/menus/maneuver.rs`, the trajectory predictions, and MCP's `set_plan` in `game::agent`. Leave those files to it, and list what they need in your State.
-- **RESEARCH** ([brief-research.md](../archive/briefs/brief-research.md)) writes docs only.
+- **PLANNER-3** ([brief-planner.md](brief-planner.md)) moves the game's planner onto nodes: `game::planner`, `interface/menus/maneuver.rs`, the trajectory predictions, and MCP's `set_plan` in `game::agent`. Leave those files to it, and list what they need in your State.
+- **RESEARCH** ([brief-research.md](brief-research.md)) writes docs only.
 
 ONEKIND-4 starts later and moves the game's tests off the test craft (`menus/*` tests, `stage_bar/rows_tests`, `navball`, `saves`). Commit often, so it can work on top of you.
 
@@ -186,7 +186,7 @@ Small commits, each passing fmt, clippy and the game's tests you touched (`cargo
 - `step` and `run_until` wait (up to 5 real seconds) for the predicted path from their stop before answering, so an agent's reading after a stop is deterministic; `pause` does not wait.
 - The settings (orbits, controls, interface, visuals) are the player's preferences, not the flight, so MCP does not reach them; the agent reads and flies what the player reads and flies.
 
-**INTERFACE-7 (2026-10-31).** Did INTERFACE-6's Left 1–4: findings 47 and 48, the centre of mass, and the walk of every screen at HEAD (findings 49–53 in [interface-map.md](../technical/interface-map.md), found and fixed). Every commit passed fmt, clippy (game; sim too for 5cdf7df) and the game's touched modules' tests (137); 5cdf7df the estimate tests, with the whole sim suite left to the pre-push check (the machine at load 19). STATE-3 committed its open files mid-round; STATE-4 now runs beside.
+**INTERFACE-7 (2026-10-31).** Did INTERFACE-6's Left 1–4: findings 47 and 48, the centre of mass, and the walk of every screen at HEAD (findings 49–53 in [interface-map.md](../../technical/interface-map.md), found and fixed). Every commit passed fmt, clippy (game; sim too for 5cdf7df) and the game's touched modules' tests (137); 5cdf7df the estimate tests, with the whole sim suite left to the pre-push check (the machine at load 19). STATE-3 committed its open files mid-round; STATE-4 now runs beside.
 
 **Landed:**
 - 01f9556: finding 47, a battery's charge by one rule, `format::charge` (`amount`'s in Wh, kWh from 10 kWh, with its share, `format::share`, the tank inspector's share made one owner): the Power menu, the Electrical summary, the card's battery and batteries, the inspector ("1400/2000 Wh (70 %)").
@@ -215,7 +215,7 @@ Small commits, each passing fmt, clippy and the game's tests you touched (`cargo
 - Right after a switch or a load the Landing menu says "predicting the impact…" until that flight's first prediction, rather than "no impact predicted"; a craft without canopies reads "no parachutes aboard" in PARACHUTE.
 - A vessel is "Vessel 3" wherever the player reads it (the logs keep "#3"); a deleted piece reads "Vessel 3 deleted as debris: …".
 
-**INTERFACE-6 (2026-10-31), wrapped up at its context cap.** Did INTERFACE-5's Left 1–3 and the hunt for quantities shown by two rules (findings 41–48 in [interface-map.md](../technical/interface-map.md)); the walk of every screen (Left 4) is not done. Every commit passed fmt, clippy (game; sim too for 7a88c87) and the game's touched modules' tests; 7a88c87 also the whole sim suite. STATE-3 runs beside: it has sim files open (`estimate.rs` among them) and `stage_bar/icons.rs`, `staging/parts.rs`.
+**INTERFACE-6 (2026-10-31), wrapped up at its context cap.** Did INTERFACE-5's Left 1–3 and the hunt for quantities shown by two rules (findings 41–48 in [interface-map.md](../../technical/interface-map.md)); the walk of every screen (Left 4) is not done. Every commit passed fmt, clippy (game; sim too for 7a88c87) and the game's touched modules' tests; 7a88c87 also the whole sim suite. STATE-3 runs beside: it has sim files open (`estimate.rs` among them) and `stage_bar/icons.rs`, `staging/parts.rs`.
 
 **Landed:**
 - c18b1a5: ONEKIND-7's (d2) second half: `scene/ships.rs`' plain model, the test craft's colours and the flame of no engine; the RCS menu's `authority` is the craft's own (`Authority`, "no thruster blocks" without any); `FlightData::parts` gone (every page links into the systems screen); the systems screen's one-part message; stale comments.
@@ -238,7 +238,7 @@ Small commits, each passing fmt, clippy and the game's tests you touched (`cargo
 - The craft's mass now reads to the precision the tank sensors give (each of Dragon's unmeasured tanks anywhere from empty to full: "391 t", not a dash), as the staging bar did; the pad's launch mount is not counted in the craft's mass or dry mass.
 - A hypergolic engine's ignitions read "unlimited (hypergolic)" on the pad too; a limited engine's count stands, with "(the pad lights it)" while clamped (the pad's supply lights every engine's start then, `ShipState::apply`).
 
-**INTERFACE-5 (2026-10-31), wrapped up at its context cap.** Did INTERFACE-4's Left 1–4 in the brief's order of value: walked every screen again at HEAD (findings 32–43 in [interface-map.md](../technical/interface-map.md)), fixed what disagreed, then the first half of ONEKIND-7's (d2). Every commit passed fmt, clippy (sim and game) and the game's whole suite (485; 480 after 5d87517 deleted the test craft's tests); the g-load commit also the whole sim suite.
+**INTERFACE-5 (2026-10-31), wrapped up at its context cap.** Did INTERFACE-4's Left 1–4 in the brief's order of value: walked every screen again at HEAD (findings 32–43 in [interface-map.md](../../technical/interface-map.md)), fixed what disagreed, then the first half of ONEKIND-7's (d2). Every commit passed fmt, clippy (sim and game) and the game's whole suite (485; 480 after 5d87517 deleted the test craft's tests); the g-load commit also the whole sim suite.
 
 **Landed:**
 - ff0409a: MCP, a shot sent while another is in flight waits its turn, the calls behind it too (`session::starting`), the clock held between them. Finding 38 (INTERFACE-4's Left 4).
@@ -291,7 +291,7 @@ Small commits, each passing fmt, clippy and the game's tests you touched (`cargo
 - `get_vessel` gives both the predicted apsides (with their age) and the two-body ones now, rather than computing a fresh prediction on the call.
 - MCP refuses unknown argument names (strict), so a key a tool reads but does not list (`step`'s `id`) is refused too.
 
-**INTERFACE-3 (2026-10-31), wrapped up at its context cap.** Continued INTERFACE-2's "Left" (below), then walked the screens again in orbit (findings 21–26 in [interface-map.md](../technical/interface-map.md)) and took two items from PLANNER-4.
+**INTERFACE-3 (2026-10-31), wrapped up at its context cap.** Continued INTERFACE-2's "Left" (below), then walked the screens again in orbit (findings 21–26 in [interface-map.md](../../technical/interface-map.md)) and took two items from PLANNER-4.
 
 **Landed:**
 - 12d7faa: Settings, Saves and the help start below the PAUSED banner (it lay over Settings' title; `layout::page_place_in`, `help_place_in`); every scroll area shows a thin bar while its list is cut (`theme::scroll`: the Orbital's TARGET picker under Landing gave no sign it was there). Findings 21, 22.
@@ -362,7 +362,7 @@ Small commits, each passing fmt, clippy and the game's tests you touched (`cargo
 - 85bb56e: the systems screen. The thermal layer draws the thermal network: each skin cell by its own temperature with the cells' grid, and the interior nodes as cubes behind a longitudinal cut-away (a slider, half by default). The meshes come from the sim's own surface, cells and volume grid, and read one texel per cell and node. A click isolates a part: the rest are ghosted and the camera eases to frame it. Esc or × puts the layer view back as it was. The framing fits the view both ways (it cut the nose before). `shoot` takes `cut`.
 - the docs commit after them: `interface-map.md` (new), `systems-screen.md`, `flight-menus.md`, `systems/game.md`, `owners.md` rows, this State.
 
-**The map:** [interface-map.md](../technical/interface-map.md): every screen, piece of information and control with its key, click path and MCP tool, and 12 findings (9 fixed).
+**The map:** [interface-map.md](../../technical/interface-map.md): every screen, piece of information and control with its key, click path and MCP tool, and 12 findings (9 fixed).
 
 **Shots for the lead** (scratchpad `/private/tmp/claude-501/-Users-ben-sunscatter/7c5f130a-69ba-45d3-9965-ca858b31253e/scratchpad/interface/`):
 - before: `shots/pad_sys_thermal.png` (whole parts by their hottest), `shots/pad_sys_selected_before.png` (the MVac hidden inside the interstage), `shots/pad_cards.png` (overlapping cards), `shots/pad_pause.png` (PAUSED over the bar).

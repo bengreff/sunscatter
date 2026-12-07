@@ -1,15 +1,15 @@
 # Brief: FIXES3, the known gaps on the layers' split (2026-10-31)
 
-Eight known gaps, plus the hand-off's small items. Each is small, but most route through the ship software, so FIXES3 runs after LAYERS ([brief-layers.md](brief-layers.md)) has split `sim::systems::flight` into D128's layers. Read LAYERS' State first: it may have taken some of these (it was told to take the fail-safe if it was one line). Follow [agent-rules.md](agent-rules.md). Your name is FIXES3 and your target dir is `target/agents/fixes3`: start warm from the newest sim target the lead names. You are the only sim-wide agent running.
+Eight known gaps, plus the hand-off's small items. Each is small, but most route through the ship software, so FIXES3 runs after LAYERS ([brief-layers.md](brief-layers.md)) has split `sim::systems::flight` into D128's layers. Read LAYERS' State first: it may have taken some of these (it was told to take the fail-safe if it was one line). Follow [agent-rules.md](../../plans/agent-rules.md). Your name is FIXES3 and your target dir is `target/agents/fixes3`: start warm from the newest sim target the lead names. You are the only sim-wide agent running.
 
 ## Read first
 
-- D034, D105, D120 (simplified 2026-10-30), D123, D126, D128 in `docs/decisions.md`; the owner's answers in [interview-2026-10-30-roadmap.md](../archive/interviews/interview-2026-10-30-roadmap.md) (answers 6 and 8).
+- D034, D105, D120 (simplified 2026-10-30), D123, D126, D128 in `docs/decisions.md`; the owner's answers in [interview-2026-10-30-roadmap.md](../interviews/interview-2026-10-30-roadmap.md) (answers 6 and 8).
 - FIXES2's Left and Open (`docs/archive/briefs/brief-fixes2.md`), `docs/technical/software-layers.md`, `flight-software.md`, `comms.md`, `failure-modes.md`, `plumbing.md`.
 
 ## The work, in order
 
-**First, REVIEW's findings** ([review-2026-10-31.md](../technical/review-2026-10-31.md), ranked; #1 went to LAYERS-2):
+**First, REVIEW's findings** ([review-2026-10-31.md](../../technical/review-2026-10-31.md), ranked; #1 went to LAYERS-2):
 
 - **#2, `Vessel.ship` is always `Some`:** make it not optional. Its `None` arms (`vessel/ship.rs:149, 250, 462`, `ship_os/mod.rs:118`, `attitude.rs:295`, `split.rs:322`) still do the made-up path's work: perfect knowledge, no actuators, an infinite turn cap. A save without the `ship` key falls into them and skips the fit check.
 - **#3, the made-up engine as the thermal model's input** (`craft/build.rs:540`, `parts.rs:219`, `design.rs:101`): the thermal engine node comes from the catalog engines' own mounts. Delete `craft::engine::Engine`, `EngineFile`'s use as a combined spec, and `exhaust::of_engine` (no callers).

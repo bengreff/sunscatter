@@ -1,6 +1,6 @@
 # Brief: DEBRIS, controllable pieces and ballistic lumps (2026-10-31)
 
-D121's separations: "Every time a craft is separated, we do a quick check: is this thing controlable (radio/crew/onboard computer, power). If not, simplify it to a lump until it gets deleted. If it is controlable, it becomes a new craft, fully simulated as inactive." It is the wave's last agent, after PERF. Follow [agent-rules.md](agent-rules.md). Your name is DEBRIS and your target dir is `target/agents/debris`: start warm from the newest sim target the lead names. You are the only sim-wide agent running.
+D121's separations: "Every time a craft is separated, we do a quick check: is this thing controlable (radio/crew/onboard computer, power). If not, simplify it to a lump until it gets deleted. If it is controlable, it becomes a new craft, fully simulated as inactive." It is the wave's last agent, after PERF. Follow [agent-rules.md](../../plans/agent-rules.md). Your name is DEBRIS and your target dir is `target/agents/debris`: start warm from the newest sim target the lead names. You are the only sim-wide agent running.
 
 ## Read first
 

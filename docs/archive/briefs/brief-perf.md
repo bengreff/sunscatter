@@ -1,6 +1,6 @@
 # Brief: PERF, D121's scale target (2026-10-31)
 
-D121: "a ~5,000-part craft flown live at 1× and 60 fps on the M2 Pro, and D081's fleet of 50 craft of ~300 parts at every warp up to 10⁶×". D127: vessels advance on parallel workers at one fixed live rate, bit-identical across machines. PERF runs after ADVANCE ([brief-advance.md](brief-advance.md)), which gives every subsystem one advance law; you make those laws fast without changing a bit of what they compute, unless a step says so. Follow [agent-rules.md](agent-rules.md). Your name is PERF and your target dir is `target/agents/perf`: start warm from the newest sim target the lead names. You are the only sim-wide agent running.
+D121: "a ~5,000-part craft flown live at 1× and 60 fps on the M2 Pro, and D081's fleet of 50 craft of ~300 parts at every warp up to 10⁶×". D127: vessels advance on parallel workers at one fixed live rate, bit-identical across machines. PERF runs after ADVANCE ([brief-advance.md](brief-advance.md)), which gives every subsystem one advance law; you make those laws fast without changing a bit of what they compute, unless a step says so. Follow [agent-rules.md](../../plans/agent-rules.md). Your name is PERF and your target dir is `target/agents/perf`: start warm from the newest sim target the lead names. You are the only sim-wide agent running.
 
 ## Read first
 

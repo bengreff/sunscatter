@@ -1,6 +1,6 @@
 # Brief: VESSEL (2026-10-27)
 
-The VESSEL row of [flight-ui-2026-10-27.md](../../plans/flight-ui-2026-10-27.md): D112's controls. Rules: [agent-rules.md](../../plans/agent-rules.md). Your name: `vessel` (target dir `target/agents/vessel`).
+The VESSEL row of [flight-ui-2026-10-27.md](../plans/flight-ui-2026-10-27.md): D112's controls. Rules: [agent-rules.md](../../plans/agent-rules.md). Your name: `vessel` (target dir `target/agents/vessel`).
 
 Read first: D112 and D034 (a probe acts on the controls that have reached it) in `docs/decisions.md`; the owner's answers 27 and 43 in [interview-2026-10-27-flight-ui.md](../interviews/interview-2026-10-27-flight-ui.md); `docs/owners.md` (search Controls, fleet, bubble, remote, agent/MCP); `docs/technical/motion-model.md` (determinism, chunked = single pass).
 

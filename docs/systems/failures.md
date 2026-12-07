@@ -23,7 +23,7 @@ How things go wrong: physical triggers from the simulation where it knows, stati
 
 - D123's switch: random (statistical) failures off until both flights are clean, then on. The physical triggers stay on.
 - D128's warp stop: with only the parts' own logic (layer 1), a failure that puts the crew or the vessel at risk stops warp at its own epoch; a layer-2 program can replace that line. Notifications off per craft: nothing on it stops warp ([software-layers.md](../technical/software-layers.md) §4).
-- Hard starts, pyroshock, fragments; components' own vibration; hazards on the rails lattice (ADVANCE's step 3, [brief-advance.md](../plans/brief-advance.md)).
+- Hard starts, pyroshock, fragments; components' own vibration; hazards on the rails lattice (ADVANCE's step 3, [brief-advance.md](../archive/briefs/brief-advance.md)).
 - Radiation's single-event upsets; how the career learns a design's reliability (D105, open question 1).
 
 ## Owners and decisions

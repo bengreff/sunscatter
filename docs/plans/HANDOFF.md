@@ -29,8 +29,8 @@ Not pushed yet: e7ca90e and 70bbfee (the 2026-11-14 owner note's disk fixes: lin
   - STATE: one state per vessel (`Runtime` merged into `ShipState`), typed owner handles, the engine rule in one place (F8), saves without static data, `powered()` from the ship's batteries and arrays;
   - AUDIT (`technical/warp-invariance.md`, `software-layers.md`), RESEARCH (`technical/landing-guidance.md`, `entry-ablation.md`, `water-landing.md`), DOCS-3, REVIEW (`technical/review-2026-10-31.md`, 13 findings routed into the briefs).
 - **Half done:**
-  - **LAYERS** ([brief-layers.md](brief-layers.md), LAYERS-4's State): `ship_os`, the fail-safe per engine, settling and the sequence as layer 2, the chutes from `Knowledge`, the program API with D126's switch, the warp stop with `notify` per craft, and the bare minimum proven (4d4478d: an uncrewed Dragon coasts 90 days, Crew Dragon's warp stops at +8.96 days, the same bits at 1× and 10⁵×). Finding 71 and MCP `run_until` ending on a warp stop **landed from `git stash@{0}`** on 2026-11-10 (5d16bc5, 2c7e7dc, 2c8090e, a6ca66e; brief-layers.md's last State entry), with a sim fix the stash's test found: a frame holds at a warp stop raised at its last lattice point (before, it ran up to 60 s past it). Left: `maneuver` into `ship_os`; bubble ticks and landed frames holding at a stop's epoch.
-  - **INTERFACE** ([brief-interface.md](brief-interface.md), INTERFACE-12's State): the owner's request is done (the thermal mesh and part isolation, Esc one level, generated help, one rule per shown quantity, MCP parity with the player, the PROGRAMS tab with editable config). Left: a walk from a fresh ascent, the first minutes for a new player, a warp-stop program's `Line` editable.
+  - **LAYERS** ([brief-layers.md](../archive/briefs/brief-layers.md), LAYERS-4's State): `ship_os`, the fail-safe per engine, settling and the sequence as layer 2, the chutes from `Knowledge`, the program API with D126's switch, the warp stop with `notify` per craft, and the bare minimum proven (4d4478d: an uncrewed Dragon coasts 90 days, Crew Dragon's warp stops at +8.96 days, the same bits at 1× and 10⁵×). Finding 71 and MCP `run_until` ending on a warp stop **landed from `git stash@{0}`** on 2026-11-10 (5d16bc5, 2c7e7dc, 2c8090e, a6ca66e; brief-layers.md's last State entry), with a sim fix the stash's test found: a frame holds at a warp stop raised at its last lattice point (before, it ran up to 60 s past it). Left: `maneuver` into `ship_os`; bubble ticks and landed frames holding at a stop's epoch.
+  - **INTERFACE** ([brief-interface.md](../archive/briefs/brief-interface.md), INTERFACE-12's State): the owner's request is done (the thermal mesh and part isolation, Esc one level, generated help, one rule per shown quantity, MCP parity with the player, the PROGRAMS tab with editable config). Left: a walk from a fresh ascent, the first minutes for a new player, a warp-stop program's `Line` editable.
 - **Playtest save:** SAVE_VERSION 21, Dragon alone at 199 × 639 km; `./run play`, then Cmd+L.
 - **Usage:** the night's 34 agents ran into the weekly limit (reset 2026-11-02 01:00 CT), past CLAUDE.md's 20 %-a-night cap: agents running to 300k+ cost far more than the earlier "5 agents ≈ 3 %".
 
@@ -45,7 +45,7 @@ Not pushed yet: e7ca90e and 70bbfee (the 2026-11-14 owner note's disk fixes: lin
 
 ## Open for the owner
 
-DROPPED (owner, 2026-11-03): the ~50 defaults in [owner-questions.md](owner-questions.md) stay frozen in code; only those the new design still needs get re-asked (the stress craft's shape is still open: scope section 9).
+DROPPED (owner, 2026-11-03): the ~50 defaults in [owner-questions.md](../archive/plans/owner-questions.md) stay frozen in code; only those the new design still needs get re-asked (the stress craft's shape is still open: scope section 9).
 
 ## Gotchas
 

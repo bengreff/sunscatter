@@ -1,22 +1,22 @@
 # Brief: LAYERS, the three layers of ship software (draft, 2026-10-30)
 
-**Drafted by AUDIT; reviewed by the lead 2026-10-31.** You run after STATE ([brief-state.md](../archive/briefs/brief-state.md)), alone in the sim; INTERFACE may still be at work in the game's interface.
+**Drafted by AUDIT; reviewed by the lead 2026-10-31.** You run after STATE ([brief-state.md](brief-state.md)), alone in the sim; INTERFACE may still be at work in the game's interface.
 
-D128 (owner, [interview-2026-10-30-roadmap.md](../archive/interviews/interview-2026-10-30-roadmap.md)):
+D128 (owner, [interview-2026-10-30-roadmap.md](../interviews/interview-2026-10-30-roadmap.md)):
 - **Layer 1:** "Each part should have built in, fundamental logic … synonomous with how the part actually works". With it alone a ship "should be enough to coast for months if everything is set up".
 - **Layer 2:** the ship computer "makes pretty much the same inputs the player makes, but with simple hard coded logic, plus some elements that are more automated".
 - **Layer 3:** the agent outside the game.
 - "I don't want "ship computers" mingling until assembling a ship means fighting an integration of procedures."
 - A failure that puts the crew or the vessel at risk stops warp at its own epoch, unless layer 2 sets its own line or the craft's notifications are off.
 
-AUDIT classified every piece of deciding logic and designed the layout in [software-layers.md](../technical/software-layers.md). LAYERS builds it. FIXES3 follows on the split (the [hand-off](HANDOFF.md)).
+AUDIT classified every piece of deciding logic and designed the layout in [software-layers.md](../../technical/software-layers.md). LAYERS builds it. FIXES3 follows on the split (the [hand-off](../../plans/HANDOFF.md)).
 
-Follow [agent-rules.md](agent-rules.md). Your name is LAYERS and your target dir is `target/agents/layers`: start warm from the newest sim target the lead names. PLANNER's maneuver program (`systems::maneuver`, D126) is the first layer-2 program; move it, don't rewrite it.
+Follow [agent-rules.md](../../plans/agent-rules.md). Your name is LAYERS and your target dir is `target/agents/layers`: start warm from the newest sim target the lead names. PLANNER's maneuver program (`systems::maneuver`, D126) is the first layer-2 program; move it, don't rewrite it.
 
 ## Read first
 
 - D043, D106, D115, D117, D120, D123, D125, D126, D128, D129 in `docs/decisions.md`.
-- [software-layers.md](../technical/software-layers.md) (all of it), [warp-invariance.md](../technical/warp-invariance.md) §7, [flight-software.md](../technical/flight-software.md), [knowledge.md](../technical/knowledge.md), [ship-commands.md](../technical/ship-commands.md), [power.md](../technical/power.md), [life-support.md](../technical/life-support.md), and the [avionics](../systems/avionics.md) system doc.
+- [software-layers.md](../../technical/software-layers.md) (all of it), [warp-invariance.md](../../technical/warp-invariance.md) §7, [flight-software.md](../../technical/flight-software.md), [knowledge.md](../../technical/knowledge.md), [ship-commands.md](../../technical/ship-commands.md), [power.md](../../technical/power.md), [life-support.md](../../technical/life-support.md), and the [avionics](../../systems/avionics.md) system doc.
 - Code:
   - `sim::systems::{flight, propulsion, command, power, crew, plumbing, rcs, fins, maneuver}`, `sim::craft::program`, `sim::chute`;
   - `sim::vessel::{ship, helm, attitude, hold}`.

@@ -1,6 +1,6 @@
 # Ship software layers (D128): the inventory and the design
 
-**Status: being built** (designed by AUDIT, 2026-10-30, at 14c2a4d; LAYERS builds it, [brief-layers.md](../plans/brief-layers.md)): §7's moves say item by item what is *built*; the rest is *design*. This doc classifies every piece of logic in the code that decides something, says where it lives today and where it should, and defines the bare minimum, the warp-stop line, notifications per craft, and the module layout with its two APIs. The system: [avionics](../systems/avionics.md); the flight software as built: [flight-software.md](flight-software.md).
+**Status: being built** (designed by AUDIT, 2026-10-30, at 14c2a4d; LAYERS builds it, [brief-layers.md](../archive/briefs/brief-layers.md)): §7's moves say item by item what is *built*; the rest is *design*. This doc classifies every piece of logic in the code that decides something, says where it lives today and where it should, and defines the bare minimum, the warp-stop line, notifications per craft, and the module layout with its two APIs. The system: [avionics](../systems/avionics.md); the flight software as built: [flight-software.md](flight-software.md).
 
 D128:
 - **Layer 1** is each part's own logic, "synonymous with how the part actually works": an engine controller's start sequence and fail-safe shutdown, a valve's relief.

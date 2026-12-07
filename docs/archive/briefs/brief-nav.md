@@ -1,6 +1,6 @@
 # Brief: NAV, continued (2026-10-27, fourth agent's hand-off)
 
-The NAV workstream of [flight-ui-2026-10-27.md](../../plans/flight-ui-2026-10-27.md) (D111, D112's RCS part), plus WARP (the lead handed it over). The first NAV agent stopped at its context budget; this is what a fresh agent needs. Read first: the plan (ownership, contracts with BAR), `docs/archive/interviews/interview-2026-10-27-flight-ui.md` answers 21–35 and 43–46, D106, D107, D111, D112, `docs/technical/flight-menus.md` (to rewrite).
+The NAV workstream of [flight-ui-2026-10-27.md](../plans/flight-ui-2026-10-27.md) (D111, D112's RCS part), plus WARP (the lead handed it over). The first NAV agent stopped at its context budget; this is what a fresh agent needs. Read first: the plan (ownership, contracts with BAR), `docs/archive/interviews/interview-2026-10-27-flight-ui.md` answers 21–35 and 43–46, D106, D107, D111, D112, `docs/technical/flight-menus.md` (to rewrite).
 
 ## Landed (on `main`)
 
