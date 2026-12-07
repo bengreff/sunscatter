@@ -18,6 +18,8 @@ zero=0000000000000000000000000000000000000000
 mirror="$root/target/prepush/src"
 index="$root/target/prepush/index"
 export CARGO_TARGET_DIR="$root/target/prepush/target"
+# The mirror only runs CI's checks and never needs debug info (owner, 2026-11-14: target/ filled the disk).
+export CARGO_PROFILE_DEV_DEBUG=0
 status=0
 
 # One check at a time: the mirror and its target are shared by every push
