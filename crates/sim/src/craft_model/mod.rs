@@ -10,7 +10,13 @@
 //!   port matching (D132).
 //! * [`shape`]: the shape builders (code, ruling 3) giving today's
 //!   primitives, the anchors surfaces sit on and the shell's mass.
+//! * [`design`]: designs (geometry, rated performance with spread,
+//!   production defaults, provenance) and units (serial, seed, variation,
+//!   wear).
+//! * [`calibration`]: targets, records and the log (D134).
 
+pub mod calibration;
+pub mod design;
 pub mod mount;
 pub mod param;
 pub mod shape;

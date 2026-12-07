@@ -19,7 +19,7 @@ use crate::time::Epoch;
 
 /// SplitMix64's finaliser: a bijection of 64 bits that mixes every input bit
 /// into every output bit.
-fn mix(z: u64) -> u64 {
+pub(crate) fn mix(z: u64) -> u64 {
     let z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
     let z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
     z ^ (z >> 31)
@@ -27,7 +27,7 @@ fn mix(z: u64) -> u64 {
 
 /// FNV-1a of a string's bytes (stable across platforms and versions,
 /// unlike the standard library's hasher).
-fn text(s: &str) -> u64 {
+pub(crate) fn text(s: &str) -> u64 {
     s.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3))
 }
 
