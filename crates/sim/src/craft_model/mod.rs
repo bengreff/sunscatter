@@ -4,5 +4,14 @@
 //!
 //! * [`param`]: parameters, their classes (geometry, production,
 //!   operational) and ranges by field level; the redesign rule (D131).
+//! * [`types`]: part types and component types (D130): parameters,
+//!   surfaces, slots, network elements, failure modes.
+//! * [`mount`]: mount kinds and the compatibility rule; surfaces, ports and
+//!   port matching (D132).
+//! * [`shape`]: the shape builders (code, ruling 3) giving today's
+//!   primitives, the anchors surfaces sit on and the shell's mass.
 
+pub mod mount;
 pub mod param;
+pub mod shape;
+pub mod types;
