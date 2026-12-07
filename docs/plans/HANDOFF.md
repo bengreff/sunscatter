@@ -4,19 +4,22 @@ A SessionStart hook loads this file automatically after `/clear` or at startup. 
 
 *Updated 2026-12-07 by the lead session (owner-directed this week; see below). Before that, 2026-11-10 by sun (the Director's worker). **From 2026-11-02 sunscatter is managed by the Director** (owner). Design session 1 (the craft data model) is consolidated; design session 2 (time and warp) runs with the Director (`docs/design/foundation/session-2-time-warp.md`, the Director's, untracked). The tree is clean apart from untracked files that are not the worker's (`chatGPT/`, `codex-research/`, three in `archive/v0.1/`, the session-2 file).*
 
-## This week (owner, 2026-12-07): Falcon 1 to orbit by Friday 2026-12-11
+## This week (owner, 2026-12-07): the foundation, proven by Falcon 1, by Friday 2026-12-11
 
-**This session leads** (owner, 2026-12-07; not the Director this week): one lead plus up to 3 agents, up to ~60% of the weekly usage limit. Goals by Friday 2026-12-11:
-1. **A full Falcon 1 orbital flight**: Flight 4 (RatSat, 28 Sep 2008) is now the first calibration vehicle, replacing Electron in D134 (amend D134 tonight). Built only from generic part types and parameters, flown by its own flight software in a headless mission test.
-2. **The generalized ship model**: D130-D136 built (spec `technical/craft-data-model.md`; module map steps 2-3).
-3. **Full spec physics** (owner's choice over a Falcon-1-only subset): the D133 networks at the spec's fidelity.
+**This session leads** (owner, 2026-12-07; not the Director this week): one lead plus up to 3 agents, up to ~60% of the weekly usage limit. The owner's goals: a full Falcon 1 orbital flight, the generalized ship model, and full spec physics (the D133 networks at the spec's fidelity).
 
-Design session with the owner the evening of 2026-12-07. Preliminary agents launched 13:30 (none commit docs; none push):
-- FALCON1-DATA (Sonnet): `docs/vehicles/falcon1.md`, the Flight 4 data sheet (its own State at the top).
-- PHYSICS (Opus): `docs/technical/network-solvers.md` plus two spikes (fluid properties: CoolProp vs offline tables, bit-identical Mac vs backhouse; CEA tables for Merlin 1C and Kestrel). Brief: [brief-physics.md](brief-physics.md).
-- CORE (Opus): the new types beside the old ones in `sim` (local commits through a private index, not pushed). Brief: [brief-core.md](brief-core.md).
+**Read first:** [overview.md](../overview.md) (the whole simulation: every system, its status, how they connect, the procedural part principle), then [week-2026-12-07.md](week-2026-12-07.md) (the plan: TYPES, NETWORKS and FLIGHT streams; done-on-Friday; the cut order), then [interview-2026-12-07.md](interview-2026-12-07.md) (94 questions with defaults, 26 starred; the owner answers in the evening design session; answers become D137 onward).
 
-Not pushed yet: e7ca90e and 70bbfee (the 2026-11-14 owner note's disk fixes: line-table debug info, none for dependencies, none in the pre-push mirror). The first code push rebuilds the mirror cold: run it in the background with `df -h` over ~15 GB. Disk was 22 GB free on 2026-12-07 (measured), under the 30 GB rule.
+**The owner's correction (2026-12-07):** "procedural part based, NOT blindly based on a real rocket's parameters". Falcon 1 is the exam, not the source: its craft file holds only its designers' choices, every property is derived by the types' laws, and its published numbers only validate (D134's calibration log). The morning's plan (networks hosted on today's craft through an adapter) is replaced by the procedural model on the critical path (interview question 84).
+
+**Landed 2026-12-07:**
+- CORE: `sim::craft_model`, the D130-D136 core types (*skeleton*, 30 tests; 6440f5c..93c2ad0; open choices in [brief-core.md](brief-core.md)).
+- PHYSICS: [network-solvers.md](../technical/network-solvers.md) and three spikes (CoolProp-generated property tables bit-identical on arm64 and x86_64 under Rosetta, CoolProp at runtime not; CEA 3.3.4 tables; Kestrel's feed as a 12-unknown network); questions in [brief-physics.md](brief-physics.md). Spike code in the lead's scratchpad only (not in the repo).
+- FALCON1-DATA: [falcon1.md](../vehicles/falcon1.md), the Flight 4 data sheet with pass bands (section 10.1).
+- Disk fixes (the 2026-11-14 owner note): line-table debug info, none for dependencies or the pre-push mirror.
+- Cleanup: the frozen and superseded plans archived (59ce9cd).
+
+**Blocked on hands:** backhouse offline since 2026-12-06 (Tailscale, measured 2026-12-07 15:00), so cross-machine bits and the Windows run wait.
 
 ## State
 
@@ -28,20 +31,17 @@ Not pushed yet: e7ca90e and 70bbfee (the 2026-11-14 owner note's disk fixes: lin
   - ONEKIND: the test craft and the made-up path deleted; every craft is built from parts;
   - STATE: one state per vessel (`Runtime` merged into `ShipState`), typed owner handles, the engine rule in one place (F8), saves without static data, `powered()` from the ship's batteries and arrays;
   - AUDIT (`technical/warp-invariance.md`, `software-layers.md`), RESEARCH (`technical/landing-guidance.md`, `entry-ablation.md`, `water-landing.md`), DOCS-3, REVIEW (`technical/review-2026-10-31.md`, 13 findings routed into the briefs).
-- **Half done:**
+- **Frozen half-done (archived 2026-12-07; the craft data model replaces what LAYERS had left, scope section 4 replaces the interface):**
   - **LAYERS** ([brief-layers.md](../archive/briefs/brief-layers.md), LAYERS-4's State): `ship_os`, the fail-safe per engine, settling and the sequence as layer 2, the chutes from `Knowledge`, the program API with D126's switch, the warp stop with `notify` per craft, and the bare minimum proven (4d4478d: an uncrewed Dragon coasts 90 days, Crew Dragon's warp stops at +8.96 days, the same bits at 1× and 10⁵×). Finding 71 and MCP `run_until` ending on a warp stop **landed from `git stash@{0}`** on 2026-11-10 (5d16bc5, 2c7e7dc, 2c8090e, a6ca66e; brief-layers.md's last State entry), with a sim fix the stash's test found: a frame holds at a warp stop raised at its last lattice point (before, it ran up to 60 s past it). Left: `maneuver` into `ship_os`; bubble ticks and landed frames holding at a stop's epoch.
   - **INTERFACE** ([brief-interface.md](../archive/briefs/brief-interface.md), INTERFACE-12's State): the owner's request is done (the thermal mesh and part isolation, Esc one level, generated help, one rule per shown quantity, MCP parity with the player, the PROGRAMS tab with editable config). Left: a walk from a fresh ascent, the first minutes for a new player, a warp-stop program's `Line` editable.
 - **Playtest save:** SAVE_VERSION 21, Dragon alone at 199 × 639 km; `./run play`, then Cmd+L.
 - **Usage:** the night's 34 agents ran into the weekly limit (reset 2026-11-02 01:00 CT), past CLAUDE.md's 20 %-a-night cap: agents running to 300k+ cost far more than the earlier "5 agents ≈ 3 %".
 
-## Next steps (owner + Director, 2026-11-03: scope reassessment)
+## Next steps
 
-**Read [scope-2026-11.md](scope-2026-11.md) first.** The owner's 68-answer interview ([interview-2026-11-02-scope.md](../archive/interviews/interview-2026-11-02-scope.md)) redefined v0.2 around a general foundation (generic part types, calibration on Electron/Falcon 1, then F9 + Dragon, a probe, warp and scale benchmarks). Until the design sessions settle it:
-
-1. ~~Land stash@{0}~~ **done 2026-11-10**: every piece landed, none left. Why: MCP is the mission-test tool, not the frozen interface; the life-support change is a correctness fix; finding 71 is small; no change to what a save holds (SAVE_VERSION stays 21, the playtest save not re-flown). The stash held no INTERFACE-13 walk (its only action_bar change is finding 71's test fix). **stash@{0} is left in place, not dropped**: its content equals main's but for the two fixes; dropping it is the owner's call.
-2. **Then only research spikes**, no feature work: warp invariance (scope 3.3's four cases at 1x / 10^3x / 10^5x), CoolProp over FFI, Rapier determinism Mac vs Windows, one ExoPlaSim climatology.
-3. **Design sessions with the owner**, craft data model first (scope section 8).
-4. **Frozen:** the interface (scope section 4 replaces it later); the FIXES3 / ADVANCE / PERF / DEBRIS wave and the two flights wait for the new design (their briefs stay as reference).
+1. The evening design session: the interview, then decisions D137 onward and the canon updates in the same commits (rule 9).
+2. Briefs for TYPES, NETWORKS and FLIGHT from the answers; launch them (the plan's section 2), the lead reviewing every commit.
+3. The plan's day-by-day (section 3), checked each morning; its State section rewritten at each hand-off.
 
 ## Open for the owner
 

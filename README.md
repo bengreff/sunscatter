@@ -26,17 +26,18 @@ Keys: Z full throttle, X cut; W/S, A/D, Q/E pitch, yaw and roll; I/K, J/L, H/N t
 ### For a person, in order
 
 1. [Vision](docs/vision.md): what the game is, its pillars and non-goals.
-2. [The systems](docs/systems/README.md): one short doc per system (motion, the world, the ship, propulsion, structure, aero and thermal, avionics, crew, failures, the game), each saying what is built, with honest status words, and what is not.
-3. [The decision log](docs/decisions.md): what has been decided, and why. The systems docs cite it by number.
-4. [The hand-off](docs/plans/HANDOFF.md): what is being worked on now and what is next.
-5. For depth: [technical/](docs/technical/) (one topic per file, starting with the [motion model](docs/technical/motion-model.md) and the [ship model](docs/technical/ship-model.md); the [craft data model](docs/technical/craft-data-model.md) is the spec the craft core is being rebuilt to, D130-D136) and [vehicles/](docs/vehicles/) (the [Falcon 9 dossier](docs/vehicles/falcon9.md), every number sourced).
-6. History: [archive/](docs/archive/) holds the owner's interviews, finished plans and briefs, research notes and reviews, and [lessons from v0.1](docs/archive/research/lessons-from-v0.1.md).
+2. [The whole simulation](docs/overview.md): every system on one page, its status, and how the systems feed each other; the procedural part principle.
+3. [The systems](docs/systems/README.md): one short doc per system (motion, the world, the ship, propulsion, structure, aero and thermal, avionics, crew, failures, the game), each saying what is built, with honest status words, and what is not.
+4. [The decision log](docs/decisions.md): what has been decided, and why. The systems docs cite it by number.
+5. [The hand-off](docs/plans/HANDOFF.md): what is being worked on now and what is next.
+6. For depth: [technical/](docs/technical/) (one topic per file, starting with the [motion model](docs/technical/motion-model.md) and the [ship model](docs/technical/ship-model.md); the [craft data model](docs/technical/craft-data-model.md) is the spec the craft core is being rebuilt to, D130-D136) and [vehicles/](docs/vehicles/) (the [Falcon 9](docs/vehicles/falcon9.md) and [Falcon 1](docs/vehicles/falcon1.md) data sheets, every number sourced: validation targets, not part data).
+7. History: [archive/](docs/archive/) holds the owner's interviews, finished plans and briefs, research notes and reviews, and [lessons from v0.1](docs/archive/research/lessons-from-v0.1.md).
 
 ### For an agent, in order
 
 1. [CLAUDE.md](CLAUDE.md) (loaded automatically): the rules and the commands.
 2. [The hand-off](docs/plans/HANDOFF.md) (loaded by the SessionStart hook): the state, the next steps and the gotchas. An agent of the lead's reads [agent-rules.md](docs/plans/agent-rules.md) and its brief next.
-3. [The vision](docs/vision.md), then the [decisions](docs/decisions.md) the work touches (check before proposing).
+3. [The vision](docs/vision.md) and [the whole simulation](docs/overview.md), then the [decisions](docs/decisions.md) the work touches (check before proposing).
 4. [owners.md](docs/owners.md): search it before writing a function; extend the owner instead.
 5. The [systems doc](docs/systems/README.md) of the system being worked on, then its technical docs, read by section.
 6. [process.md](docs/process.md): the documents, the research strategy, the engineering rules.
@@ -49,6 +50,7 @@ The archive is read only where a doc points into it.
 README.md            this guide
 CLAUDE.md            rules and commands for agents
 docs/vision.md       the game
+docs/overview.md     the whole simulation: systems, status, connections
 docs/decisions.md    what is decided
 docs/owners.md       who owns what, by system
 docs/process.md      how the work is done
