@@ -22,13 +22,15 @@ How a craft makes thrust and feeds it: tanks and their pressures, the pressurant
 - **RCS** (`sim::systems::rcs`): translation from the nozzles' geometry, drawing their gas; rotation keeps the per-axis authority. *Playable.*
 - **Gimbal and SAS for a big stack** (`sim::vessel::attitude::limits`): the slowest running engine's actuator rate, SAS from the authority along the error, a slew cap by dynamic pressure. *Playable.*
 - **Stage estimates** (D111, D120, `sim::systems::estimate`): per burn, the tanks it draws on, burnout, Δv (in vacuum by default) and thrust-to-weight, through what the craft knows (D106). *Playable.*
+- **The new interior physics** (D133; [network-solvers.md](../technical/network-solvers.md) section 17), beside today's plumbing (D136) and not yet flying: fluid property tables from CoolProp and CEA (`sim::props`, `data/tables/`, bit-identical across machines by a hash test), the solver kit (`sim::net::kit`), fluids on the craft model's netlists (`sim::net::fluid`: tanks with a liquid and an ullage of real gases, lines with inertance, valves, orifices, regulators, reliefs, vents, mass and energy conserved in flux form, chunked equals single pass) and the engine boundary shaped for CRUCIBLE with a CEA placeholder behind it (`sim::net::engine`). A generic pressure-fed stage burns from tank to thrust in a sim test. *Skeleton.*
 - **The exhaust seed** (D109, `sim::systems::exhaust`): each engine's exit state from its thrust, Isp, nozzle and propellants, in shifting equilibrium. *Skeleton* in `sim`; the plume drawn from it is in [the game](game.md). [exhaust.md](../technical/exhaust.md)
 
 ## Not built
 
 - The vacuum relight, boostback and entry burns for the booster's return (D117, D123); Dragon's helium bottles with thrust following feed pressure, which D125 asks of every pressure-fed engine; flow separation in vacuum nozzles at sea level (queued in the hand-off).
 - Planned burns on translation thrusters (Dragon's Dracos). Planned burns on main engines, closed-loop with real starts, settling and tail-off, are *playable* ([planner.md](../technical/planner.md)): a turn spends at most 10 % (E) of the thrusters' propellant left (`vessel::ship::gas_cap`).
-- An engine and propulsion simulator for designing engines (D020): *direction*.
+- An engine and propulsion simulator for designing engines (D020): *direction*; the owner's CRUCIBLE is to fill it, behind the engine boundary of [network-solvers.md](../technical/network-solvers.md) section 7.0.
+- On the new networks: heat transfer in tanks (boil-off, pressurant collapse), the gas-generator cycle (pumps, turbine, the gas generator's stand-in gas), the regen jacket, the liquid-low event's burn to depletion as a routine test, the wiring into the vessel's tick.
 - Advanced propulsion (fusion and beyond): not written.
 
 ## Owners and decisions

@@ -1,6 +1,6 @@
 # Network solvers
 
-Status: **design** (nothing is built). PHYSICS, 2026-12-07, prepared for the owner's design session of 2026-12-07 evening. It proposes how the five networks of D133 (rulings 26-31) and the engine boundary (ruling 16) are solved, and records three spikes (fluid properties, combustion tables, Kestrel's feed system as a network). It decides nothing: every choice is a recommendation, listed for the session in [brief-physics.md](../plans/brief-physics.md), "For tonight's session".
+Status: **skeleton** (2026-12-07 night, NETWORKS): the property tables (`tools/tables/`, `data/tables/`, `sim::props`), the solver kit (`sim::net::kit`), fluids on the craft model's netlists (`sim::net::fluid`) and the engine boundary with its CEA placeholder (`sim::net::engine`) are built and tested in `sim`; nothing flies on them yet. What was built, its measurements and what changed from the design: section 17. The rest of this document is the design PHYSICS wrote on 2026-12-07 for the owner's session (answers in [interview-2026-12-07.md](../plans/interview-2026-12-07.md) section D), with the recommendations the owner took (answers 43-58) now the plan.
 
 Inputs: [craft-data-model.md](craft-data-model.md) section 7; D119, D121, D125, D127, D129, D133, D134 in [decisions.md](../decisions.md); session 2's draft architecture A-H ([session-2-time-warp.md](../design/foundation/session-2-time-warp.md)); [warp-invariance.md](warp-invariance.md); [scope-2026-11.md](../plans/scope-2026-11.md) 3.2-3.5; [module-map.md](../design/foundation/module-map.md); [scale-performance.md](scale-performance.md); [falcon1.md](../vehicles/falcon1.md) (in progress, read 2026-12-07 afternoon).
 
@@ -202,6 +202,33 @@ Additions:
 **Later** (ruling 30): flex and POGO. POGO needs the fluid lines' inertance (kept in section 2) and the structure's first modes, so both halves are in place.
 
 ## 7. The engine boundary (ruling 16)
+
+### 7.0 The boundary as built, shaped for CRUCIBLE (answers 7, 45, 46)
+
+The owner's engine simulator CRUCIBLE (`~/inquiry-project`) will become "THE integrated tool that the game uses to find out how a procedural engine performs" (answer 7). Until then a CEA placeholder sits behind the same boundary. The boundary is the trait `sim::net::engine::ChamberModel`; the fluid network never sees what is behind it.
+
+| | The network gives the engine | The engine gives back |
+|---|---|---|
+| Per supply (oxidizer, fuel) | mass flow and specific enthalpy above the table's reference state (`Supply`); the composition is the propellant the model burns | |
+| Chamber | Pc, the network's unknown; the time since ignition (the igniter is an event, `FluidNet::ignite`) | the delivered c* at (Pc, O/F, Δh, t), so the throat balance Pc·A_t = c*·ṁ closes inside the network's Newton block |
+| Ambient | pressure at the exit | |
+| Outputs | | thrust, Isp, the exit state (T, p, γ, molar mass) for the plume (`Outputs`); wall heat flux per station later (Bartz, the regen jacket) |
+
+How it maps onto CRUCIBLE's own system boundary (`VISION_SCOPE.md`, "The system boundary"; `TECHNICAL_PLAN.md` steps 4, 6, 9, 12):
+
+| CRUCIBLE | Here |
+|---|---|
+| Supplies: composition, mass flux, total enthalpy; static pressure from the interior; "its delivered flow can respond to chamber pressure" | `Supply` (flow, enthalpy) per propellant; the injector orifice stays on the network, so the flow responds to Pc there |
+| Valve ramp schedules scale each stream; CRUCIBLE does not simulate pumps or valves | valves, regulators and (later) pumps are network elements; their positions are the network's state and orders |
+| Igniter: an energy deposit or hot-gas supply | an event that lights the chamber; the startup profile's clock starts there |
+| Geometry: wall contour r(z) | the engine design's chamber and nozzle parameters (throat, exit, lengths), fixed when the model is built |
+| Walls and cooling | the thermal network's wall cells (later: their temperatures in, heat flux out) |
+| Measurements: thrust, Isp, c* = Pc·A_t/ṁ, Pc at the injector face; time histories from "valves open, ignite" | `Outputs` and `cstar`; the time history becomes a **startup profile** (c* fraction against time since ignition) followed by the **steady behaviour**, the owner's "a startup profile and then a constant behavior table" |
+| "Engines as data": no per-engine efficiency factors | the placeholder's one stated factor is the design's rated c* efficiency (answer 8a); a CRUCIBLE model has none: its table is the engine |
+
+A CRUCIBLE model is a second implementation of `ChamberModel` reading a per-design table CRUCIBLE writes (c* and the vacuum thrust coefficient against Pc, O/F and Δh; wall heat flux per station; the startup profile), on the same inputs. Nothing in the fluid network changes.
+
+**The CEA placeholder** (`Cea`): c* = η_c*·c*_CEA(Pc, O/F, Δh)·f_start(t); thrust F = λ·η_c*·f_start·Isp_vac,CEA(ε)·ṁ − p_a·A_e, with λ = (1 + cos α)/2 of the equivalent cone from throat to exit (derived from the geometry), equilibrium expansion (frozen at the throat kept in the table for checks, answer 47). The startup profile is a stated stand-in (E): half the c* efficiency at ignition, full after 0.1 s. η_c* is the design's rated `cstar_efficiency`, 0.95 (E) when the design gives none. Flow separation (Summerfield) is not built. The gas generator's stand-in gas (answer 48) is not built (the gas-generator cycle is the successor's).
 
 ### 7.1 What the table holds, and what it does not
 
@@ -470,3 +497,70 @@ What it shows besides the numbers: without heat transfer (not modelled in the sp
 ## 16. For tonight
 
 The decisions, each with the recommended default and its reason, are in [brief-physics.md](../plans/brief-physics.md), "For tonight's session".
+
+## 17. Built (2026-12-07 night, NETWORKS)
+
+Measured on the M2 Pro unless said; hashes are FNV-1a 64 over the f64 bits.
+
+### 17.1 The tables (`tools/tables/gen.py`, `data/tables/`)
+
+`uv run tools/tables/gen.py` (PEP 723 header pins CoolProp 8.1.0, cea 3.3.4, numpy 2.5.5) writes every table in 15 s, a `manifest.ron` (axes, sources, each file's byte count and FNV-1a hash, checked on load) and `goldens.ron` (points off the nodes with the generator's own values). 2.61 MB in all (measured):
+
+| Table | Grid | Bytes |
+|---|---|---|
+| helium gas, (ln T, ln ρ), 10-1000 K, 1e-4-300 kg/m³ | 120 x 110, f32 | 422,400 |
+| nitrogen: saturation (63-122 K); vapour (T, ln ρ/ρ_ref) to 1.05 T_c; gas (ln T, ln ρ) from 1.02 T_c to 1000 K | 160; 90 x 90; 100 x 110 | 15,360; 259,200; 352,000 |
+| oxygen: the same, plus compressed liquid (T, p − p_sat), 54-140 K, 0-30 MPa above saturation | 200; 90 x 90; 100 x 110; 86 x 31 | 19,200; 259,200; 352,000; 85,312 |
+| RP-1 (the liquid-fuel class, answer 44): curves at 1 atm (230-600 K) and liquid (T, p − p_vap) to 30 MPa | 75; 75 x 31 | 7,200; 74,400 |
+| LOX/RP-1 combustion (CEA): 11 Pc (0.2-20 MPa, log) x 19 O/F (1.6-3.4) x 3 Δh (−100, 0, +250 kJ/kg) x 2 models x 19 stations x 8 fields + c* | f32 | 767,448 |
+
+Worst errors against the generator at the golden points (measured; gas points limited to p ≤ 50 MPa, the states in use):
+
+| Quantity | Worst | Where |
+|---|---|---|
+| saturation p, ρ_l, ρ_v (O2, N2) | 1.5e-7 relative | O2 ρ_v at 149.8 K |
+| gas pressure: oxygen; nitrogen; helium | 1.2e-5; 2.0e-4; 2.1e-4 relative | N2 at 138 K and 414 kg/m³ (dense, near critical); He at 13 K and 141 kg/m³ |
+| compressed LOX density; RP-1 density | 5.1e-8; 1.5e-5 relative | RP-1's published curve is piecewise linear (its corners) |
+| (ρ, u) flash T: gas; (p, u) flash T: LOX, RP-1 | 2.4e-5 relative; 4.6e-6 K, 2.1e-4 K | |
+| CEA table: c*, T_c, Isp_vac at ε 60, p_e/Pc at ε 60 | 5.7e-5, 1.0e-4, 6.4e-5, 6.9e-4 relative | Catmull-Rom in ln Pc and O/F, linear in Δh |
+
+All inside the equations of state's own uncertainty (about 1e-3 in density for oxygen's). The handbook check holds: 3,662 K at 1,000 psia, O/F 2.56 (Sutton 3,677 K).
+
+RP-1 (E, the first instance of the liquid-fuel class): density and vapour pressure from `data/fluids.ron`'s sourced curves (MIL-DTL-25576, Huber et al. 2009); compressibility, heat capacity (so enthalpy, zero at 298.15 K) and viscosity from CoolProp's n-dodecane at the same reduced temperature (T/T_c), held at dodecane's triple point plus 8 K below 279 K; above 400 K the density follows dodecane's shape scaled to meet the published curve. A new fuel is a new entry of published points in the generator.
+
+What changed from section 13's spike: an ln T axis for the gas tables (fine nodes where helium is cold); a vapour table up to 1.05 T_c and a gas table from 1.02 T_c (the spike had no oxygen gas above 150 K, so a warming LOX ullage left its tables); the vapour table's reference density continues ln ρ_v,sat with its slope above T_hi (a reference held constant there put a kink in the table's coordinates: nitrogen's error was 1.5e-3 with it, 2.0e-4 without); the liquid as (T, p − p_sat) rather than (T, ln ρ/ρ_l,sat), since the networks know p, not ρ; f32 storage for the 2-D tables.
+
+### 17.2 `sim::props` and the cross-machine hash
+
+Hermite interpolation with `+ − × ÷`, `floor` and `sim::math`'s `exp`/`ln` only; fixed Newton counts in every inversion (`FLASH_ITERS` 12 cold, `TSAT_ITERS` 8). The hash test (`props::tests::hash_is_the_same_everywhere`) evaluates 15,400 values (every table, flashes, saturation, 200 combustion states over both models) and asserts `38f6dd360cb4f2f4`, with a hash per group printed. It runs in CI on macOS and Windows. Measured the same on arm64 macOS (rustc 1.98.1) and x86_64 Linux on backhouse (WSL Ubuntu, rustc 1.93.1), so across architectures, operating systems and compiler versions.
+
+Found by that run: the first version differed in one group, RP-1's saturation temperature. RP-1's vapour pressure is held flat below its first published point (250 K), so `t_sat`'s Newton divided by a zero slope and made NaNs, and a NaN's bits differ between ARM and x86 (the default NaN's sign). `t_sat` now stops on a flat stretch, and the hash test fails on any non-finite value: a NaN is a bug, and on two machines it is two different bugs.
+
+### 17.3 The kit (`sim::net::kit`)
+
+Dense LU with partial pivoting (ties to the lowest row; a zero pivot is an error naming its column); Newton with a forward-difference Jacobian in scaled unknowns, each row equilibrated by its largest entry, stopping when every scaled update is below 1e-10 or failing at 12 iterations; the halving rule (`halving`: a failed step redone as 2, then 4, … to depth 4); the event root (`root`: Illinois on [0, 1], fixed cap). Table tests for each.
+
+The finite-difference step is 1e-5 of each unknown's scale (measured: at 1e-7 and 1e-9 Newton stalled on this network's round-off, at 1e-5 every step converged in 3-4 iterations). Analytic Jacobians from the tables' own derivatives remain the plan for speed (section 2.2).
+
+### 17.4 Fluids (`sim::net::fluid`)
+
+The netlist's Fluids network gives the topology; `Spec`s give the sizes (`specs_from_built` reads them from a built craft and its library). Joined port pairs (`port.fluid`) merge their nets into hubs. Unknowns: per volume the liquid's mass and energy and each gas species' mass and the ullage's energy (helium, nitrogen, oxygen, the gases the tables hold); per link its mass flow; per junction its pressure; per chamber Pc and its two injector flows.
+
+Changes from section 2 found while building it:
+- **Every orifice-like link's flow is an unknown**, with the residual ṁ·(|ṁ| + ṁ_lam) − 2ρA²·Δp (laminar near zero; a gas's Δp clamped at the choking drop). Newton on junction pressures through square-root laws oscillated for 12 iterations (measured); in this form it converges quadratically. No division, so a shut valve (A = 0) gives zero flow without a singular row.
+- **Smooth laws only.** A kink in the friction factor (Re held at 4,000) and in a one-way factor made Newton 2-cycle across them (measured); the friction uses Re_eff = √(Re² + 3000²) and one-way devices a smooth step of width 1 kPa.
+- Junctions start at the lowest pressure of the volumes one link away (a manifold after a regulator sits at its tanks', not at the bottle's).
+- The element models it knows (`fluid::MODELS`): `volume`, `tank_compartment`, `gas_volume`, `line`, `valve`, `orifice`, `regulator`, `relief`, `vent`, `cold_gas_thruster` (a commanded choked vent; its thrust is not yet returned), `chamber`, `pressure_tap`, `port.fluid`. Reserved for the solvers to come: `pump`, `turbine`, `gas_generator`, `check_valve`, `injector`, `jacket`. The contract test reads the fixture and `data/craft_model/`.
+- Parameter names it reads: a compartment's fluid from `<compartment>_fluid` or `fluid`; a bottle's `volume` and its gas; a line's `length`, `diameter`; a valve's `diameter` (Cd 0.9, E); an engine's `throat_radius`, `exit_radius`, `nozzle_length`, `oxidizer`, `fuel`, `mixture_ratio` (2.3, E, if absent), rated `thrust_vac` or `thrust_sl` (the designer's target) and `cstar_efficiency`. The flow at the rated thrust comes from the boundary itself (`rated_flow`: the placeholder's thrust at that flow, Pc consistent); the injector is sized there for a drop of 20 % of Pc (E, Sutton's chugging margin).
+- PARTS's generic launcher does not assemble yet: its pressurant bottles are routed straight onto the tanks' `pressurant` terminals, two volumes on one net (a 30 MPa bottle open to a tank). The catalogue needs a regulator or valve component between them; `the_generic_launcher_assembles` is `#[ignore]`d until then.
+
+Tests (measured):
+
+| Test | Result |
+|---|---|
+| Blowdown on the `small` fixture's netlist (LOX and RP-1 tanks at 0.5 MPa of helium, both valves open, the engine lit, 4 s at 10 m/s²) | 200 steps, 3.04 Newton iterations a step; Pc 0.48 MPa (the fixture's engine is sized for a pump-fed 5 MPa, so a 0.5 MPa blowdown barely runs it); helium drift 0 (exactly); the tanks lost 14.1903 kg and the engine burned 14.1903 kg |
+| The same bits twice; chunked (7 calls ending off the lattice) equals one call | equal |
+| A generic pressure-fed stage drafted by hand (test values, E: a 0.25 m³ helium bottle at 30 MPa, a regulator at 1.25 MPa, LOX 2,700 kg and RP-1 1,150 kg, an engine with throat radius 75 mm, ε 50, η_c* 0.93), 20 s | 4.02 iterations a step; Pc 1.056 MPa, 34.8 kN, Isp 313.5 s, O/F 2.31; LOX ullage 1.29 MPa; bottle 27.6 MPa at 281 K; helium drift 1.8e-15; lost equals burned (226.319 kg) |
+| The same stage's state after 20 s, hashed | `755d7b03a4deccc3` on arm64 macOS and on x86_64 Linux (backhouse) |
+
+Not yet (in order for the successor): the burn to depletion with the liquid-low event (written, `#[ignore]`, long in a debug build); heat transfer (walls, the interface's boil-off and condensation, so the pressurant collapse of section 15 is not yet modelled); the regulator's lag and relief events; analytic Jacobians; wiring into the vessel's tick (FLIGHT's bridge); the gas-generator cycle (pumps, turbine, the gas generator's stand-in gas) and the regen jacket.
