@@ -1,6 +1,6 @@
 # Vision: Sunscatter v0.2+
 
-> A challenging, vast, scientifically honest game about designing missions, flying them and running logistics. You found an aerospace startup in 2030 (D027) and expand it from Earth into the nearest 100 light-years over 1,000 years.
+> A challenging, vast, scientifically honest game about designing missions, flying them and running logistics. You found an aerospace startup in 2030 (D027) and expand it from Earth into the nearest 100 light-years over at least 10,000 years.
 
 This is not a casual game. The target is several steps beyond KSP in realism. It is complex enough that a player's own AI agent, connected to the game, acts as the tutorial and assistant.
 
@@ -29,7 +29,7 @@ Every feature must serve at least one pillar. A feature that serves none needs a
    - Probes are controlled through a ship operating system with scripting, because light delay makes direct control impossible.
 5. **Performance is a feature.**
    - 60 fps on an M2 Pro with 10 or more ships in flight.
-   - Warp up to 1,000,000x, with every warp level producing identical results.
+   - Warp to 100,000-500,000x (a manual ladder to 500,000x, warp to the next alarm as fast as compute can prove the craft quiet), with every warp level producing identical results (D142, D143).
 
 ## What we keep from v0.1
 
@@ -50,8 +50,10 @@ See [lessons-from-v0.1.md](archive/research/lessons-from-v0.1.md).
 
 ## Roadmap
 
-- **v0.2 (milestone 1)** is complete when Crew Dragon flies to a station and back and the Falcon 9's booster lands, both end to end through mission tests (D122), and D121's scale target is met (owner, 2026-10-30):
-  - one ship flying in the Earth–Moon system, on solid foundations;
-  - graphics close to final, and then frozen (D123);
-  - launch, fly, and land by parachute.
+- **v0.2 (milestone 1)** is complete when (D117, from scope section 6; owner, 2026-12-07):
+  - a small launcher (Falcon 1 Flight 4) is built only from generic part types and flies to orbit (D137);
+  - Falcon 9 and Dragon are rebuilt on the same types, with the composability test;
+  - one probe (New Horizons or DART) flies its mission profile;
+  - the warp and scale benchmarks pass (D081);
+  - the ship software those vehicles need ships with them, kept minimal.
 - **Beyond v0.2:** defined as we go, recorded in [decisions.md](decisions.md).

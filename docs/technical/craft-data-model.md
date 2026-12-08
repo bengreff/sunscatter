@@ -451,7 +451,7 @@ Count: 16 closed, 6 partly, 1 open (of 23).
 
 ## 15. Conflicts with canon
 
-Only D115's data rule is reversed, because answer 11 says so (D134). The older entries below disagree with D130-D136 or with the rulings; each is listed, not resolved ([decisions.md](../decisions.md), open question 6).
+**Resolved 2026-12-07** (owner, interview answer 82): each entry below was rewritten in [decisions.md](../decisions.md) in favour of D130-D136 (D027, D063, D100-D105), and D137 makes Falcon 1 the first vehicle. The list is kept as the record of what changed. Before that, only D115's data rule was reversed, because answer 11 said so (D134).
 
 1. **D100.** It names Falcon 9 + Crew Dragon as the first vehicle. Ruling 5 and answer 7 make Electron the calibration vehicle first, with F9 + Dragon right after. D100's "layers" are this spec's networks.
 2. **D101.**
@@ -474,7 +474,7 @@ Only D115's data rule is reversed, because answer 11 says so (D134). The older e
 
 ## 16. Open for the next session
 
-Undecided. Each line says where it comes from.
+**Settled 2026-12-07** (owner, interview answers 15-42, all at the defaults CORE built): D146 records each choice. The list is kept as the record of the questions. Each line says where it came from.
 
 1. TPS tiles, linings and acoustic foam: a field over a part's cells, or components (G20; part-schema findings).
 2. The heat shield: its own part or the capsule's (module map 4).

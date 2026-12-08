@@ -11,11 +11,25 @@ The player founds an aerospace company in 2030 and grows it from Earth into the 
 Three rules shape everything below:
 1. **Nothing contradicts science** (pillar 1). Real scale, N-body gravity everywhere, no spheres of influence, light-speed delay. Engineering may be abstracted, never falsified.
 2. **Fidelity by consequence** (answer 6). Each quantity is modelled at the level where its error stops changing mission outcomes.
-3. **The same course of events at every warp** (D129). Warp changes only how fast the simulation runs, never what happens. Only player input changes the course of events.
+3. **The same course of events at every warp** (D129, D142). Warp changes only how fast the simulation runs, never what happens. Only player input changes the course of events.
+
+**The order of what matters** (D144, owner 2026-12-07):
+1. the physical craft model, with its motion and warp;
+2. "the rest of the physics that the craft interfaces with: planets, radiation, space";
+3. software and guidance;
+4. the game layer.
+
+The exterior physics (the whole Solar System, collisions, clean decoupling, part destruction and heating) is "probably 50%" of the physics, and the craft's interior networks are the other half.
 
 ## 2. The core principle: procedural parts, physics derives everything
 
 **A craft is built from generic part types whose behaviour is derived from their parameters by universal laws. A real rocket is a test case for those laws, never their source** (D125, D130, D131, D134; owner, 2026-12-07: "procedural part based, NOT blindly based on a real rocket's parameters").
+
+**The parts model comes first, and real rockets are built from it as a player would build them** (D137, owner 2026-12-07):
+- The owner: "build the parts model FIRST, only MINORLY optimizing for the falcon 1. THEN we BUILD the falcon 1 LIKE A PLAYER WOULD".
+- A type has ranges, and a premade part (a Merlin-like engine, say) is a design at a point in those ranges.
+- A real vehicle is a craft file that picks catalogue parts and sets their parameters. It may come out "slightly off of published values"; the point is "a solid parts system for THIS regime of engineering: small multi stage LEO rockets".
+- Every part and component has a mass from its type's law: physics where it exists, a correlation fitted across many examples where it is thin (D138).
 
 ### 2.1 Type, design, unit (D130)
 
@@ -32,7 +46,7 @@ The table is the intended model (status: design, except where noted). The left c
 | Propellant tank | diameter, barrel length, dome shape, wall material, design pressure, safety factor, common bulkhead or not, insulation | wall thickness (hoop stress, minimum gauge, axial buckling with pressure stabilisation), volume, dry mass, ring load capacity, heat leak | a stage's published dry mass checks the derived mass (D134) |
 | Structural shell (interstage, skirt, adapter) | diameter, length, material, stiffening | wall and stringer sizing against the loads it must carry, mass, stiffness | as above |
 | Pressurant bottle (a component) | volume, pressure, liner and overwrap | mass from the vessel's pressure-volume-to-weight law, burst pressure | published bottle masses check the law |
-| Chemical engine chamber and nozzle | propellants, cycle, chamber pressure, mixture ratio, throat area, area ratio, cooling scheme | thrust and Isp from combustion tables (CEA) times modelled losses, mass flow, wall heat flux (Bartz), chamber and nozzle mass from wall sizing | published thrust and Isp calibrate one stated efficiency per engine, logged |
+| Chemical engine chamber and nozzle | propellants, cycle, chamber pressure, mixture ratio, throat area, area ratio, cooling scheme | thrust and Isp from combustion tables (CEA now, CRUCIBLE later: D139) times modelled losses, mass flow, wall heat flux (Bartz), chamber and nozzle mass from wall sizing | published thrust and Isp calibrate one stated efficiency per engine, logged |
 | Turbopump and gas generator (components) | pump heads and flows from the cycle, shaft speed | turbine power from the pump power balance, gas-generator flow, mass from a power-scaling law (E until sourced) | published engine mass and flow check the result |
 | Lines and valves (components) | diameter, routed length and bends, material, actuator | pressure drop, response time, mass, power drawn | none needed |
 | Battery (component) | cell chemistry, cells in series and parallel | voltage curve, capacity, internal resistance, heat, mass | chemistry data from cell datasheets, not from any vehicle |
@@ -91,7 +105,7 @@ All of these run on one craft built from parts (D121), with one state per vessel
 |---|---|---|---|
 | Geometry, cells, mass | shapes, the cell mesh, volume grid, mass properties | *playable* (old catalog) | kept; fed by the new build |
 | Fluids | tanks, ullage, pressurant, lines, valves, pumps, boil-off | *playable* lumped model (`systems::plumbing`) | a finite-volume network with properties from offline tables (CoolProp-generated), two-phase tanks, a few stratification layers, a slosh pendulum |
-| Engines | thrust, start, tail-off, gas ingestion, cavitation | *playable* with a published-data map (`systems::propulsion`) | a chamber table (CEA thermochemistry) inside the fluid network; turbopumps and gas generators on a power balance; regen jacket and ablative walls on the fluid and thermal networks |
+| Engines | thrust, start, tail-off, gas ingestion, cavitation | *playable* with a published-data map (`systems::propulsion`) | a chamber table (CEA thermochemistry, a placeholder until CRUCIBLE; D139) inside the fluid network; turbopumps and gas generators on a power balance; regen jacket and ablative walls on the fluid and thermal networks |
 | Power | buses, batteries, arrays, load shedding | *playable* in watts | DC nodal circuit solve: wire resistance, battery equivalent circuits, array I-V curves, brownouts |
 | Data | `Knowledge` from sensors | *playable* | links with bandwidth and latency; computers abstracted to processing, storage, power, bit flips |
 | Thermal | skin cells and interior nodes, implicit solve | *playable* | same solver plus component nodes, contact conductance at joints, view factors |
@@ -241,7 +255,7 @@ Measured in the spikes (network-solvers.md sections 13-15): property tables from
 ## 7. Where v0.2 stands
 
 The redefined v0.2 (scope section 6, answer 49):
-1. A small launcher built only from generic types and parameters flies a published ascent to orbit within tolerances, its internals visible in the part view. (Electron was the calibration vehicle; the owner chose Falcon 1 Flight 4 on 2026-12-07.)
+1. A small launcher (Falcon 1 Flight 4, D137) built only from generic types and parameters flies to orbit, close to its published ascent rather than exact, its internals visible in the part view.
 2. Falcon 9 and Dragon rebuilt on the same types, plus the composability test.
 3. One probe (New Horizons or DART) flies its mission profile.
 4. The warp and scale benchmarks pass.
@@ -249,12 +263,15 @@ The redefined v0.2 (scope section 6, answer 49):
 
 This week's plan targets item 1 and the foundations under 2-5: [week-2026-12-07.md](plans/week-2026-12-07.md).
 
-## 8. Known conflicts with canon (to settle, not settled here)
+## 8. Conflicts with canon
 
-- **The vision's roadmap** still says v0.2 is Crew Dragon to a station and the booster landing (D117, D123); the scope's redefinition (section 7) is not applied to the decision log.
-- **D100-D105, D027, D063** disagree with D130-D135 in places listed in craft-data-model.md section 15 (published over derived, engines from published data with statistical internals, power in watts, statistical failures, who designs parts, where designs are saved).
-- **D127** (one fixed live rate) against the scope's multi-rate co-simulation on a canonical grid.
-- **D121 and D081's scale numbers** against scope 3.5's.
-- **D134** names Electron as the calibration vehicle; the owner chose Falcon 1 Flight 4 (2026-12-07).
-- **Ruling 26** says properties come from CoolProp; the spike recommends CoolProp-generated tables instead (same equations, evaluated offline).
-- **The vision** says 1,000 years and 10⁶x warp; the scope says 10,000 years and 100,000-500,000x.
+Settled 2026-12-07 by the owner's answers (interview answers 4, 72, 82, 83; decisions D137-D146):
+- the older entries were rewritten in favour of D130-D136 (D027, D063, D100-D105);
+- v0.2 was redefined (D117, D123, the vision's roadmap);
+- the scale numbers were replaced (D081, D121);
+- D127's fixed rate became the canonical grid (D142);
+- Falcon 1 became the first calibration vehicle (D134);
+- properties come from offline tables (D140);
+- the vision's numbers were updated.
+
+None is known to be open.
