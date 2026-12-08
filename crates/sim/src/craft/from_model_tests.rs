@@ -1,0 +1,82 @@
+//! The bridge's mapping (`craft::from_model`): CORE's fixture as today's
+//! craft definition, its masses the build's.
+
+use super::*;
+use crate::craft::{craft_of, MassProps};
+
+/// The fixture's parts, their masses and shapes, and its one joint: what
+/// the build says, nothing else.
+#[test]
+fn the_fixture_bridges_with_the_builds_masses_and_joint() {
+    let b = built("small").unwrap();
+    let def = craft_def(&b).unwrap();
+    assert_eq!(def.parts.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["tank", "engine"]);
+    for (i, p) in def.parts.iter().enumerate() {
+        assert_eq!(p.dry_mass, b.dry_mass(i as u32), "{}", p.name);
+        assert_eq!(p.primitives.len(), b.primitive_part.iter().filter(|&&q| q == i as u32).count());
+        assert_eq!(p.max_load, f64::INFINITY, "only the joints judge a build");
+    }
+    assert_eq!((def.parts[0].parent, def.parts[1].parent), (None, Some(0)));
+    assert_eq!(def.spec.dry_mass, b.dry_mass(0) + b.dry_mass(1));
+    let ship = def.ship.as_ref().unwrap();
+    assert_eq!(ship.parts.len(), 2);
+    assert_eq!(ship.parts[0].material, "al-2219");
+    let [j] = &ship.joints[..] else { panic!("one joint: {:?}", ship.joints) };
+    assert_eq!((j.parent, j.child, j.kind), (0, 1, JointKind::Bolted));
+    // The tank's bottom ring: 1.2 m across, at the tank's base, facing the
+    // engine; the weaker wall is the engine's 2 mm of C-103 or the tank's
+    // 3 mm of 2219, each its thickness times its ultimate.
+    assert_eq!(j.radius, 0.6);
+    assert!((j.normal - -DVec3::Z).length() < 1e-12 && j.pos.length() < 1e-12, "{j:?}");
+    let ultimate = |m: &str| crate::materials::materials().get(m).unwrap().strength_at(ROOM_K).1;
+    let want = weaker(0.003 * ultimate("al-2219"), 0.002 * ultimate("niobium-c103"));
+    assert!((j.allowable - want).abs() < 1e-6 * want && want > 0.0, "{} against {want}", j.allowable);
+}
+
+/// The flying craft's mass properties are its parts' shells: the total is
+/// the build's dry mass, each part's is its own, and the stack is
+/// symmetric about its axis with the engine below the tank.
+#[test]
+fn the_flying_craft_carries_the_builds_mass_properties() {
+    let b = built("small").unwrap();
+    let craft = craft_of(&id("small"));
+    let total: f64 = (0..b.parts.len() as u32).map(|p| b.dry_mass(p)).sum();
+    let dry = craft.mass.dry();
+    assert!((dry.mass - total).abs() < 1e-9 * total, "{} against {total}", dry.mass);
+    for (i, m) in craft.part_mass.iter().enumerate() {
+        assert!((m.mass - b.dry_mass(i as u32)).abs() < 1e-9 * m.mass, "part {i}");
+    }
+    assert_eq!(dry, MassProps::sum(&craft.part_mass));
+    assert!(dry.com.x.abs() < 1e-9 && dry.com.y.abs() < 1e-9, "{:?}", dry.com);
+    assert!(craft.part_mass[1].com.z < 0.0 && craft.part_mass[0].com.z > 0.0, "the engine under the tank");
+    let i = dry.inertia;
+    assert!((i.x_axis.x - i.y_axis.y).abs() < 1e-6 * i.x_axis.x, "symmetric about the axis: {i:?}");
+    assert!(i.z_axis.z < i.x_axis.x, "a slender stack");
+}
+
+/// A build that is not a tree, or has a part with no shape, does not
+/// fly; a `model-` id that names no file says so.
+#[test]
+fn what_cannot_fly_is_refused() {
+    let mut b = built("small").unwrap();
+    b.joints.push(b.joints[0].clone());
+    let e = craft_def(&b).unwrap_err();
+    assert!(e.iter().any(|x| x.contains("closes a loop")), "{e:?}");
+    let mut b = built("small").unwrap();
+    b.primitive_part.iter_mut().for_each(|p| *p = 0);
+    let e = craft_def(&b).unwrap_err();
+    assert!(e.iter().any(|x| x.contains("\"engine\": no shape")), "{e:?}");
+    assert!(definition("small-rocket").is_none(), "not a build's id");
+    assert!(matches!(definition("model-no-such-craft"), Some(Err(_))));
+}
+
+/// A piece of a build rebuilds from its id (what a split and a save make).
+#[test]
+fn a_piece_of_a_build_rebuilds_from_its_id() {
+    let whole = craft_of(&id("small"));
+    let piece = craft_of(&CraftId::piece("model-small", &[1]));
+    assert_eq!(piece.parts.len(), 1);
+    assert_eq!(piece.parts[0].name, "engine");
+    assert_eq!(piece.part_mass[0], whole.part_mass[1]);
+    assert!(piece.ship.as_ref().unwrap().joints.is_empty());
+}

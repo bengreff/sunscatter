@@ -7,6 +7,7 @@
 //!   game, later);
 //! * `stress-<n>`: the stress craft of n catalog parts ([`super::stress`]);
 //! * `small-<name>`: a small craft of parts built in code ([`super::small`]);
+//! * `model-<name>`: a build of the craft model ([`super::from_model`]);
 //! * a directory under `data/craft` ([`super::default_craft_dir`]), one
 //!   part for the whole ship;
 //!
@@ -77,6 +78,8 @@ pub fn definition(id: &CraftId) -> Result<CraftDef, String> {
     } else if let Some(def) = super::stress::definition(base) {
         def?
     } else if let Some(def) = super::small::definition(base) {
+        def?
+    } else if let Some(def) = super::from_model::definition(base) {
         def?
     } else {
         super::load_definition(&super::default_craft_dir().join(base)).map_err(|e| e.to_string())?
