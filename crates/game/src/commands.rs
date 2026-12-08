@@ -168,8 +168,9 @@ impl InFlight {
 }
 
 /// Applies the frame's commands, in the order they were written, then
-/// those arriving from far away.
-#[allow(clippy::too_many_arguments)]
+/// those arriving from far away. One arm per command (a dispatcher, as
+/// `agent::run`: its length is the commands').
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 pub fn apply(
     mut commands: MessageReader<GameCommand>,
     mut sim: ResMut<SimState>,
