@@ -16,7 +16,7 @@ Lines are `wc -l` of the files named (inline `*_tests.rs` included), measured at
 | ADAPT, kept as an oracle (D141: the joint-load tree pass) | 1,280 |
 | Test files in `crates/sim/tests/` to re-point | 23 of 32 (section 4.2) |
 | Tests deleted as Falcon 9 or Dragon specific | section 4.3 |
-| **Deleted so far** | section 6 |
+| **Deleted so far** (step A, 2026-12-07) | 36 (section 6) |
 
 ## 2. Classes
 
@@ -123,7 +123,12 @@ The game keeps compiling at every step (CI's game job; the pre-push hook builds 
 
 | What | Lines | Why | Commit |
 |---|---|---|---|
-| (filled as deletions land) | | | |
+| `data/parts/equipment/f9-s2-nitrogen-copv.ron` | 9 | no craft loads it, no code names it | 928399d |
+| `ShipState::ullage_gas` | 6 | no caller | e2decf7 |
+| `NozzleSpec::of_engine` | 10 | the made-up test craft's engine (deleted by ONEKIND); no caller | 46225e5 |
+| `Pointing::free_at` (a KEEP module's dead helper) | 11 | no caller | 463ca00 |
+
+Candidates kept: `Vessel::set_warp_line` has no caller, but it is the hook for installing a warp-stop program (D126's switch), so it stays until the program API is wired or dropped.
 
 ## 7. What each new piece replaces
 

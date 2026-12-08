@@ -27,6 +27,13 @@ Not yours: the networks (NETWORKS), the bridge and the flight (FLIGHT), the cata
 
 - 2026-12-07 night: **D147 received** (the lead, 21:30): the ledger is rewritten as the cut-over plan (classes KEEP / ADAPT / REBUILD, the order A-F by replacements landing, every test file with what it proves and where it moves; Falcon 9 specific tests listed for deletion at step F).
 - D2 landed (6d5cb8b, 883b235): a setting acts from its arrival at every warp; its test un-ignored.
+- D1 landed (5a2adba): the TARGET hold reads the target's stored path (`hold::TargetPath`, fed by the game's `feed_hold`); its test un-ignored, both craft settled on their own pointing first.
+- D3 landed (af440b4): `bubble::frame_target` caps each frame where a craft may go live near another (the game's `SimState::step`); its test un-ignored and comparing the whole fleet.
+- Cut-over step A landed: four dead items deleted, one commit each (928399d, e2decf7, 46225e5, 463ca00; 36 lines), logged in tear-out.md section 6. The full suite was green for all of it except NETWORKS-2's uncommitted `net::` tests.
+- **What is left, in order:**
+  1. D6 (game: refuse rails warp while a rotation key is held, instead of zeroing it in `SimState::step`), then D4 (debris deletion at the epoch the 10 km rule is crossed) and D5 (MCP `run_until` conditions at their epochs). All three are game-side: they need a game build (more than 10 GB free) or the pre-push hook as the compiler.
+  2. D1's and D2's open parts (warp-invariance.md section 4): a target's course change inside a frame; the game's `commands::InFlight` as orders at their arrival.
+  3. The cut-over, as each replacement lands (tear-out.md section 3): step B's re-pointing starts with the coast-only test files (`proper_time`, `limbo*`, `frame_live_stop`, `landed_rest`, `terrain`, `vessel_dynamics`' coasts) onto `small-launcher`, then the thruster fixture (PARTS: a craft file with `thruster.cold_gas`, `battery.cells`, `computer.flight`) for the holds, burns and the D1-D3 tests.
 
 ## Open for the owner
 
