@@ -221,6 +221,7 @@ A data set is a RON file in `data/craft_model/correlations/<id>.ron`: what it ho
 | cold-gas thrusters | thrust | none | **committed** (`cold_gas_thrusters.ron`, 5 Moog heads, the same report's Table 4-5): 0.04-3.6 N, mass nearly independent of thrust (16-115 g); a launcher's larger roll thrusters are extrapolated |
 | turbopumps | shaft power | drive | **committed** (`turbopumps.ron`, 16 units, SP-8107 Table I; section 4.5) |
 | electromechanical actuators | stall load | role (TVC, surface) | **committed** (`electromechanical_actuators.ron`, 7 flown units, Moog Form 500-1022, 2019; section 4.7): m = 0.00728·F^0.711, scatter 0.34 |
+| C-band tracking transponders | none | none | **committed** (`c_band_transponders.ron`, 3 units: Ultra MD50C-5 0.567 kg and Kratos 252/253 0.510 kg read from their sheets, CPI 248G 0.200 kg `verify`): geometric mean 0.387 kg, type `radio.c_band` |
 | hydraulic TVC actuators | stall load | none | none found: Moog's hydraulic units are not tabulated publicly (its CEHA self-contained units, 34-70 klbf at 420-450 lb, are a different kind); NASA's 1971 weight trade (NTRS 19710001584) not read. The hydraulic law stays a floor (4.7) |
 | GNSS receivers | none | packaging | **committed** (`gnss_receivers.ron`, 9 units, Table 5-10): boards 4 units, geometric mean 0.036 kg; enclosed units 5, 0.51 kg |
 | S-band radios | none | role | **committed** (`radios.ron`, 15 units, Table 9-3): transmitters 5, 0.11 kg; transceivers 8, 0.27 kg; transponders 2 (too few) |

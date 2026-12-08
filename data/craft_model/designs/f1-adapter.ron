@@ -23,7 +23,12 @@
             "avionics": [(name: "computer", pick: Design("fc-pc104"))],
             "batteries": [(name: "battery", pick: Design("battery-ves16-8s4p"))],
             "sensors": [(name: "imu", pick: Design("imu-tactical")), (name: "gnss", pick: Design("gnss-unit"))],
-            "radios": [(name: "radio", pick: Design("radio-s-transmitter")), (name: "video", pick: Design("radio-s-transmitter"))],
+            "radios": [
+                (name: "radio", pick: Design("radio-s-transmitter")),
+                (name: "video", pick: Design("radio-s-transmitter")),
+                // The range's C-band tracking transponder (falcon1.md 3.4, P).
+                (name: "c_band", pick: Design("c-band-transponder")),
+            ],
             "power": [(name: "pdu", pick: Design("pdu-300W"))],
             // One harness from the distribution unit to the avionics (2 m,
             // the designer's until routing gives it).
@@ -51,10 +56,12 @@
             ("avionics_harness:wire.b", "imu:power.in"),
             ("avionics_harness:wire.b", "gnss:power.in"),
             ("avionics_harness:wire.b", "radio:power.in"),
+            ("avionics_harness:wire.b", "c_band:power.in"),
             ("avionics_harness:wire.b", "video:power.in"),
             ("computer:bus.port", "imu:out.bus"),
             ("computer:bus.port", "gnss:out.bus"),
             ("computer:bus.port", "radio:link.bus"),
+            ("computer:bus.port", "c_band:link.bus"),
             ("computer:bus.port", "video:link.bus"),
             ("he_rcs:bottle.port", "rcs_iso:valve.in"),
             ("rcs_iso:valve.out", "rcs_reg:regulator.in"),

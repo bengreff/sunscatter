@@ -1,0 +1,17 @@
+// A C-band radar tracking transponder (range tracking): it answers the
+// range's radar. Its mass by the fit over `c_band_transponders` (part-laws
+// 5: three units, E); its draw is its design's rated `power`.
+(
+    id: "radio.c_band",
+    family: "radio",
+    version: 1,
+    make: Designed,
+    params: [],
+    envelope: Box(x: Lit(0.1), y: Lit(0.08), z: Lit(0.04)),
+    mass: Fit(set: "c_band_transponders"),
+    elements: [
+        (name: "link", domain: Data, role: Node, model: "radio", terminals: ["bus"]),
+        (name: "power", domain: Power, role: Node, model: "load", terminals: ["in"]),
+    ],
+    failures: [],
+)

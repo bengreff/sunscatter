@@ -611,13 +611,13 @@ The reasons are in the right column. Times are T+ seconds after the hold-down re
 | Group | Derived (kg), PARTS-3 | Derived (kg), PARTS-4 | Published (kg, P) | Residual now |
 |---|---|---|---|---|
 | Stage 1 dry (with interstage) | 901.7 | 888.8 | 1,360.8 | 472.0 (35 %) |
-| Stage 2 dry (with adapter) | 304.1 | 279.4 | 544.3 | 264.9 (49 %) |
+| Stage 2 dry (with adapter) | 304.1 | 279.8 | 544.3 | 264.5 (49 %) |
 | Fairing | 45.9 | 66.8 | 145.1 | 78.3 (54 %) |
 | RatSat | 165.0 | 165.0 | 165.0 | 0 |
 | Propellant held at the fills | 21,534 + 4,062 | the same | 21,491 + 4,037 (usable) | the tanks hold the loads at 97.5 / 94 % and 97 % |
 | Lift-off | 27,013 | 26,996 | 27,743 (D) | 747 (2.7 %) |
 
-**What PARTS-4 changed (each a law or a data set, D138):** the COPVs are filament-wound by netting on the fibre's strength (part-laws 3.1: stage 1's two bottles 95.2 → 55.7 kg, stage 2's 68.2 → 40.5 kg); the regenerative channels are sized from the coolant's velocity and aspect so the Merlin's throat holds 996 K (part-laws 4.11: its channels 6.3 mm deep, the jacket's structure 19 kg heavier); the Merlin has its jacket's inlet and outlet rings and its pump discharge ducts (4.12: 7.4 kg); the Kestrel's two electromechanical actuators come from the flown-actuator fit (4.7: 0.23 → 3.2 kg); the fairing is skin and stringer with its 5 cm blanket (2.3: 45.9 → 66.8 kg). Net: stage 1 −13 kg (bottles −40, Merlin +27), stage 2 −25 kg (bottles −28, actuators +3), fairing +21 kg. The bottles moved the other way from the residual: the laminate was the wrong law, not a hidden gap.
+**What PARTS-4 changed (each a law or a data set, D138):** the COPVs are filament-wound by netting on the fibre's strength (part-laws 3.1: stage 1's two bottles 95.2 → 55.7 kg, stage 2's 68.2 → 40.5 kg); the regenerative channels are sized from the coolant's velocity and aspect so the Merlin's throat holds 996 K (part-laws 4.11: its channels 6.3 mm deep, the jacket's structure 19 kg heavier); the Merlin has its jacket's inlet and outlet rings and its pump discharge ducts (4.12: 7.4 kg); the Kestrel's two electromechanical actuators come from the flown-actuator fit (4.7: 0.23 → 3.2 kg); the fairing is skin and stringer with its 5 cm blanket (2.3: 45.9 → 66.8 kg). Net: stage 1 −13 kg (bottles −40, Merlin +27), stage 2 −24 kg (bottles −28, actuators +3, a C-band transponder +0.4), fairing +21 kg. The bottles moved the other way from the residual: the laminate was the wrong law, not a hidden gap.
 | Nozzle exit to fairing tip | 21.60 m | 22.0 m (D, drawing) | 0.4 m: the fairing stands on the adapter's base, 0.3 m below the real separation plane |
 
 **Why, item by item** (derived; this sheet's budget of 3.3-3.4, E; the reason):
@@ -637,7 +637,7 @@ The reasons are in the right column. Times are T+ seconds after the hold-down re
 | Tank, stage 2 | 144.8 | 185 | Pressure governs at 2.81 mm (1.4 MPa, 1.4); the machined integral flanges and ports (2.2) are not modelled. |
 | Helium bottles, stage 2 | 40.5 (PARTS-3: 68.2) | 30 | As stage 1. |
 | Cold-gas RCS | 12.1 | 12 | Close (its own 50 L helium bottle: the real stage shares its pressurant, which the catalogue cannot route across the tank yet). |
-| Avionics bay contents | 12.0 | 70 | As stage 1 (one more battery in the engine bay for the Kestrel's actuators and controller); no C-band transponder (no type), cameras or signal harness. |
+| Avionics bay contents | 12.0 | 70 | As stage 1 (one more battery in the engine bay for the Kestrel's actuators and controller); no cameras or signal harness; its C-band tracking transponder is now a `radio.c_band` by the three-unit set (0.39 kg, PARTS-4). |
 | Adapter and bay structure | 11.7 | 55 | A 1.2 mm cone at the gauge; the drawing's avionics bay, isogrid cone, equipment plates and brackets are not modelled. |
 | Stage 2 aft skirt | 12.8 | (in the 55) | A buckling-sized cylinder. |
 | Fairing | 66.8 (PARTS-3: 45.9) | 145 (P) | Now skin and stringer as the real one (2.3): a 1.2 mm 7075 skin at its gauge (the 50 kN max-q load needs 0.3 mm of stringers smeared), eight half frames, the 5 cm blanket (6.3 kg the pair): 4.4 kg/m² over 14.0 m² (the ogive's area; the real biconic's 10.4 m²) against the real 13.9 kg/m². Missing: the separation rails and their pneumatic system, the frames' real section (sized here by Shanley's floor), the access door, the nose cap, the base ring. |

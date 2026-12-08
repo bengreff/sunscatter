@@ -147,6 +147,7 @@ mod tests {
         for (set, n) in [
             ("turbopumps", 16),
             ("electromechanical_actuators", 7),
+            ("c_band_transponders", 3),
             ("cold_gas_thrusters", 5),
             ("imus", 9),
             ("gnss_receivers", 9),

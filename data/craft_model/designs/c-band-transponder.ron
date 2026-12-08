@@ -1,0 +1,8 @@
+// A C-band tracking transponder (the set's mean unit, E).
+(
+    id: "c-band-transponder",
+    of: "radio.c_band",
+    geometry: {},
+    rated: {"power": (value: 15.0, spread: 0.05)},
+    labels: {"power": E("a 50 W peak pulsed transponder's average draw at 28 V")},
+)

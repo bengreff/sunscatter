@@ -1,0 +1,19 @@
+// C-band radar tracking transponders (range safety and precision tracking
+// of missiles, sounding rockets and launchers; part-laws 5; D138): mass, no
+// x (a constant, the geometric mean). Manufacturers' data sheets, read
+// 2026-12-08 with pdftotext where marked; the CPI unit's sheet moved and its
+// value is the search engine's summary of it (verify).
+(
+    id: "c_band_transponders",
+    what: "C-band radar tracking transponders",
+    y: "mass",
+    y_unit: "kg",
+    rows: [
+        (name: "Ultra Electronics (Honeywell) MD50C-5, 50 W peak", y: 0.567,
+         source: "data sheet (ultra-hyperspike.com media 1963), read: 'Weight: 20 ounces (567 gms)'"),
+        (name: "Kratos 252-3 and 253-3", y: 0.510,
+         source: "Kratos C-Band Radar Tracking Transponder data sheet (2026-04), read: 'Weight: 18 oz (510 grams)'"),
+        (name: "CPI 248G", y: 0.200,
+         source: "CPI data sheet 248G (investor.cpii.com, moved): 200 g typical, by a search engine's summary", verify: true),
+    ],
+)
