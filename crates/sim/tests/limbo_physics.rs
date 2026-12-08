@@ -290,7 +290,7 @@ fn a_perturbed_coast_does_not_depend_on_its_anchor() {
     let emb = w.eph.find("EMB").unwrap();
     let el = Elements { a: RE + 300_000.0, e: 0.001, i: 0.9, raan: 1.0, argp: 0.5, mean_anomaly: 0.0 };
     let (r, v) = el.to_state(earth.gm);
-    let craft = sim::craft::small::rocket();
+    let craft = sim::craft::craft_of(&sim::craft::from_model::id("small-launcher"));
     let snap = w.snapshot(t0());
     let att = Attitude { q: sim::vessel::quat_z_to(v.normalize()), omega: DVec3::ZERO };
     let rule = TrackRule { reference: earth.node, surface: false, dir: DVec3::X, axis: DVec3::Z, auto: false };
@@ -335,9 +335,10 @@ fn a_perturbed_coast_does_not_depend_on_its_anchor() {
     };
     let (_, r_end, _) = about_earth.eval(span).unwrap();
     println!("anchor invariance: worst {worst:.2e} m; perturbations moved it {:.0} m", (r_end - r_bare).length());
-    // Drag and radiation pressure act (137 m over the span), far above the
-    // anchors' difference.
-    assert!((r_end - r_bare).length() > 100.0);
+    // Drag and radiation pressure act (73 m over the span on the launcher,
+    // 1.6 m across end on; 137 m on the old 2 m small rocket), far above the
+    // anchors' difference (about 1e-4 m).
+    assert!((r_end - r_bare).length() > 50.0);
 }
 
 #[test]
@@ -355,7 +356,7 @@ fn thin_air_heats_a_coasting_craft_at_the_free_molecular_rate() {
     let att = Attitude { q: sim::vessel::quat_z_to(v.normalize()), omega: DVec3::ZERO };
     let rule = TrackRule { reference: earth.node, surface: false, dir: DVec3::X, axis: DVec3::Z, auto: false };
     let pointing = pointing::track(&rule, &att, &w, &snap, (earth.node, r, v)).unwrap();
-    let length = sim::craft::small::rocket().design().bake.length;
+    let length = sim::craft::craft_of(&sim::craft::from_model::id("small-launcher")).design().bake.length;
     let air = sim::vessel::coast_air(&w, t0(), (earth.node, r, v), Some(&pointing), &att, length);
     let mean = air.iter().map(|a| a.1).sum::<f64>() / air.len() as f64;
     let rho = p.atmosphere.as_ref().unwrap().profile(200_000.0, earth.gm / (RE * RE)).rho;
