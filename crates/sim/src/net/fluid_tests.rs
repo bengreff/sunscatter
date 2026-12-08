@@ -433,16 +433,31 @@ fn island_of(net: &Network, keep: &[usize]) -> Network {
 /// The generic launcher's fluid network and the specs of the island holding
 /// part `part`'s elements.
 fn launcher_island(part: &str) -> (Built, Network, FluidNet) {
+    craft_island("small-launcher", |e| e.owner == Owner::Part(e_part(e)) && e.name.starts_with(&format!("{part}/")))
+}
+
+fn e_part(e: &crate::craft_model::network::Element) -> u32 {
+    match e.owner {
+        Owner::Part(p) | Owner::Component { part: p, .. } => p,
+        Owner::Joint(_) => u32::MAX,
+    }
+}
+
+/// A catalogue craft's fluid network and the specs of the island holding
+/// the first element `pick` chooses.
+fn craft_island(
+    craft: &str,
+    pick: impl Fn(&crate::craft_model::network::Element) -> bool,
+) -> (Built, Network, FluidNet) {
     use crate::craft_model::catalogue;
     let lib = catalogue::library();
-    let built = build(&catalogue::craft("small-launcher"), &lib, &Levels::Sandbox).unwrap_or_else(|e| panic!("{e:#?}"));
+    let built = build(&catalogue::craft(craft), &lib, &Levels::Sandbox).unwrap_or_else(|e| panic!("{e:#?}"));
     let props = Props::standard();
     let net = built.network(Domain::Fluids);
     let mut specs: Vec<Option<Spec>> = specs_from_built(&built, &lib, props).unwrap().into_iter().map(Some).collect();
     let islands = net.islands();
-    let p = built.part(part).unwrap();
     let home = (net.elements.iter())
-        .find(|e| e.owner == Owner::Part(p) && !e.terminals.is_empty())
+        .find(|e| pick(e) && !e.terminals.is_empty())
         .map(|e| islands[e.terminals[0].1 as usize])
         .unwrap();
     let keep: Vec<usize> = (0..net.elements.len())
@@ -705,4 +720,118 @@ fn the_launchers_stages_start_in_vacuum_and_free_fall() {
         assert!(pc > pc_min && out.thrust > 0.0, "{engine}: Pc {pc}");
         assert!(((m0 - fnet.totals(&s).0) - (burned + s.vented)).abs() < 1e-9 * m0);
     }
+}
+
+/// The thruster fixture's cold-gas system (`craft/upper-stage.ron`: a 20 L
+/// nitrogen bottle at 30 MPa, a poppet isolation valve, a regulator at
+/// 1 MPa, eight 10 N thrusters placed in the adapter's wall), its bottle at
+/// 290 K.
+fn rcs() -> (Built, Network, FluidNet, FluidState) {
+    let (built, net, fnet) = craft_island("upper-stage", |e| e.name == "adapter:n2/bottle");
+    let v = fnet.volume(&net, "adapter:n2/bottle").unwrap();
+    let mut fills = vec![None; v + 1];
+    fills[v] = Some(Fill { liquid: 0.0, t_liquid: 290.0, p: 3.0e7, t_gas: 290.0, gas: "nitrogen".into() });
+    let s = fnet.initial(0.0, &fills).unwrap();
+    (built, net, fnet, s)
+}
+
+/// Cold-gas thrusters as fluid elements: the isolation valve opens with
+/// every thruster shut (the regulator locks up on a dead-ended manifold);
+/// the four forward thrusters fire, each about its rated 10 N at the
+/// regulated 1 MPa (choked, thrust from the gas state), along +Z at their
+/// places, so no torque about the axis; a roll couple gives a torque about
+/// the axis and no net force; a half duty halves the flow; the nitrogen the
+/// bottle loses is what the thrusters vented; the same bits twice and
+/// chunked.
+#[test]
+fn cold_gas_thrusters_push_at_their_places() {
+    let (_, net, fnet, mut s) = rcs();
+    let env = Env { accel: 0.0, p_ambient: 0.0 };
+    let n2 = |s: &FluidState| fnet.gas_total(s, "nitrogen");
+    let m0 = n2(&s);
+    let link = |name: &str| fnet.link(&net, &format!("adapter:{name}")).unwrap();
+    assert_eq!(fnet.thrusters().len(), 8);
+    s.position[link("rcs_iso/valve")] = 1.0;
+    fnet.advance(&mut s, 0.5, env, &[]).unwrap_or_else(|e| panic!("idle: {e:?}"));
+    assert!(fnet.pushes(&s, env).iter().all(|p| p.thrust == 0.0 && p.mdot == 0.0));
+    let forward: Vec<usize> = (1..=4).map(|k| link(&format!("rcs_{k}/thruster"))).collect();
+    for &l in &forward {
+        fnet.fire(&mut s, l, 1.0);
+    }
+    let mut chunked = s.clone();
+    fnet.advance(&mut s, 2.5, env, &[]).unwrap_or_else(|e| panic!("firing: {e:?}"));
+    for k in 1..=40 {
+        fnet.advance(&mut chunked, 0.5 + k as f64 * 0.05, env, &[]).unwrap();
+    }
+    assert_eq!(state_hash(&s), state_hash(&chunked));
+    let pushes = fnet.pushes(&s, env);
+    let (mut force, mut torque) = (glam::DVec3::ZERO, glam::DVec3::ZERO);
+    for p in pushes.iter().filter(|p| p.thrust > 0.0) {
+        assert!(p.placed && forward.contains(&p.link));
+        println!(
+            "{}: {:.3} N at {:.4} kg/s (Isp {:.1} s) at {:?} along {:?}",
+            net.elements[p.element as usize].name,
+            p.thrust,
+            p.mdot,
+            p.thrust / (p.mdot * 9.80665),
+            p.at,
+            p.dir
+        );
+        force += p.dir * p.thrust;
+        torque += p.at.cross(p.dir * p.thrust);
+    }
+    let one = pushes.iter().find(|p| p.link == forward[0]).unwrap();
+    let isp = one.thrust / (one.mdot * 9.80665);
+    println!(
+        "four forward thrusters, 2 s: {:.3} N in all, torque about the axis {:.2e} N·m; bottle {:.2} MPa; \
+         vented {:.5} kg, lost {:.5} kg",
+        force.length(),
+        torque.z,
+        fnet.contents(&s, fnet.volume(&net, "adapter:n2/bottle").unwrap()).2 / 1e6,
+        s.vented,
+        m0 - n2(&s)
+    );
+    assert!(one.thrust > 9.0 && one.thrust < 10.5 && isp > 65.0 && isp < 75.0, "{} N, {isp} s", one.thrust);
+    assert!((force.normalize().z - 1.0).abs() < 1e-9 && torque.z.abs() < 1e-9 * force.length());
+    assert!(((m0 - n2(&s)) - s.vented).abs() < 1e-12 * m0);
+    // A roll couple: no net force, a torque about the axis.
+    for &l in &forward {
+        fnet.fire(&mut s, l, 0.0);
+    }
+    for k in [5, 6] {
+        fnet.fire(&mut s, link(&format!("rcs_{k}/thruster")), 1.0);
+    }
+    fnet.advance(&mut s, 3.0, env, &[]).unwrap();
+    let (mut force, mut torque) = (glam::DVec3::ZERO, glam::DVec3::ZERO);
+    for p in fnet.pushes(&s, env) {
+        force += p.dir * p.thrust;
+        torque += p.at.cross(p.dir * p.thrust);
+    }
+    println!("roll couple: force {force:?} N, torque {torque:?} N·m");
+    assert!(force.length() < 1e-9 && torque.z.abs() > 10.0, "{force:?} {torque:?}");
+    // A half duty: half the flow.
+    let full = fnet.pushes(&s, env)[4].mdot;
+    fnet.fire(&mut s, link("rcs_5/thruster"), 0.5);
+    fnet.fire(&mut s, link("rcs_6/thruster"), 0.5);
+    fnet.advance(&mut s, 3.5, env, &[]).unwrap();
+    let half = fnet.pushes(&s, env)[4].mdot;
+    assert!((half / full - 0.5).abs() < 0.02, "{half} / {full}");
+}
+
+/// A thruster fired behind its shut isolation valve gives nothing, and the
+/// step solves (its manifold is cut off from the bottle: no flow, its
+/// pressure held); the valve opening then feeds it.
+#[test]
+fn a_thruster_behind_a_shut_valve_gives_nothing() {
+    let (_, net, fnet, mut s) = rcs();
+    let env = Env { accel: 0.0, p_ambient: 0.0 };
+    let l = fnet.link(&net, "adapter:rcs_1/thruster").unwrap();
+    fnet.fire(&mut s, l, 1.0);
+    fnet.advance(&mut s, 0.5, env, &[]).unwrap_or_else(|e| panic!("{e:?}"));
+    let p = fnet.pushes(&s, env)[0];
+    assert_eq!((p.thrust, p.mdot, s.vented), (0.0, 0.0, 0.0));
+    s.position[fnet.link(&net, "adapter:rcs_iso/valve").unwrap()] = 1.0;
+    fnet.advance(&mut s, 1.0, env, &[]).unwrap_or_else(|e| panic!("{e:?}"));
+    let p = fnet.pushes(&s, env)[0];
+    assert!(p.thrust > 9.5 && p.thrust < 10.5, "{p:?}");
 }

@@ -229,6 +229,32 @@ pub fn gamma_fn(gamma: f64) -> f64 {
     crate::math::sqrt_pos(gamma) * crate::math::pow(2.0 / (gamma + 1.0), (gamma + 1.0) / (2.0 * (gamma - 1.0)))
 }
 
+/// An ideal nozzle of a perfect gas (one-dimensional, isentropic, frozen):
+/// the exit's pressure over the stagnation pressure for area ratio `eps`
+/// (the supersonic root of the area-Mach relation, by bisection in the Mach
+/// number on [1, 100], 64 halvings: the same bits everywhere) and the
+/// vacuum thrust coefficient C_F = Γ·√(2γ/(γ−1)·(1 − (p_e/p₀)^((γ−1)/γ))) +
+/// ε·p_e/p₀. Cold-gas thrusters (`net::fluid`'s thrusters); later the gas
+/// generator's exhaust.
+pub fn ideal_nozzle(gamma: f64, eps: f64) -> (f64, f64) {
+    use crate::math::{pow, sqrt_pos};
+    let g1 = gamma - 1.0;
+    let ratio = |m: f64| pow(2.0 / (gamma + 1.0) * (1.0 + 0.5 * g1 * m * m), (gamma + 1.0) / (2.0 * g1)) / m;
+    let (mut lo, mut hi) = (1.0, 100.0);
+    for _ in 0..64 {
+        let mid = 0.5 * (lo + hi);
+        if ratio(mid) < eps {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    let m = 0.5 * (lo + hi);
+    let pe = pow(1.0 + 0.5 * g1 * m * m, -gamma / g1);
+    let cf = gamma_fn(gamma) * sqrt_pos(2.0 * gamma / g1 * (1.0 - pow(pe, g1 / gamma))) + eps * pe;
+    (pe, cf)
+}
+
 /// A gas generator behind the engine boundary (answer 48; D139): its gas from
 /// the published fuel-rich stand-in (`props::standin`), not CEA. Its throat is
 /// the turbine's nozzles (the choke the gas generator's pressure balances
@@ -280,6 +306,23 @@ impl ChamberModel for GasGenerator {
 mod tests {
     use super::*;
     use crate::props::Props;
+
+    /// The ideal nozzle against NACA 1135's tables (γ = 1.4): at M = 3,
+    /// A/A* = 4.2346 and p/p₀ = 0.02722, so C_F,vac = 0.6847 × √(7 × (1 −
+    /// 0.3571)) + 4.2346 × 0.02722 = 1.5678 (by hand); at M = 2, A/A* =
+    /// 1.6875, p/p₀ = 0.1278. A sonic exit (ε = 1) gives p*/p₀ = 0.5283 and
+    /// C_F = Γ·√(2γ/(γ−1)·(1 − 2/(γ+1))) + 0.5283 = 1.2679.
+    #[test]
+    fn ideal_nozzle_table() {
+        let (pe, cf) = ideal_nozzle(1.4, 4.2346);
+        assert!((pe - 0.02722).abs() < 2e-5 && (cf - 1.5678).abs() < 5e-4, "{pe} {cf}");
+        let (pe, _) = ideal_nozzle(1.4, 1.6875);
+        assert!((pe - 0.1278).abs() < 1e-4, "{pe}");
+        let (pe, cf) = ideal_nozzle(1.4, 1.0);
+        assert!((pe - 0.5283).abs() < 1e-4 && (cf - 1.2679).abs() < 5e-4, "{pe} {cf}");
+        // Helium's thrust coefficient is lower at the same area ratio.
+        assert!(ideal_nozzle(5.0 / 3.0, 50.0).1 < ideal_nozzle(1.4, 50.0).1);
+    }
 
     /// The gas generator: c* from the stand-in's γ, R and T (by hand at O/F
     /// 0.35: 828 m/s), its products as the exit state, no thrust.

@@ -117,6 +117,18 @@ pub enum Spec {
     Vent {
         cda: f64,
     },
+    /// A cold-gas thruster (one terminal: its feed): a solenoid valve and an
+    /// ideal nozzle of throat area `throat` (m²) and area ratio `eps`, at
+    /// `at` pushing the craft along the unit `dir` (craft axes, from its
+    /// component's place; `placed` false when the design gives none, then
+    /// its part's origin and axis).
+    Thruster {
+        throat: f64,
+        eps: f64,
+        at: glam::DVec3,
+        dir: glam::DVec3,
+        placed: bool,
+    },
     /// An engine or a gas generator: its injector's effective areas, the
     /// model behind the engine boundary, its design point. A chamber with an
     /// `out` terminal (a gas generator) sends its products there (to a
@@ -208,6 +220,11 @@ enum Law {
     Vent {
         cda: f64,
     },
+    /// `k`: its index among the thrusters (its place and nozzle there).
+    Thruster {
+        a_t: f64,
+        k: usize,
+    },
 }
 
 /// A link between two hubs (`AMBIENT` for overboard).
@@ -275,6 +292,36 @@ struct Hub {
     source: Option<Src>,
 }
 
+/// A cold-gas thruster's nozzle and place (craft axes).
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct ThrusterInfo {
+    link: usize,
+    eps: f64,
+    at: glam::DVec3,
+    dir: glam::DVec3,
+    placed: bool,
+}
+
+/// A cold-gas thruster's push at a state ([`FluidNet::pushes`]): what the
+/// vessel adds to its forces and torques (FLIGHT's attitude holds).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Push {
+    /// Its link (command it with [`FluidNet::fire`]) and its element in the
+    /// network the solver was built from.
+    pub link: usize,
+    pub element: u32,
+    /// Where it acts and the unit direction it pushes the craft along
+    /// (craft axes; its component's place, else its part's origin and axis
+    /// with `placed` false).
+    pub at: glam::DVec3,
+    pub dir: glam::DVec3,
+    pub placed: bool,
+    /// Its thrust (N, at least zero: flow separation is not modelled) and
+    /// mass flow (kg/s) at the state.
+    pub thrust: f64,
+    pub mdot: f64,
+}
+
 /// The network: topology, sizes and models. Its state is a [`FluidState`].
 pub struct FluidNet {
     props: &'static Props,
@@ -285,6 +332,7 @@ pub struct FluidNet {
     links: Vec<Link>,
     chambers: Vec<Chamber>,
     shafts: Vec<Shaft>,
+    thrusters: Vec<ThrusterInfo>,
     n: usize,
     pub newton: Newton,
     /// Halvings allowed before a step fails.
@@ -416,6 +464,9 @@ struct Flows {
 struct Pre {
     gas: Vec<Option<Drive>>,
     turbine: Vec<Option<TurbineState>>,
+    /// Per hub: a junction its volume feeds by topology, cut off from every
+    /// volume by shut valves, vents and thrusters (at the step's strokes).
+    cut: Vec<bool>,
 }
 
 /// Ideal γ of the species a table holds (for the choked-flow cap only):
@@ -623,6 +674,19 @@ fn check_products(net: &Network, hubs: &[Hub], links: &[Link]) -> Result<(), Str
 }
 
 /// The index of the shaft keyed `key`, added (with no turbine yet) if new.
+/// The law of an orifice-like spec (a valve, orifice, regulator, relief or
+/// vent: a flow unknown on the orifice law with its own area).
+fn orifice_law(s: &Spec) -> Law {
+    match *s {
+        Spec::Valve { diameter, cd, stroke } => Law::Valve { area: cd * 0.25 * PI * diameter * diameter, stroke },
+        Spec::Orifice { cda } => Law::Orifice { cda },
+        Spec::Regulator { set, band, cda } => Law::Regulator { set, band, cda },
+        Spec::Relief { crack, full, cda } => Law::Relief { crack, full, cda },
+        Spec::Vent { cda } => Law::Vent { cda },
+        _ => unreachable!("not an orifice-like spec"),
+    }
+}
+
 fn shaft_of(shafts: &mut Vec<Shaft>, key: (u32, u32)) -> usize {
     match shafts.iter().position(|s| s.key == key) {
         Some(k) => k,
@@ -651,6 +715,7 @@ impl FluidNet {
         let mut n = 0;
         let (mut volumes, mut links, mut chambers) = (Vec::new(), Vec::new(), Vec::new());
         let mut shafts: Vec<Shaft> = Vec::new();
+        let mut thrusters = Vec::new();
         let mut specs = specs;
         for (ei, (e, s)) in net.elements.iter().zip(specs.drain(..)).enumerate() {
             let ei = ei as u32;
@@ -711,43 +776,23 @@ impl FluidNet {
                     shafts[k].inertia = inertia;
                     shafts[k].omega_d = omega;
                     // Sized below, from the gas generator at its inlet.
-                    let map = TurbineMap {
-                        eta_d: eta,
-                        omega_d: omega,
-                        power_d: power,
-                        c0_d: 0.0,
-                        a_exit: 0.0,
-                        theta_d: 1.0,
-                        ratio_d: 1.0,
-                    };
+                    let map = TurbineMap::rated(eta, omega, power);
                     let law = Law::Turbine { shaft: k, map, gg: usize::MAX };
                     links.push(Link { element: ei, law, ends: two()?, var: Some(n) });
                     n += 1;
                 }
-                Spec::Valve { diameter, cd, stroke } => {
-                    let law = Law::Valve { area: cd * 0.25 * PI * diameter * diameter, stroke };
+                Spec::Thruster { throat, eps, at, dir, placed } => {
+                    let law = Law::Thruster { a_t: throat, k: thrusters.len() };
+                    thrusters.push(ThrusterInfo { link: links.len(), eps, at, dir, placed });
                     links.push(Link { element: ei, law, ends: two()?, var: Some(n) });
                     n += 1;
                 }
-                Spec::Orifice { cda } => {
-                    links.push(Link { element: ei, law: Law::Orifice { cda }, ends: two()?, var: Some(n) });
-                    n += 1;
-                }
-                Spec::Regulator { set, band, cda } => {
-                    links.push(Link {
-                        element: ei,
-                        law: Law::Regulator { set, band, cda },
-                        ends: two()?,
-                        var: Some(n),
-                    });
-                    n += 1;
-                }
-                Spec::Relief { crack, full, cda } => {
-                    links.push(Link { element: ei, law: Law::Relief { crack, full, cda }, ends: two()?, var: Some(n) });
-                    n += 1;
-                }
-                Spec::Vent { cda } => {
-                    links.push(Link { element: ei, law: Law::Vent { cda }, ends: two()?, var: Some(n) });
+                Spec::Valve { .. }
+                | Spec::Orifice { .. }
+                | Spec::Regulator { .. }
+                | Spec::Relief { .. }
+                | Spec::Vent { .. } => {
+                    links.push(Link { element: ei, law: orifice_law(&s), ends: two()?, var: Some(n) });
                     n += 1;
                 }
                 Spec::Chamber { model, cda_ox, cda_fuel, design } => {
@@ -763,7 +808,19 @@ impl FluidNet {
         finish_shafts(&mut shafts, &mut n)?;
         size_turbines(net, &mut links, &chambers)?;
         check_products(net, &hubs, &links)?;
-        Ok(FluidNet { props, gases, hubs, volumes, links, chambers, shafts, n, newton: Newton::default(), depth: 4 })
+        Ok(FluidNet {
+            props,
+            gases,
+            hubs,
+            volumes,
+            links,
+            chambers,
+            shafts,
+            thrusters,
+            n,
+            newton: Newton::default(),
+            depth: 4,
+        })
     }
 
     pub fn unknowns(&self) -> usize {
@@ -978,7 +1035,7 @@ impl FluidNet {
     /// gas generator's products at the hub's pressure, at the turbine's
     /// outlet temperature past a turbine.
     fn carried(&self, h: usize, closure: &[Closure], hub_p: &[f64], pre: &Pre) -> Option<Carried> {
-        if h == AMBIENT {
+        if h == AMBIENT || pre.cut[h] {
             return None;
         }
         match self.hubs[h].source? {
@@ -1063,7 +1120,8 @@ impl FluidNet {
         torque: &mut [f64],
     ) -> (Pre, Vec<Operating>) {
         let p_at = |h: usize| if h == AMBIENT { env.p_ambient } else { hub_p[h] };
-        let mut pre = Pre { gas: vec![None; self.chambers.len()], turbine: vec![None; self.links.len()] };
+        let mut pre =
+            Pre { gas: vec![None; self.chambers.len()], turbine: vec![None; self.links.len()], cut: self.cut_off(s) };
         let mut op = vec![Operating::default(); self.chambers.len()];
         for (ci, c) in self.chambers.iter().enumerate() {
             let mut sup = [Supply::default(); 2];
@@ -1143,6 +1201,7 @@ impl FluidNet {
                 Law::Line { .. } | Law::Pump { .. } | Law::Turbine { .. } => None,
                 Law::Valve { area, .. } => Some(area * s.stroke[li]),
                 Law::Vent { cda } => Some(cda * s.stroke[li]),
+                Law::Thruster { a_t, .. } => Some(a_t * s.stroke[li]),
                 Law::Orifice { cda } => Some(cda),
                 Law::Regulator { set, band, cda } => {
                     let open = 1.0 - 1.0 / (crate::math::exp(2.0 * (set - pb) / band) + 1.0);
@@ -1157,9 +1216,14 @@ impl FluidNet {
             // its stroke's at the step's end, fixed over the step, so this is
             // not a switch inside Newton; the polynomial law there would
             // converge only linearly (it halves m each iteration).
-            let shut = matches!(l.law, Law::Valve { .. } | Law::Vent { .. }) && area == Some(0.0);
+            let shut =
+                matches!(l.law, Law::Valve { .. } | Law::Vent { .. } | Law::Thruster { .. }) && area == Some(0.0);
             if shut {
                 law[var] = m;
+            } else if let (Law::Regulator { set, .. }, true) = (l.law, self.dead_end(s, li)) {
+                // A regulator whose outlet has no open path on: it locks up,
+                // holding the outlet at its set point (or its inlet's, below).
+                law[var] = pb - set.min(pa);
             } else if let Some(area) = area {
                 law[var] = orifice(m, area, up.rho, dp, gas);
             }
@@ -1311,7 +1375,11 @@ impl FluidNet {
         }
         for (hi, hb) in self.hubs.iter().enumerate() {
             if let Some(i) = hb.var {
-                r[i] = if f.dry[hi] { x1[i] - env.p_ambient } else { f.balance[hi] };
+                r[i] = match (f.pre.cut[hi], f.dry[hi]) {
+                    (true, _) => x1[i] - x0[i],
+                    (false, true) => x1[i] - env.p_ambient,
+                    (false, false) => f.balance[hi],
+                };
             }
         }
         for (ci, c) in self.chambers.iter().enumerate() {
@@ -1569,7 +1637,117 @@ impl FluidNet {
     pub fn link_flows(&self, s: &FluidState, env: Env) -> Vec<f64> {
         self.flows(&s.x, s, env, false).link
     }
+
+    /// Whether link `li`'s outlet (its second end) is a junction with no
+    /// open path on it but `li` itself: every other link there a valve, vent
+    /// or thruster shut at the state's stroke, and no chamber's injector
+    /// drawing from it. Nothing can flow through it, and a junction has no
+    /// volume, so its pressure is fixed by `li` alone (a regulator's lock-up:
+    /// a thruster manifold while every thruster is shut). Read from the
+    /// strokes at the step's end, fixed over the step: no switch inside
+    /// Newton.
+    fn dead_end(&self, s: &FluidState, li: usize) -> bool {
+        let b = self.links[li].ends[1];
+        if b == AMBIENT || self.hubs[b].var.is_none() || self.chambers.iter().any(|c| c.inlets.contains(&b)) {
+            return false;
+        }
+        (self.links.iter().enumerate()).filter(|&(k, l)| k != li && l.ends.contains(&b)).all(|(k, l)| {
+            matches!(l.law, Law::Valve { .. } | Law::Vent { .. } | Law::Thruster { .. }) && s.stroke[k] == 0.0
+        })
+    }
+
+    /// Per hub: whether it is a junction cut off from every volume by shut
+    /// links (valves, vents and thrusters at the state's stroke), though a
+    /// volume feeds it by topology (a manifold behind a shut isolation
+    /// valve, an injector's line behind a shut main valve). It carries
+    /// nothing, so no flow enters or leaves it, and it holds its pressure
+    /// over the step: a junction has no volume, so it holds no gas either
+    /// way, and a gas at zero pressure (vented to vacuum) would leave its
+    /// flow laws without a slope when it reconnects. Read from the strokes at
+    /// the step's end, fixed over the step.
+    fn cut_off(&self, s: &FluidState) -> Vec<bool> {
+        let n = self.hubs.len();
+        let mut reached: Vec<bool> = self.hubs.iter().map(|h| h.volume.is_some()).collect();
+        let open = |k: usize, l: &Link| {
+            !(matches!(l.law, Law::Valve { .. } | Law::Vent { .. } | Law::Thruster { .. }) && s.stroke[k] == 0.0)
+        };
+        loop {
+            let mut grew = false;
+            for (k, l) in self.links.iter().enumerate() {
+                let [a, b] = l.ends;
+                if a == AMBIENT || b == AMBIENT || !open(k, l) || reached[a] == reached[b] {
+                    continue;
+                }
+                reached[a] = true;
+                reached[b] = true;
+                grew = true;
+            }
+            if !grew {
+                break;
+            }
+        }
+        (0..n)
+            .map(|h| {
+                let hb = &self.hubs[h];
+                hb.var.is_some() && matches!(hb.source, Some(Src::Volume(..))) && !reached[h]
+            })
+            .collect()
+    }
+
+    /// The thrusters' links, in element order.
+    pub fn thrusters(&self) -> Vec<usize> {
+        self.thrusters.iter().map(|t| t.link).collect()
+    }
+
+    /// Commands thruster link `link` open for the share `duty` of the time
+    /// (0 shut, 1 open; between, a pulsed valve's average, flown as that
+    /// share of its throat: pulses shorter than the lattice are not
+    /// resolved). A solenoid opens in milliseconds, so the opening follows
+    /// at once.
+    pub fn fire(&self, s: &mut FluidState, link: usize, duty: f64) {
+        let d = duty.clamp(0.0, 1.0);
+        s.position[link] = d;
+        s.stroke[link] = d;
+    }
+
+    /// Each thruster's push at the state, in element order: its flow (the
+    /// state's), its thrust ṁ·c*·(η·C_F − ε·p_a/p₀) with c* = √(RT₀)/Γ(γ),
+    /// C_F the ideal nozzle's at its area ratio, η = [`THRUSTER_CF`] (the
+    /// feed's gas: its pressure, temperature, R and γ at the thruster's
+    /// inlet), and its place.
+    pub fn pushes(&self, s: &FluidState, env: Env) -> Vec<Push> {
+        let f = self.flows(&s.x, s, env, false);
+        (self.thrusters.iter())
+            .map(|t| {
+                let l = &self.links[t.link];
+                let a = l.ends[0];
+                let m = f.link[t.link];
+                let mut thrust = 0.0;
+                if let (Some(c), true) = (self.carried(a, &f.closure, &f.hub_p, &f.pre), m > 0.0) {
+                    let p0 = f.hub_p[a];
+                    if c.rt > 0.0 && p0 > 0.0 {
+                        let (_, cf) = super::engine::ideal_nozzle(c.gamma, t.eps);
+                        let cstar = crate::math::sqrt_pos(c.rt) / super::engine::gamma_fn(c.gamma);
+                        thrust = (m * cstar * (THRUSTER_CF * cf - t.eps * env.p_ambient / p0)).max(0.0);
+                    }
+                }
+                Push { link: t.link, element: l.element, at: t.at, dir: t.dir, placed: t.placed, thrust, mdot: m }
+            })
+            .collect()
+    }
 }
+
+/// The feed pressure a cold-gas thruster's rated thrust is at when its
+/// design states none (Pa, E: a regulated cold-gas system's 0.5-2 MPa).
+pub const THRUSTER_FEED: f64 = 1.0e6;
+/// A cold-gas thruster's nozzle area ratio when its design states none (E:
+/// small cold-gas nozzles run 25-100).
+pub const THRUSTER_EPS: f64 = 50.0;
+/// A cold-gas thruster's thrust coefficient over the ideal nozzle's (E: a
+/// 15° cone's divergence factor 0.983 times a small nozzle's viscous loss,
+/// about 0.97): nitrogen at 290 K then gives 71 s in vacuum, inside
+/// Sutton's measured 65-73 s (ideal 80 s at room temperature).
+pub const THRUSTER_CF: f64 = 0.95;
 
 /// A valve's full stroke (s) by its kind (E, guessed: a pneumatic ball
 /// valve's quarter turn, a butterfly's, a solenoid poppet's), until the
@@ -1670,6 +1848,21 @@ impl Elem<'_> {
             Some(Value::Text(t)) => props::table_name(t),
             _ => None,
         }
+    }
+
+    /// A cold-gas thruster: its throat from its rated `thrust` in vacuum at
+    /// a [`THRUSTER_FEED`] plenum of a diatomic gas (γ 1.4) through an ideal
+    /// nozzle of area ratio `expansion_ratio` ([`THRUSTER_EPS`] when the
+    /// design states none, E); its place from its component's (craft axes).
+    fn thruster(&self) -> Result<Spec, String> {
+        let eps = self.num("expansion_ratio").unwrap_or(THRUSTER_EPS);
+        let (_, cf) = super::engine::ideal_nozzle(1.4, eps);
+        let throat = self.need("thrust")? / (THRUSTER_CF * cf * self.num("feed_pressure").unwrap_or(THRUSTER_FEED));
+        let (at, dir, placed) = match self.comp.and_then(|c| c.place) {
+            Some(f) => (self.bp.pose.point(f.pos), self.bp.pose.dir(f.normal).normalize_or(glam::DVec3::Z), true),
+            None => (self.bp.pose.point(glam::DVec3::ZERO), self.bp.pose.dir(glam::DVec3::Z), false),
+        };
+        Ok(Spec::Thruster { throat, eps, at, dir, placed })
     }
 
     /// The element's name inside its owner (`lower`, `ox_pump`).
@@ -1840,10 +2033,7 @@ pub fn specs_from_built(built: &Built, lib: &Library, props: &'static Props) -> 
                 Spec::Relief { crack, full: 1.1 * crack, cda: x.need("cda")? }
             }
             "vent" => Spec::Vent { cda: x.need("cda")? },
-            // A cold-gas thruster: a commanded choked nozzle to ambient, its
-            // throat from the rated thrust at a 1 MPa plenum and C_F 1.5 (E,
-            // until the thruster's design gives its feed pressure).
-            "cold_gas_thruster" => Spec::Vent { cda: x.need("thrust")? / (1.5 * 1.0e6) },
+            "cold_gas_thruster" => x.thruster()?,
             "pressure_tap" => Spec::Tap,
             "port.fluid" => Spec::Ideal,
             "pump" => x.pump()?,

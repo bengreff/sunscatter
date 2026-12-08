@@ -167,6 +167,12 @@ impl TurbineMap {
         })
     }
 
+    /// A turbine's design before its gas generator sizes it ([`Self::design`]):
+    /// efficiency, speed and power only.
+    pub fn rated(eta: f64, omega: f64, power: f64) -> TurbineMap {
+        TurbineMap { eta_d: eta, omega_d: omega, power_d: power, c0_d: 0.0, a_exit: 0.0, theta_d: 1.0, ratio_d: 1.0 }
+    }
+
     /// The turbine at flow `mdot` of `gas`, speed `omega`, with `p_down` (Pa)
     /// in the duct after it.
     pub fn state(&self, mdot: f64, gas: Drive, omega: f64, p_down: f64) -> TurbineState {
