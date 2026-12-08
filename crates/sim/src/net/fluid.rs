@@ -27,6 +27,7 @@
 
 use super::engine::{ChamberModel, Operating, Outputs, Supply};
 use super::kit::{halving, root, Failure, Newton};
+use super::turbo::{Drive, PumpMap, TurbineMap, TurbineState};
 use crate::craft_model::build::Built;
 use crate::craft_model::load::Library;
 use crate::craft_model::network::{Element, Network, Owner};
@@ -53,6 +54,9 @@ pub const MODELS: &[&str] = &[
     "vent",
     "cold_gas_thruster",
     "chamber",
+    "gas_generator",
+    "pump",
+    "turbine",
     "pressure_tap",
     "port.fluid",
 ];
@@ -76,17 +80,21 @@ pub enum Spec {
         area: f64,
     },
     /// A line: length and bore (m), and the drop from its first terminal to
-    /// its second along the acceleration (m).
+    /// its second along the acceleration (m). An `open` end (a duct's end
+    /// joined to nothing) discharges overboard through the line's bore.
     Line {
         length: f64,
         diameter: f64,
         dz: f64,
+        open: [bool; 2],
     },
-    /// A commanded valve: bore (m) and discharge coefficient; its position is
-    /// in the state.
+    /// A commanded valve: bore (m), discharge coefficient, and the time its
+    /// actuator takes to stroke from shut to open (s; 0 for at once). Its
+    /// commanded position and its stroke are in the state.
     Valve {
         diameter: f64,
         cd: f64,
+        stroke: f64,
     },
     Orifice {
         cda: f64,
@@ -109,12 +117,32 @@ pub enum Spec {
     Vent {
         cda: f64,
     },
-    /// An engine: its injector's effective areas and the model behind the
-    /// engine boundary.
+    /// An engine or a gas generator: its injector's effective areas, the
+    /// model behind the engine boundary, its design point. A chamber with an
+    /// `out` terminal (a gas generator) sends its products there (to a
+    /// turbine) instead of through a nozzle.
     Chamber {
         model: Box<dyn ChamberModel>,
         cda_ox: f64,
         cda_fuel: f64,
+        design: Option<DesignPoint>,
+    },
+    /// A pump on a turbopump's shaft (`shaft`: the turbopump's part and
+    /// component index, D146).
+    Pump {
+        shaft: (u32, u32),
+        map: PumpMap,
+    },
+    /// A turbine on a turbopump's shaft: its design efficiency, power (W) and
+    /// speed (rad/s), and the rotor's moment of inertia (kg·m²). Its exit
+    /// nozzle is sized when the network is built, from the gas generator at
+    /// its inlet (`turbo::TurbineMap::design`).
+    Turbine {
+        shaft: (u32, u32),
+        eta: f64,
+        power: f64,
+        omega: f64,
+        inertia: f64,
     },
     /// A sensor's tap: no flow.
     Tap,
@@ -122,20 +150,64 @@ pub enum Spec {
     Ideal,
 }
 
+/// A chamber's design point: chamber pressure (Pa), mixture ratio and total
+/// flow (kg/s), as its design states them.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DesignPoint {
+    pub pc: f64,
+    pub of: f64,
+    pub mdot: f64,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Port {
     Liquid,
     Gas,
+    /// A gas generator's products (no volume holds them).
+    Products,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Law {
-    Line { area: f64, inertance: f64, length: f64, diameter: f64, dz: f64 },
-    Valve { area: f64 },
-    Orifice { cda: f64 },
-    Regulator { set: f64, band: f64, cda: f64 },
-    Relief { crack: f64, full: f64, cda: f64 },
-    Vent { cda: f64 },
+    /// `vent`: one end overboard (an orifice of its bore, no inertance).
+    Line {
+        area: f64,
+        inertance: f64,
+        length: f64,
+        diameter: f64,
+        dz: f64,
+        vent: bool,
+    },
+    Pump {
+        shaft: usize,
+        map: PumpMap,
+    },
+    /// `gg`: the chamber (a gas generator) at its inlet.
+    Turbine {
+        shaft: usize,
+        map: TurbineMap,
+        gg: usize,
+    },
+    Valve {
+        area: f64,
+        stroke: f64,
+    },
+    Orifice {
+        cda: f64,
+    },
+    Regulator {
+        set: f64,
+        band: f64,
+        cda: f64,
+    },
+    Relief {
+        crack: f64,
+        full: f64,
+        cda: f64,
+    },
+    Vent {
+        cda: f64,
+    },
 }
 
 /// A link between two hubs (`AMBIENT` for overboard).
@@ -166,10 +238,31 @@ struct Chamber {
     cda: [f64; 2],
     /// The ox and fuel inlet hubs.
     inlets: [usize; 2],
-    /// Its unknowns: Pc, then the ox and fuel injector flows.
+    /// The hub its products leave by (a gas generator's), if any.
+    outlet: Option<usize>,
+    design: Option<DesignPoint>,
     /// The propellants' reference enthalpies (J/kg): the combustion table's Δh = 0.
     h_ref: [f64; 2],
+    /// Its unknowns: Pc, then the ox and fuel injector flows.
     var: usize,
+}
+
+/// A turbopump's shaft (D146: inside the component): its speed is an unknown.
+#[derive(Clone, Debug)]
+struct Shaft {
+    key: (u32, u32),
+    inertia: f64,
+    omega_d: f64,
+    var: usize,
+}
+
+/// Where a hub's fluid comes from, by topology.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Src {
+    /// A volume's liquid or ullage.
+    Volume(usize, Port),
+    /// A gas generator's products, after the turbine link given (if any).
+    Products(usize, Option<usize>),
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -177,8 +270,9 @@ struct Hub {
     volume: Option<(usize, Port)>,
     /// A junction's pressure unknown.
     var: Option<usize>,
-    /// Where its fluid comes from (a volume's port), by topology.
-    source: Option<(usize, Port)>,
+    /// The chamber whose products leave by this hub (its pressure is Pc).
+    chamber: Option<usize>,
+    source: Option<Src>,
 }
 
 /// The network: topology, sizes and models. Its state is a [`FluidState`].
@@ -190,6 +284,7 @@ pub struct FluidNet {
     volumes: Vec<Volume>,
     links: Vec<Link>,
     chambers: Vec<Chamber>,
+    shafts: Vec<Shaft>,
     n: usize,
     pub newton: Newton,
     /// Halvings allowed before a step fails.
@@ -214,6 +309,11 @@ pub struct FluidState {
     pub guess: Vec<Guess>,
     /// Each link's commanded position (0 shut, 1 open; valves and vents).
     pub position: Vec<f64>,
+    /// Each link's actual opening: a valve's moves toward its command at
+    /// its actuator's rate (linear in time, so any split of a span gives the
+    /// same stroke); a vent's follows its command at once. Set it with the
+    /// command for an instant change (a line cut at a split).
+    pub stroke: Vec<f64>,
     /// Each chamber's ignition epoch, or `None` while unlit.
     pub lit: Vec<Option<f64>>,
     /// Mass each chamber has burned: (oxidizer, fuel) in kg; mass vented.
@@ -272,10 +372,13 @@ struct Closure {
 #[derive(Clone, Copy, Debug)]
 struct Carried {
     port: Port,
-    /// The source volume (its ullage's fractions for gas).
+    /// The source volume (its ullage's fractions for gas); a chamber for products.
     volume: usize,
     rho: f64,
     h: f64,
+    /// A gas's R·T (J/kg) and γ, for the choked-flow cap.
+    rt: f64,
+    gamma: f64,
 }
 
 /// Fluxes being summed: per unknown, per junction, overboard.
@@ -300,6 +403,18 @@ struct Flows {
     /// Each orifice-like unknown's law residual (Pa), by unknown.
     law: Vec<f64>,
     vent: f64,
+    /// Each shaft's net torque (N·m): turbines less pumps.
+    torque: Vec<f64>,
+    pre: Pre,
+    /// Per hub: a junction that carries nothing.
+    dry: Vec<bool>,
+}
+
+/// What the links read before they flow: each gas generator's gas (by
+/// chamber) and each turbine's state (by link).
+struct Pre {
+    gas: Vec<Option<Drive>>,
+    turbine: Vec<Option<TurbineState>>,
 }
 
 /// Ideal γ of the species a table holds (for the choked-flow cap only):
@@ -366,26 +481,44 @@ fn merge_hubs(net: &Network, specs: &[Spec]) -> (Vec<Hub>, Vec<usize>) {
 /// Gives each hub without a volume a pressure unknown (from `n`), then each
 /// hub its source by topology: from the volumes' ports through links, in
 /// index order, breadth first; the first source to reach a hub owns it.
-fn finish_hubs(hubs: &mut [Hub], links: &[Link], n: &mut usize) {
-    for h in hubs.iter_mut() {
-        if h.volume.is_none() {
+fn finish_hubs(hubs: &mut [Hub], links: &[Link], chambers: &[Chamber], n: &mut usize) {
+    // A hub nothing flows through (a sensor's alone, a joined pair's spare
+    // end) has no equation to hold a pressure: no unknown.
+    let mut touched = vec![false; hubs.len()];
+    for &e in links.iter().flat_map(|l| l.ends.iter()).chain(chambers.iter().flat_map(|c| c.inlets.iter())) {
+        if e != AMBIENT {
+            touched[e] = true;
+        }
+    }
+    for (h, t) in hubs.iter_mut().zip(&touched) {
+        if h.volume.is_none() && h.chamber.is_none() && *t {
             h.var = Some(*n);
             *n += 1;
         }
     }
     let mut queue: std::collections::VecDeque<usize> = std::collections::VecDeque::new();
     for (i, h) in hubs.iter_mut().enumerate() {
-        if let Some(v) = h.volume {
-            h.source = Some(v);
+        if let Some((v, port)) = h.volume {
+            h.source = Some(Src::Volume(v, port));
+            queue.push_back(i);
+        }
+    }
+    for (i, h) in hubs.iter_mut().enumerate() {
+        if let (Some(c), None) = (h.chamber, h.source) {
+            h.source = Some(Src::Products(c, None));
             queue.push_back(i);
         }
     }
     while let Some(i) = queue.pop_front() {
         let src = hubs[i].source;
-        for l in links {
+        for (li, l) in links.iter().enumerate() {
             for (a, b) in [(l.ends[0], l.ends[1]), (l.ends[1], l.ends[0])] {
                 if a == i && b != AMBIENT && hubs[b].source.is_none() {
-                    hubs[b].source = src;
+                    // Products past a turbine are the turbine's outlet gas.
+                    hubs[b].source = match (src, l.law) {
+                        (Some(Src::Products(c, _)), Law::Turbine { .. }) => Some(Src::Products(c, Some(li))),
+                        _ => src,
+                    };
                     queue.push_back(b);
                 }
             }
@@ -403,6 +536,107 @@ fn h_ref(props: &Props, f: usize, t: f64) -> f64 {
     l.u + p / l.rho
 }
 
+/// A chamber's or a gas generator's entry: its inlet hubs, its outlet (a gas
+/// generator's products, which then set that hub's pressure), and its
+/// propellants' reference enthalpies (the combustion table's Δh = 0).
+#[allow(clippy::too_many_arguments)]
+fn chamber(
+    props: &Props,
+    e: &Element,
+    element: u32,
+    hub_of: &[usize],
+    hubs: &mut [Hub],
+    index: usize,
+    (model, cda, design): (Box<dyn ChamberModel>, [f64; 2], Option<DesignPoint>),
+    var: usize,
+) -> Result<Chamber, String> {
+    let hub = |k: usize| hub_of[e.terminals[k].1 as usize];
+    let term = |name: &str, k: usize| {
+        e.terminals.iter().position(|t| t.0 == name).unwrap_or(k).min(e.terminals.len().saturating_sub(1))
+    };
+    let out = e.terminals.iter().position(|t| t.0 == "out");
+    if e.terminals.len() != 2 + out.is_some() as usize {
+        return Err(format!("{}: a chamber needs ox_in and fuel_in (and out, for a gas generator)", e.name));
+    }
+    let inlets = [hub(term("ox_in", 0)), hub(term("fuel_in", 1))];
+    let outlet = out.map(hub);
+    if let Some(o) = outlet {
+        if hubs[o].volume.is_some() || hubs[o].chamber.is_some() {
+            return Err(format!("{}: its products go to a volume or another chamber", e.name));
+        }
+        hubs[o].chamber = Some(index);
+    }
+    let (ox, fu) = model.propellants();
+    let fid = |s: &str| props.fluid_id(s).ok_or_else(|| format!("{}: no table for {s}", e.name));
+    let fluids = [fid(ox)?, fid(fu)?];
+    let table = props.combustion(ox, fu).ok_or_else(|| format!("{}: no combustion table", e.name))?;
+    let h_ref = [h_ref(props, fluids[0], table.header.ox_ref_t), h_ref(props, fluids[1], table.header.fuel_ref_t)];
+    Ok(Chamber { element, model, cda, inlets, outlet, design, h_ref, var })
+}
+
+/// Gives each shaft its speed unknown; a pump's shaft needs a turbine.
+fn finish_shafts(shafts: &mut [Shaft], n: &mut usize) -> Result<(), String> {
+    for sh in shafts.iter_mut() {
+        if sh.inertia <= 0.0 {
+            return Err(format!("turbopump {:?}: a pump's shaft with no turbine", sh.key));
+        }
+        sh.var = *n;
+        *n += 1;
+    }
+    Ok(())
+}
+
+/// Each turbine: its gas generator (the chamber whose products reach its
+/// inlet), and its exit nozzle sized from that design point.
+fn size_turbines(net: &Network, links: &mut [Link], chambers: &[Chamber]) -> Result<(), String> {
+    for l in links.iter_mut() {
+        let Law::Turbine { shaft, map, .. } = l.law else { continue };
+        let name = &net.elements[l.element as usize].name;
+        let gg = (chambers.iter().position(|c| c.outlet == Some(l.ends[0])))
+            .ok_or_else(|| format!("{name}: no gas generator at its inlet"))?;
+        let c = &chambers[gg];
+        let d = c.design.ok_or_else(|| format!("{name}: its gas generator states no design point"))?;
+        let gas = drive(&c.model.outputs(&design_op(d.pc, d.of, d.mdot)));
+        let sized =
+            TurbineMap::design(map.power_d, map.omega_d, map.eta_d, d.mdot, gas).map_err(|e| format!("{name}: {e}"))?;
+        l.law = Law::Turbine { shaft, map: sized, gg };
+    }
+    Ok(())
+}
+
+/// Products never enter a volume (no species holds them).
+fn check_products(net: &Network, hubs: &[Hub], links: &[Link]) -> Result<(), String> {
+    for l in links {
+        for (a, b) in [(l.ends[0], l.ends[1]), (l.ends[1], l.ends[0])] {
+            if a != AMBIENT
+                && b != AMBIENT
+                && matches!(hubs[a].source, Some(Src::Products(..)))
+                && hubs[b].volume.is_some()
+            {
+                let name = &net.elements[l.element as usize].name;
+                return Err(format!("{name}: a gas generator's products into a volume (not modelled)"));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The index of the shaft keyed `key`, added (with no turbine yet) if new.
+fn shaft_of(shafts: &mut Vec<Shaft>, key: (u32, u32)) -> usize {
+    match shafts.iter().position(|s| s.key == key) {
+        Some(k) => k,
+        None => {
+            shafts.push(Shaft { key, inertia: 0.0, omega_d: 0.0, var: usize::MAX });
+            shafts.len() - 1
+        }
+    }
+}
+
+/// The gas a chamber's outputs hand a turbine, at its chamber pressure.
+fn drive(out: &Outputs) -> Drive {
+    Drive { t: out.exit_t, gamma: out.exit_gamma, r: 8.314_462_618 / out.exit_molar_mass, p: out.exit_p }
+}
+
 impl FluidNet {
     /// Builds the solver's network from a Fluids netlist and one spec per
     /// element (in element order).
@@ -415,6 +649,7 @@ impl FluidNet {
         let hub = |e: &Element, k: usize| hub_of[e.terminals[k].1 as usize];
         let mut n = 0;
         let (mut volumes, mut links, mut chambers) = (Vec::new(), Vec::new(), Vec::new());
+        let mut shafts: Vec<Shaft> = Vec::new();
         let mut specs = specs;
         for (ei, (e, s)) in net.elements.iter().zip(specs.drain(..)).enumerate() {
             let ei = ei as u32;
@@ -447,14 +682,42 @@ impl FluidNet {
                     volumes.push(Volume { element: ei, volume, liquid, area, var: n });
                     n += size;
                 }
-                Spec::Line { length, diameter, dz } => {
+                Spec::Line { length, diameter, dz, open } => {
                     let area = 0.25 * PI * diameter * diameter;
-                    let law = Law::Line { area, inertance: length / area, length, diameter, dz };
+                    let vent = open[0] || open[1];
+                    let law = Law::Line { area, inertance: length / area, length, diameter, dz, vent };
+                    let mut ends = two()?;
+                    // An open end is overboard, kept second.
+                    match open {
+                        [true, true] => continue,
+                        [true, false] => ends = [ends[1], AMBIENT],
+                        [false, true] => ends[1] = AMBIENT,
+                        [false, false] => {}
+                    }
+                    links.push(Link { element: ei, law, ends, var: Some(n) });
+                    n += 1;
+                }
+                Spec::Pump { shaft, map } => {
+                    let k = shaft_of(&mut shafts, shaft);
+                    links.push(Link { element: ei, law: Law::Pump { shaft: k, map }, ends: two()?, var: Some(n) });
+                    n += 1;
+                }
+                Spec::Turbine { shaft, eta, power, omega, inertia } => {
+                    let k = shaft_of(&mut shafts, shaft);
+                    if shafts[k].inertia > 0.0 {
+                        return Err(format!("{}: a second turbine on one shaft", e.name));
+                    }
+                    shafts[k].inertia = inertia;
+                    shafts[k].omega_d = omega;
+                    // Sized below, from the gas generator at its inlet.
+                    let map =
+                        TurbineMap { eta_d: eta, omega_d: omega, power_d: power, c0_d: 0.0, a_exit: 0.0, theta_d: 1.0 };
+                    let law = Law::Turbine { shaft: k, map, gg: usize::MAX };
                     links.push(Link { element: ei, law, ends: two()?, var: Some(n) });
                     n += 1;
                 }
-                Spec::Valve { diameter, cd } => {
-                    let law = Law::Valve { area: cd * 0.25 * PI * diameter * diameter };
+                Spec::Valve { diameter, cd, stroke } => {
+                    let law = Law::Valve { area: cd * 0.25 * PI * diameter * diameter, stroke };
                     links.push(Link { element: ei, law, ends: two()?, var: Some(n) });
                     n += 1;
                 }
@@ -479,34 +742,20 @@ impl FluidNet {
                     links.push(Link { element: ei, law: Law::Vent { cda }, ends: two()?, var: Some(n) });
                     n += 1;
                 }
-                Spec::Chamber { model, cda_ox, cda_fuel } => {
-                    let term = |name: &str, k: usize| {
-                        e.terminals
-                            .iter()
-                            .position(|t| t.0 == name)
-                            .unwrap_or(k)
-                            .min(e.terminals.len().saturating_sub(1))
-                    };
-                    if e.terminals.len() != 2 {
-                        return Err(format!("{}: a chamber needs ox_in and fuel_in", e.name));
-                    }
-                    let inlets = [hub(e, term("ox_in", 0)), hub(e, term("fuel_in", 1))];
-                    let (ox, fu) = model.propellants();
-                    let fid = |s: &str| props.fluid_id(s).ok_or_else(|| format!("{}: no table for {s}", e.name));
-                    let fluids = [fid(ox)?, fid(fu)?];
-                    let table = props.combustion(ox, fu).ok_or_else(|| format!("{}: no combustion table", e.name))?;
-                    let h_ref = [
-                        h_ref(props, fluids[0], table.header.ox_ref_t),
-                        h_ref(props, fluids[1], table.header.fuel_ref_t),
-                    ];
-                    chambers.push(Chamber { element: ei, model, cda: [cda_ox, cda_fuel], inlets, h_ref, var: n });
+                Spec::Chamber { model, cda_ox, cda_fuel, design } => {
+                    let spec = (model, [cda_ox, cda_fuel], design);
+                    let c = chamber(props, e, ei, &hub_of, &mut hubs, chambers.len(), spec, n)?;
+                    chambers.push(c);
                     n += 3;
                 }
                 Spec::Tap | Spec::Ideal => {}
             }
         }
-        finish_hubs(&mut hubs, &links, &mut n);
-        Ok(FluidNet { props, gases, hubs, volumes, links, chambers, n, newton: Newton::default(), depth: 4 })
+        finish_hubs(&mut hubs, &links, &chambers, &mut n);
+        finish_shafts(&mut shafts, &mut n)?;
+        size_turbines(net, &mut links, &chambers)?;
+        check_products(net, &hubs, &links)?;
+        Ok(FluidNet { props, gases, hubs, volumes, links, chambers, shafts, n, newton: Newton::default(), depth: 4 })
     }
 
     pub fn unknowns(&self) -> usize {
@@ -610,6 +859,7 @@ impl FluidNet {
             x,
             guess,
             position: vec![0.0; self.links.len()],
+            stroke: vec![0.0; self.links.len()],
             lit: vec![None; self.chambers.len()],
             burned: vec![[0.0; 2]; self.chambers.len()],
             vented: 0.0,
@@ -632,7 +882,11 @@ impl FluidNet {
                     }
                 }
             }
-            s.x[var] = if p.is_finite() { p } else { h.source.map(|(v, _)| fl.closure[v].p).unwrap_or(0.0) };
+            s.x[var] = match (p.is_finite(), h.source) {
+                (true, _) => p,
+                (false, Some(Src::Volume(v, _))) => fl.closure[v].p,
+                _ => 0.0,
+            };
         }
         for c in &self.chambers {
             s.x[c.var] = 0.0;
@@ -704,28 +958,50 @@ impl FluidNet {
                     let head = if vol.area > 0.0 { c.rho_l * env.accel * c.v_l / vol.area } else { 0.0 };
                     c.p + head
                 }
-                (Some((v, Port::Gas)), _) => closure[v].p,
+                (Some((v, _)), _) => closure[v].p,
                 (None, Some(var)) => x[var],
-                _ => 0.0,
+                (None, None) => h.chamber.map(|c| x[self.chambers[c].var]).unwrap_or(0.0),
             })
             .collect()
     }
 
-    /// What hub `h` carries: its source volume's liquid or ullage; a gas at a
-    /// junction scaled to the junction's pressure (isothermal, ideal).
-    fn carried(&self, h: usize, closure: &[Closure], hub_p: &[f64]) -> Option<Carried> {
+    /// What hub `h` carries: its source volume's liquid or ullage (a gas at
+    /// a junction scaled to the junction's pressure, isothermal, ideal); or a
+    /// gas generator's products at the hub's pressure, at the turbine's
+    /// outlet temperature past a turbine.
+    fn carried(&self, h: usize, closure: &[Closure], hub_p: &[f64], pre: &Pre) -> Option<Carried> {
         if h == AMBIENT {
             return None;
         }
-        let (v, port) = self.hubs[h].source?;
-        let c = &closure[v];
-        Some(match port {
-            Port::Liquid => Carried { port, volume: v, rho: c.rho_l, h: c.h_l },
-            Port::Gas => {
-                let k = if c.p > 0.0 && self.hubs[h].volume.is_none() { hub_p[h].max(0.0) / c.p } else { 1.0 };
-                Carried { port, volume: v, rho: c.rho_g * k, h: c.h_g }
+        match self.hubs[h].source? {
+            Src::Volume(v, port) => {
+                let c = &closure[v];
+                Some(match port {
+                    Port::Gas => {
+                        let k = if c.p > 0.0 && self.hubs[h].volume.is_none() { hub_p[h].max(0.0) / c.p } else { 1.0 };
+                        let t_up = if c.t_g > 0.0 { c.t_g } else { 290.0 };
+                        Carried { port, volume: v, rho: c.rho_g * k, h: c.h_g, rt: c.r_g * t_up, gamma: c.gamma }
+                    }
+                    _ => Carried { port, volume: v, rho: c.rho_l, h: c.h_l, rt: 0.0, gamma: 0.0 },
+                })
             }
-        })
+            Src::Products(c, after) => {
+                let g = pre.gas.get(c).copied().flatten()?;
+                let t = match after {
+                    Some(li) => pre.turbine[li].map(|s| s.t_out).unwrap_or(g.t),
+                    None => g.t,
+                };
+                let rt = g.r * t;
+                Some(Carried {
+                    port: Port::Products,
+                    volume: c,
+                    rho: hub_p[h].max(0.0) / rt,
+                    h: g.cp() * t,
+                    rt,
+                    gamma: g.gamma,
+                })
+            }
+        }
     }
 
     /// Moves `m` kg/s carrying `what` out of hub `from` into hub `to`: into
@@ -735,7 +1011,8 @@ impl FluidNet {
         let ng = self.gases.len();
         for (h, sign) in [(from, -1.0), (to, 1.0)] {
             if h == AMBIENT {
-                if sign > 0.0 {
+                // Products overboard were counted as burned.
+                if sign > 0.0 && what.port != Port::Products {
                     acc.vent += m;
                 }
                 continue;
@@ -759,9 +1036,52 @@ impl FluidNet {
                     }
                     acc.rate[o + ng] += sign * m * what.h;
                 }
-                (Port::Liquid, None) => {}
+                (Port::Liquid, None) | (Port::Products, _) => {}
             }
         }
+    }
+
+    /// What the links read before they flow: the chambers' operating points
+    /// (a turbine reads its gas generator's gas; their inlets carry liquid,
+    /// never products), each lit gas generator's gas, each turbine's state
+    /// and torque (added to its shaft's).
+    fn pre(
+        &self,
+        x: &[f64],
+        s: &FluidState,
+        env: Env,
+        closure: &[Closure],
+        hub_p: &[f64],
+        torque: &mut [f64],
+    ) -> (Pre, Vec<Operating>) {
+        let p_at = |h: usize| if h == AMBIENT { env.p_ambient } else { hub_p[h] };
+        let mut pre = Pre { gas: vec![None; self.chambers.len()], turbine: vec![None; self.links.len()] };
+        let mut op = vec![Operating::default(); self.chambers.len()];
+        for (ci, c) in self.chambers.iter().enumerate() {
+            let mut sup = [Supply::default(); 2];
+            for k in 0..2 {
+                if let Some(up) = self.carried(c.inlets[k], closure, hub_p, &pre) {
+                    sup[k] = Supply { mdot: x[c.var + 1 + k], dh: up.h - c.h_ref[k] };
+                }
+            }
+            let t_lit = s.lit[ci].map(|t0| s.t - t0).unwrap_or(0.0);
+            op[ci] = Operating { pc: x[c.var], ox: sup[0], fuel: sup[1], p_ambient: env.p_ambient, t_lit };
+        }
+        // A lit gas generator's products drive its turbine; unlit, nothing does.
+        for (ci, c) in self.chambers.iter().enumerate() {
+            if c.outlet.is_some() && s.lit[ci].is_some() {
+                pre.gas[ci] = Some(drive(&c.model.outputs(&op[ci])));
+            }
+        }
+        for (li, l) in self.links.iter().enumerate() {
+            if let (Law::Turbine { shaft, map, gg }, Some(var)) = (l.law, l.var) {
+                let Some(gas) = pre.gas[gg] else { continue };
+                let st = map.state(x[var], gas, x[self.shafts[shaft].var], p_at(l.ends[1]));
+                torque[shaft] += st.torque;
+                pre.turbine[li] = Some(st);
+            }
+        }
+        (pre, op)
     }
 
     /// Every flux at the state `x` (the step's guesses and positions from `s`).
@@ -773,30 +1093,48 @@ impl FluidNet {
         let mut acc = Acc { rate: vec![0.0; self.n], balance: vec![0.0; self.hubs.len()], vent: 0.0 };
         let mut link = vec![0.0; self.links.len()];
         let mut law = vec![0.0; self.n];
+        let mut torque = vec![0.0; self.shafts.len()];
+        let (pre, op) = self.pre(x, s, env, &closure, &hub_p, &mut torque);
         for (li, l) in self.links.iter().enumerate() {
             let [a, b] = l.ends;
             let (pa, pb) = (p_at(a), p_at(b));
             let var = l.var.expect("every link has a flow");
             let m = x[var];
             link[li] = m;
-            let (ca, cb) = (self.carried(a, &closure, &hub_p), self.carried(b, &closure, &hub_p));
+            let (ca, cb) = (self.carried(a, &closure, &hub_p, &pre), self.carried(b, &closure, &hub_p, &pre));
             let Some(up) = (if m >= 0.0 { ca.or(cb) } else { cb.or(ca) }) else {
                 law[var] = m;
                 continue;
             };
-            let gas = match up.port {
-                Port::Gas => {
-                    let c = &closure[up.volume];
-                    let t_up = if c.t_g > 0.0 { c.t_g } else { 290.0 };
-                    Some((pa.max(pb), c.r_g * t_up, c.gamma))
+            match l.law {
+                // A pump's rise and torque by its map at the shaft's speed.
+                Law::Pump { shaft, map } => {
+                    let w = x[self.shafts[shaft].var];
+                    law[var] = pb - pa - map.rise(m, up.rho, w);
+                    torque[shaft] -= map.torque(m, up.rho, w);
+                    self.transfer(&mut acc, x, &closure, a, b, m, &up);
+                    continue;
                 }
+                // A turbine passes its gas generator's flow.
+                Law::Turbine { gg, .. } => {
+                    let c = &self.chambers[gg];
+                    law[var] = m - (x[c.var + 1] + x[c.var + 2]);
+                    self.transfer(&mut acc, x, &closure, a, b, m, &up);
+                    continue;
+                }
+                _ => {}
+            }
+            let gas = match up.port {
+                Port::Gas | Port::Products => Some((pa.max(pb), up.rt, up.gamma)),
                 Port::Liquid => None,
             };
             let dp = pa - pb;
             let area = match l.law {
-                Law::Line { .. } => None,
-                Law::Valve { area } => Some(area * s.position[li]),
-                Law::Vent { cda } => Some(cda * s.position[li]),
+                // A duct's open end: an orifice of its bore (E: Cd 1).
+                Law::Line { area, vent: true, .. } => Some(area),
+                Law::Line { .. } | Law::Pump { .. } | Law::Turbine { .. } => None,
+                Law::Valve { area, .. } => Some(area * s.stroke[li]),
+                Law::Vent { cda } => Some(cda * s.stroke[li]),
                 Law::Orifice { cda } => Some(cda),
                 Law::Regulator { set, band, cda } => {
                     let open = 1.0 - 1.0 / (crate::math::exp(2.0 * (set - pb) / band) + 1.0);
@@ -808,9 +1146,9 @@ impl FluidNet {
                 }
             };
             // A shut valve or vent passes nothing: m = 0 exactly. Its area is
-            // its commanded position's, held over the step, so this is not a
-            // switch inside Newton; the polynomial law there would converge
-            // only linearly (it halves m each iteration from the open flow).
+            // its stroke's at the step's end, fixed over the step, so this is
+            // not a switch inside Newton; the polynomial law there would
+            // converge only linearly (it halves m each iteration).
             let shut = matches!(l.law, Law::Valve { .. } | Law::Vent { .. }) && area == Some(0.0);
             if shut {
                 law[var] = m;
@@ -820,15 +1158,13 @@ impl FluidNet {
             self.transfer(&mut acc, x, &closure, a, b, m, &up);
         }
         let mut inj = vec![[0.0; 2]; self.chambers.len()];
-        let mut op = vec![Operating::default(); self.chambers.len()];
         for (ci, c) in self.chambers.iter().enumerate() {
             let pc = x[c.var];
-            let mut sup = [Supply::default(); 2];
             for k in 0..2 {
                 let h = c.inlets[k];
                 let var = c.var + 1 + k;
                 let m = x[var];
-                let Some(up) = self.carried(h, &closure, &hub_p) else {
+                let Some(up) = self.carried(h, &closure, &hub_p, &pre) else {
                     law[var] = m;
                     continue;
                 };
@@ -836,14 +1172,29 @@ impl FluidNet {
                 // converged backflow would show as negative burned mass.
                 law[var] = orifice(m, c.cda[k], up.rho, hub_p[h] - pc, None);
                 inj[ci][k] = m;
-                sup[k] = Supply { mdot: m, dh: up.h - c.h_ref[k] };
                 self.transfer(&mut acc, x, &closure, h, AMBIENT, m, &up);
             }
             acc.vent -= inj[ci][0] + inj[ci][1];
-            let t_lit = s.lit[ci].map(|t0| s.t - t0).unwrap_or(0.0);
-            op[ci] = Operating { pc, ox: sup[0], fuel: sup[1], p_ambient: env.p_ambient, t_lit };
         }
-        Flows { closure, hub_p, link, law, inj, op, rate: acc.rate, balance: acc.balance, vent: acc.vent }
+        // A junction carrying nothing (no source by topology, or an unlit gas
+        // generator's) has no flow to balance: it sits at the ambient pressure.
+        let dry = (0..self.hubs.len())
+            .map(|h| self.hubs[h].var.is_some() && self.carried(h, &closure, &hub_p, &pre).is_none())
+            .collect();
+        Flows {
+            closure,
+            hub_p,
+            link,
+            law,
+            inj,
+            op,
+            rate: acc.rate,
+            balance: acc.balance,
+            vent: acc.vent,
+            torque,
+            pre,
+            dry,
+        }
     }
 
     /// Unknown scales for Newton's update test, from the step's start.
@@ -878,6 +1229,9 @@ impl FluidNet {
         for c in &self.chambers {
             sc[c.var] = x0[c.var].abs().max(1e5);
         }
+        for sh in &self.shafts {
+            sc[sh.var] = x0[sh.var].abs().max(0.1 * sh.omega_d);
+        }
         sc
     }
 
@@ -899,18 +1253,26 @@ impl FluidNet {
             r[o + self.gases.len()] -= c1.p * dv_l;
         }
         for (li, l) in self.links.iter().enumerate() {
-            let (Some(i), Law::Line { area, inertance, length, diameter, dz }) = (l.var, l.law) else { continue };
+            let (Some(i), Law::Line { area, inertance, length, diameter, dz, vent: false }) = (l.var, l.law) else {
+                continue;
+            };
             let [a, b] = l.ends;
             let (pa, pb) = (f.hub_p[a], if b == AMBIENT { env.p_ambient } else { f.hub_p[b] });
             let m = x1[i];
             let src = if m >= 0.0 { a } else { b };
             let (rho, mu) = match (src != AMBIENT).then(|| self.hubs[src].source).flatten() {
-                Some((v, Port::Liquid)) => {
+                Some(Src::Volume(v, Port::Gas)) => (f.closure[v].rho_g.max(1e-6), 2e-5),
+                Some(Src::Volume(v, _)) => {
                     let c = &f.closure[v];
                     let fl = &self.props.fluids[self.volumes[v].liquid.expect("liquid")];
                     (c.rho_l, fl.sat(c.t_l).mu_l)
                 }
-                Some((v, Port::Gas)) => (f.closure[v].rho_g.max(1e-6), 2e-5),
+                // Hot products (E: about 3e-5 Pa·s).
+                Some(Src::Products(c, after)) => {
+                    let g = f.pre.gas[c].unwrap_or(Drive { t: 900.0, gamma: 1.1, r: 260.0, p: 0.0 });
+                    let t = after.and_then(|k| f.pre.turbine[k]).map(|st| st.t_out).unwrap_or(g.t);
+                    ((f.hub_p[src].max(0.0) / (g.r * t)).max(1e-6), 3e-5)
+                }
                 None => (1.0, 1e-3),
             };
             // Friction: the laminar drop plus Haaland's turbulent factor at an
@@ -926,9 +1288,14 @@ impl FluidNet {
             let _ = li;
         }
         for l in &self.links {
-            if let (Some(i), false) = (l.var, matches!(l.law, Law::Line { .. })) {
+            if let (Some(i), false) = (l.var, matches!(l.law, Law::Line { vent: false, .. })) {
                 r[i] = f.law[i];
             }
+        }
+        // Each shaft: J·dω/dt = the turbine's torque less the pumps'.
+        for (k, sh) in self.shafts.iter().enumerate() {
+            let i = sh.var;
+            r[i] = (x1[i] - x0[i]) - h * f.torque[k] / sh.inertia;
         }
         for c in &self.chambers {
             r[c.var + 1] = f.law[c.var + 1];
@@ -936,7 +1303,7 @@ impl FluidNet {
         }
         for (hi, hb) in self.hubs.iter().enumerate() {
             if let Some(i) = hb.var {
-                r[i] = f.balance[hi];
+                r[i] = if f.dry[hi] { x1[i] - env.p_ambient } else { f.balance[hi] };
             }
         }
         for (ci, c) in self.chambers.iter().enumerate() {
@@ -957,7 +1324,19 @@ impl FluidNet {
         let c0: Vec<Closure> =
             self.volumes.iter().zip(&s.guess).map(|(v, g)| self.closure(v, &x0, *g, false)).collect();
         let scale = self.scales(&x0);
-        let s_end = FluidState { t: s.t + h, ..s.clone() };
+        let mut s_end = FluidState { t: s.t + h, ..s.clone() };
+        // Each valve's stroke at the step's end (backward Euler: the laws
+        // use it over the step).
+        for (li, l) in self.links.iter().enumerate() {
+            let (cmd, at) = (s.position[li], s.stroke[li]);
+            s_end.stroke[li] = match l.law {
+                Law::Valve { stroke, .. } if stroke > 0.0 => {
+                    let most = h / stroke;
+                    at + (cmd - at).clamp(-most, most)
+                }
+                _ => cmd,
+            };
+        }
         let solved = self.newton.solve(&x0, &scale, |x1, r| self.residual(&x0, &c0, x1, &s_end, h, env, r))?;
         // Flux form: conserved unknowns from the converged fluxes.
         let f = self.flows(&solved.x, &s_end, env, false);
@@ -1076,6 +1455,37 @@ impl FluidNet {
         s.x[ch.var] = 0.5 * f.hub_p[ch.inlets[0]].min(f.hub_p[ch.inlets[1]]);
     }
 
+    /// The shaft (a turbopump's, D146) that element `name` (a pump or a
+    /// turbine) turns on.
+    pub fn shaft(&self, net: &Network, name: &str) -> Option<usize> {
+        let e = net.element(name)?;
+        self.links.iter().find(|l| l.element == e).and_then(|l| match l.law {
+            Law::Pump { shaft, .. } | Law::Turbine { shaft, .. } => Some(shaft),
+            _ => None,
+        })
+    }
+
+    /// Shaft `k`'s speed (rad/s) and its design speed.
+    pub fn shaft_speed(&self, s: &FluidState, k: usize) -> (f64, f64) {
+        (s.x[self.shafts[k].var], self.shafts[k].omega_d)
+    }
+
+    /// Sets shaft `k` spinning at `omega` (rad/s) now: a start (a spin-start
+    /// turbine or a cartridge, E, until the start system is modelled).
+    pub fn spin(&self, s: &mut FluidState, k: usize, omega: f64) {
+        s.x[self.shafts[k].var] = omega;
+    }
+
+    /// The netlist element of chamber `c` (its part is the element's owner).
+    pub fn chamber_element(&self, c: usize) -> u32 {
+        self.chambers[c].element
+    }
+
+    /// Whether chamber `c` is a gas generator (its products go to a turbine).
+    pub fn is_gas_generator(&self, c: usize) -> bool {
+        self.chambers[c].outlet.is_some()
+    }
+
     /// Puts chamber `c` out now (a shutdown or a flame-out): its pressure
     /// follows the ambient's and it makes no thrust.
     pub fn extinguish(&self, s: &mut FluidState, c: usize) {
@@ -1139,109 +1549,316 @@ impl FluidNet {
     }
 }
 
-/// A number from a built part's or component's parameters.
-fn num(values: &crate::craft_model::param::Params, key: &str) -> Option<f64> {
-    values.get(key).and_then(Value::num)
+/// A valve's full stroke (s) by its kind (E, guessed: a pneumatic ball
+/// valve's quarter turn, a butterfly's, a solenoid poppet's), until the
+/// valve type states its actuator.
+pub fn stroke_time(kind: &str) -> f64 {
+    match kind {
+        "ball" => 0.3,
+        "butterfly" => 0.2,
+        "poppet" => 0.05,
+        _ => 0.1,
+    }
 }
 
-/// Reads each Fluids element's [`Spec`] from a built craft: tank volumes from
-/// the shape builder, fluids and sizes from the parameters, an engine's
-/// chamber from its geometry and rated values (each default labelled E).
-/// Engines get the CEA placeholder (`net::engine::Cea`).
-pub fn specs_from_built(built: &Built, lib: &Library, props: &'static Props) -> Result<Vec<Spec>, String> {
-    use super::engine::{Cea, CeaDesign};
-    let net = built.network(Domain::Fluids);
+/// A turbine's design efficiency when its turbopump states none (E: a
+/// single-stage impulse gas-generator turbine; NASA SP-8110's range for low
+/// velocity ratios is about 0.4-0.6).
+pub const TURBINE_EFFICIENCY: f64 = 0.5;
+/// A turbopump's rotor as a share of its mass, and its radius as a share of
+/// its envelope's, for the shaft's inertia J = ½·m·r² (E, until the
+/// turbopump's own geometry).
+const ROTOR_MASS_SHARE: f64 = 0.3;
+const ROTOR_RADIUS_SHARE: f64 = 0.5;
+/// A pump's inlet pressure for its design density (E: a pressurised tank's).
+const PUMP_INLET: f64 = 3.5e5;
+
+/// The temperature a propellant is stored at for sizing (E): a cryogen (its
+/// critical point below 200 K) at its normal boiling point, anything else at
+/// 290 K.
+pub fn storage_t(f: &Fluid) -> f64 {
+    if f.t_crit < 200.0 {
+        f.t_sat(101_325.0)
+    } else {
+        290.0
+    }
+}
+
+/// The netlist nets that unjoined fluid ports end on: a port joined to
+/// nothing is capped, so a duct ending there is closed, not open.
+fn capped_nets(built: &Built, net: &Network) -> Vec<u32> {
     let mut out = Vec::new();
-    for e in &net.elements {
-        let (part, values) = match e.owner {
-            Owner::Part(p) => (p, &built.parts[p as usize].values),
-            Owner::Component { part, index } => (part, &built.parts[part as usize].components[index as usize].values),
-            Owner::Joint(_) => (0, &built.parts[0].values),
+    for &(p, sf, k) in &built.open {
+        let bp = &built.parts[p as usize];
+        let port = &bp.surfaces[sf as usize].ports[k];
+        let Some(Ok(t)) = port.terminal.as_deref().map(crate::craft_model::network::TermRef::parse) else { continue };
+        let name = match &t.component {
+            None => format!("{}/{}", bp.id, t.element),
+            Some(c) => {
+                let by_name = bp.components.iter().find(|x| &x.name == c);
+                let in_slot: Vec<_> = bp.components.iter().filter(|x| &x.slot == c).collect();
+                let comp = by_name.or(if in_slot.len() == 1 { Some(in_slot[0]) } else { None });
+                let Some(comp) = comp else { continue };
+                format!("{}:{}/{}", bp.id, comp.name, t.element)
+            }
         };
-        let bp = &built.parts[part as usize];
-        let local = e.name.rsplit('/').next().unwrap_or(&e.name);
-        let need = |k: &str| num(values, k).ok_or_else(|| format!("{}: no `{k}`", e.name));
-        let spec = match e.model.as_str() {
-            "volume" | "tank_compartment" | "gas_volume" => {
-                // A part's compartment from its shape; a component's (a bottle)
-                // from its `volume` parameter.
-                let volume = match e.owner {
-                    Owner::Part(_) => bp.shape.volumes.get(local).copied(),
-                    _ => num(values, "volume"),
-                }
-                .ok_or_else(|| format!("{}: no volume", e.name))?;
-                let text = |k: &str| match values.get(k) {
-                    Some(Value::Text(t)) => Some(t.clone()),
-                    _ => None,
-                };
-                let fluid = if e.model == "gas_volume" {
-                    None
-                } else {
-                    text(&format!("{local}_fluid")).or_else(|| text("fluid"))
-                };
-                let liquid = match fluid.as_deref().and_then(props::table_name) {
-                    Some(t) if props.fluid(t).is_some_and(Fluid::has_liquid) => Some(t.to_string()),
-                    _ => None,
-                };
-                let area = num(&bp.values, "diameter").map(|d| 0.25 * PI * d * d).unwrap_or(0.0);
-                Spec::Volume { volume, liquid, area }
-            }
-            "line" => Spec::Line { length: need("length")?, diameter: need("diameter")?, dz: 0.0 },
-            "valve" => Spec::Valve { diameter: need("diameter")?, cd: CD_VALVE },
-            "orifice" => Spec::Orifice { cda: need("cda")? },
-            "regulator" => Spec::Regulator { set: need("set_pressure")?, band: 2e4, cda: need("cda")? },
-            "relief" => {
-                Spec::Relief { crack: need("crack_pressure")?, full: 1.1 * need("crack_pressure")?, cda: need("cda")? }
-            }
-            "vent" => Spec::Vent { cda: need("cda")? },
-            // A cold-gas thruster: a commanded choked nozzle to ambient, its
-            // throat from the rated thrust at a 1 MPa plenum and C_F 1.5 (E,
-            // until the thruster's design gives its feed pressure).
-            "cold_gas_thruster" => Spec::Vent { cda: need("thrust")? / (1.5 * 1.0e6) },
-            "pressure_tap" => Spec::Tap,
-            "port.fluid" => Spec::Ideal,
-            "chamber" => {
-                let text = |k: &str| match values.get(k) {
-                    Some(Value::Text(t)) => props::table_name(t),
-                    _ => None,
-                };
-                let (ox, fu) = (text("oxidizer"), text("fuel"));
-                let table = match (ox, fu) {
-                    (Some(o), Some(f)) => props.combustion(o, f),
-                    _ => None,
-                }
-                .ok_or_else(|| format!("{}: no combustion table for its propellants", e.name))?;
-                let design = lib.designs.get(&bp.design);
-                let rated = |k: &str| design.and_then(|d| d.rated.get(k)).map(|r| r.value);
-                let eta = rated("cstar_efficiency").unwrap_or(0.95); // E: typical, until the design says
-                let cea = Cea::new(
-                    CeaDesign {
-                        throat_radius: need("throat_radius")?,
-                        exit_radius: need("exit_radius")?,
-                        nozzle_length: need("nozzle_length")?,
-                        eta_cstar: eta,
-                        model: crate::props::combustion::Model::Equilibrium,
-                        start: vec![(0.0, 0.5), (0.1, 1.0)], // E: a stand-in start
-                    },
-                    table.clone(),
-                );
-                let of = num(values, "mixture_ratio").or(rated("mixture_ratio")).unwrap_or(2.3); // E
-                                                                                                 // The rated thrust is the designer's target (vacuum or sea
-                                                                                                 // level); the flow that gives it comes from the boundary.
+        if let Some(n) = net.net_of(&name, &t.terminal) {
+            out.push(n);
+        }
+    }
+    out
+}
+
+/// One netlist element of a build, with its values: its component's (stated,
+/// then derived) or its part's (stated, then what its shape derived).
+struct Elem<'a> {
+    e: &'a crate::craft_model::network::Element,
+    bp: &'a crate::craft_model::build::BuiltPart,
+    comp: Option<&'a crate::craft_model::build::BuiltComponent>,
+    props: &'static Props,
+}
+
+impl Elem<'_> {
+    fn value(&self, k: &str) -> Option<&Value> {
+        match (self.e.owner, self.comp) {
+            (Owner::Joint(_), _) => None,
+            (_, Some(c)) => c.values.get(k).or_else(|| c.derived.get(k)),
+            (_, None) => self.bp.value(k),
+        }
+    }
+
+    fn num(&self, k: &str) -> Option<f64> {
+        self.value(k).and_then(Value::num)
+    }
+
+    fn need(&self, k: &str) -> Result<f64, String> {
+        self.num(k).ok_or_else(|| format!("{}: no `{k}`", self.e.name))
+    }
+
+    fn text(&self, k: &str) -> Option<String> {
+        match self.value(k) {
+            Some(Value::Text(t)) => Some(t.clone()),
+            _ => None,
+        }
+    }
+
+    /// A propellant's table name: the element's own, else its part's.
+    fn fluid_of(&self, k: &str) -> Option<&'static str> {
+        match self.value(k).or_else(|| self.bp.value(k)) {
+            Some(Value::Text(t)) => props::table_name(t),
+            _ => None,
+        }
+    }
+
+    /// The element's name inside its owner (`lower`, `ox_pump`).
+    fn local(&self) -> &str {
+        self.e.name.rsplit('/').next().unwrap_or(&self.e.name)
+    }
+
+    fn volume(&self) -> Result<Spec, String> {
+        let local = self.local();
+        // A part's compartment from its shape; a component's (a bottle)
+        // from its `volume` parameter.
+        let volume = match self.e.owner {
+            Owner::Part(_) => self.bp.shape.volumes.get(local).copied(),
+            _ => self.num("volume"),
+        }
+        .ok_or_else(|| format!("{}: no volume", self.e.name))?;
+        let fluid = if self.e.model == "gas_volume" {
+            None
+        } else {
+            self.text(&format!("{local}_fluid")).or_else(|| self.text("fluid"))
+        };
+        let liquid = match fluid.as_deref().and_then(props::table_name) {
+            Some(t) if self.props.fluid(t).is_some_and(Fluid::has_liquid) => Some(t.to_string()),
+            _ => None,
+        };
+        let area = self.bp.value("diameter").and_then(Value::num).map(|d| 0.25 * PI * d * d).unwrap_or(0.0);
+        Ok(Spec::Volume { volume, liquid, area })
+    }
+
+    /// A turbopump's pump (`ox_pump`, `fuel_pump`): its map from the design point.
+    fn pump(&self) -> Result<Spec, String> {
+        use super::turbo::PumpMap;
+        let Owner::Component { part, index } = self.e.owner else {
+            return Err(format!("{}: a pump is a turbopump's", self.e.name));
+        };
+        let local = self.local();
+        let side = local.strip_suffix("_pump").unwrap_or(local);
+        let rho = self.design_density(side)?;
+        let map = PumpMap::design(
+            self.need(&format!("{side}_flow"))?,
+            self.need(&format!("{side}_rise"))?,
+            rho,
+            self.need("pump_efficiency")?,
+            self.need("shaft_speed")?,
+        );
+        Ok(Spec::Pump { shaft: (part, index), map })
+    }
+
+    /// A pump side's liquid density at its design inlet (kg/m³).
+    fn design_density(&self, side: &str) -> Result<f64, String> {
+        let fluid = self
+            .fluid_of(if side == "ox" { "oxidizer" } else { "fuel" })
+            .and_then(|t| self.props.fluid(t))
+            .ok_or_else(|| format!("{}: no table for its {side} propellant", self.e.name))?;
+        Ok(fluid.liquid(self.need(&format!("{side}_inlet_k"))?, PUMP_INLET).rho)
+    }
+
+    /// A turbopump's turbine: its design power is its pumps' (the shaft's
+    /// balance at design); its rotor's inertia from the turbopump's mass.
+    fn turbine(&self) -> Result<Spec, String> {
+        let (Owner::Component { part, index }, Some(c)) = (self.e.owner, self.comp) else {
+            return Err(format!("{}: a turbine is a turbopump's", self.e.name));
+        };
+        let mut power = 0.0;
+        for side in ["ox", "fuel"] {
+            let (Ok(m), Ok(dp)) = (self.need(&format!("{side}_flow")), self.need(&format!("{side}_rise"))) else {
+                continue;
+            };
+            power += m * dp / (self.design_density(side)? * self.need("pump_efficiency")?);
+        }
+        let r = ROTOR_RADIUS_SHARE * self.need("radius")?;
+        let inertia = 0.5 * ROTOR_MASS_SHARE * c.mass * r * r;
+        let eta = self.num("turbine_efficiency").unwrap_or(TURBINE_EFFICIENCY);
+        Ok(Spec::Turbine { shaft: (part, index), eta, power, omega: self.need("shaft_speed")?, inertia })
+    }
+
+    /// An engine's chamber (the CEA placeholder) or a gas generator (the
+    /// stand-in), its design point and its injector sized there.
+    fn chamber(&self, lib: &Library) -> Result<Spec, String> {
+        use super::engine::{Cea, CeaDesign, GasGenerator};
+        let name = &self.e.name;
+        let (Some(ox), Some(fu)) = (self.fluid_of("oxidizer"), self.fluid_of("fuel")) else {
+            return Err(format!("{name}: no table names for its propellants"));
+        };
+        let design = lib.designs.get(&self.bp.design);
+        let rated = |k: &str| design.and_then(|d| d.rated.get(k)).map(|r| r.value);
+        let model: Box<dyn ChamberModel> = if self.e.model == "gas_generator" {
+            let table = self
+                .props
+                .gas_generator(ox, fu)
+                .ok_or_else(|| format!("{name}: no gas generator stand-in for {ox}/{fu}"))?;
+            Box::new(GasGenerator { table: table.clone(), throat_radius: self.need("throat_radius")?, start: vec![] })
+        } else {
+            let table =
+                self.props.combustion(ox, fu).ok_or_else(|| format!("{name}: no combustion table for {ox}/{fu}"))?;
+            Box::new(Cea::new(
+                CeaDesign {
+                    throat_radius: self.need("throat_radius")?,
+                    exit_radius: self.need("exit_radius")?,
+                    nozzle_length: self.need("nozzle_length")?,
+                    eta_cstar: rated("cstar_efficiency").unwrap_or(0.95), // E: typical, until the design says
+                    model: crate::props::combustion::Model::Equilibrium,
+                    start: vec![(0.0, 0.5), (0.1, 1.0)], // E: a stand-in start
+                },
+                table.clone(),
+            ))
+        };
+        let of = self.num("mixture_ratio").or(rated("mixture_ratio")).unwrap_or(2.3); // E
+        let drop = self.num("injector_drop").unwrap_or(0.2); // E: Sutton's 0.15-0.25
+                                                             // The design point: the design's chamber pressure; or (an engine
+                                                             // rated by thrust alone, the `small` fixture's) the flow that gives
+                                                             // its rated thrust, from the boundary itself.
+        let (pc, mdot) = match self.num("chamber_pressure") {
+            Some(pc) => (pc, design_flow(model.as_ref(), pc, of)),
+            None => {
                 let (thrust, p_a) = match (rated("thrust_vac"), rated("thrust_sl")) {
                     (Some(f), _) => (f, 0.0),
                     (None, Some(f)) => (f, 101_325.0),
-                    _ => return Err(format!("{}: no rated thrust", e.name)),
+                    _ => return Err(format!("{name}: no chamber pressure and no rated thrust")),
                 };
-                let mdot = rated_flow(&cea, thrust, p_a, of);
-                let (cda_ox, cda_fuel) = size_injector(&cea, mdot, of, props);
-                Spec::Chamber { model: Box::new(cea), cda_ox, cda_fuel }
+                let mdot = rated_flow(model.as_ref(), thrust, p_a, of);
+                (design_pc(model.as_ref(), mdot, of), mdot)
             }
+        };
+        let (cda_ox, cda_fuel) = injector_areas(model.as_ref(), mdot, of, drop * pc, self.props);
+        Ok(Spec::Chamber { model, cda_ox, cda_fuel, design: Some(DesignPoint { pc, of, mdot }) })
+    }
+}
+
+/// Reads each Fluids element's [`Spec`] from a built craft: tank volumes from
+/// the shape builder; fluids, sizes and design points from the parameters
+/// and what the laws derived (`BuiltPart::value`, a component's `derived`);
+/// each default labelled E. Engines get the CEA placeholder
+/// (`net::engine::Cea`), gas generators the published stand-in
+/// (`net::engine::GasGenerator`). An injector is sized at its design point:
+/// ṁ = Pc·A_t/(η_c*·c*) split by the mixture ratio, for its stated drop.
+pub fn specs_from_built(built: &Built, lib: &Library, props: &'static Props) -> Result<Vec<Spec>, String> {
+    let net = built.network(Domain::Fluids);
+    let capped = capped_nets(built, net);
+    let mut out = Vec::new();
+    for e in &net.elements {
+        let (part, comp) = match e.owner {
+            Owner::Part(p) => (p, None),
+            Owner::Component { part, index } => (part, Some(&built.parts[part as usize].components[index as usize])),
+            Owner::Joint(_) => (0, None),
+        };
+        let x = Elem { e, bp: &built.parts[part as usize], comp, props };
+        let spec = match e.model.as_str() {
+            "volume" | "tank_compartment" | "gas_volume" => x.volume()?,
+            "line" => {
+                // An end joined to nothing (its net holds only this terminal)
+                // is open overboard, unless it is an unjoined port's (capped).
+                let open = [0, 1].map(|k| {
+                    e.terminals
+                        .get(k)
+                        .is_some_and(|&(_, n)| net.nets[n as usize].terminals.len() == 1 && !capped.contains(&n))
+                });
+                Spec::Line { length: x.need("length")?, diameter: x.need("diameter")?, dz: 0.0, open }
+            }
+            "valve" => {
+                let kind = x.text("kind").unwrap_or_default();
+                Spec::Valve { diameter: x.need("diameter")?, cd: CD_VALVE, stroke: stroke_time(&kind) }
+            }
+            "orifice" => Spec::Orifice { cda: x.need("cda")? },
+            "regulator" => Spec::Regulator { set: x.need("set_pressure")?, band: 2e4, cda: x.need("cda")? },
+            "relief" => {
+                let crack = x.need("crack_pressure")?;
+                Spec::Relief { crack, full: 1.1 * crack, cda: x.need("cda")? }
+            }
+            "vent" => Spec::Vent { cda: x.need("cda")? },
+            // A cold-gas thruster: a commanded choked nozzle to ambient, its
+            // throat from the rated thrust at a 1 MPa plenum and C_F 1.5 (E,
+            // until the thruster's design gives its feed pressure).
+            "cold_gas_thruster" => Spec::Vent { cda: x.need("thrust")? / (1.5 * 1.0e6) },
+            "pressure_tap" => Spec::Tap,
+            "port.fluid" => Spec::Ideal,
+            "pump" => x.pump()?,
+            "turbine" => x.turbine()?,
+            "chamber" | "gas_generator" => x.chamber(lib)?,
             other => return Err(format!("{}: model `{other}` is not one the fluid solver knows", e.name)),
         };
         out.push(spec);
     }
     Ok(out)
+}
+
+/// A chamber's operating point at Pc, mixture ratio and flow, long lit.
+fn design_op(pc: f64, of: f64, mdot: f64) -> Operating {
+    Operating {
+        pc,
+        ox: Supply { mdot: mdot * of / (1.0 + of), dh: 0.0 },
+        fuel: Supply { mdot: mdot / (1.0 + of), dh: 0.0 },
+        p_ambient: 0.0,
+        t_lit: 1e3,
+    }
+}
+
+/// The flow (kg/s) through `engine` at chamber pressure `pc` and mixture
+/// ratio `of`: Pc·A_t/c*, the delivered c* (η_c* included) at that point.
+pub fn design_flow(engine: &dyn ChamberModel, pc: f64, of: f64) -> f64 {
+    pc * engine.throat_area() / engine.cstar(&design_op(pc, of, 1.0))
+}
+
+/// The chamber pressure (Pa) at flow `mdot` and mixture ratio `of`, made
+/// consistent with c*(Pc) (fixed point, 8 steps).
+pub fn design_pc(engine: &dyn ChamberModel, mdot: f64, of: f64) -> f64 {
+    let mut pc = 1e6;
+    for _ in 0..8 {
+        pc = engine.cstar(&design_op(pc, of, mdot)) * mdot / engine.throat_area();
+    }
+    pc
 }
 
 /// The flow (kg/s) at which `engine` gives `thrust` (N) at ambient `p_a` and
@@ -1250,13 +1867,7 @@ pub fn specs_from_built(built: &Built, lib: &Library, props: &'static Props) -> 
 pub fn rated_flow(engine: &dyn ChamberModel, thrust: f64, p_a: f64, of: f64) -> f64 {
     let mut mdot = thrust / 3000.0;
     for _ in 0..12 {
-        let mut op = Operating {
-            pc: 1e6,
-            ox: Supply { mdot: mdot * of / (1.0 + of), dh: 0.0 },
-            fuel: Supply { mdot: mdot / (1.0 + of), dh: 0.0 },
-            p_ambient: p_a,
-            t_lit: 1e3,
-        };
+        let mut op = Operating { p_ambient: p_a, ..design_op(1e6, of, mdot) };
         for _ in 0..4 {
             op.pc = engine.cstar(&op) * mdot / engine.throat_area();
         }
@@ -1268,24 +1879,20 @@ pub fn rated_flow(engine: &dyn ChamberModel, thrust: f64, p_a: f64, of: f64) -> 
     mdot
 }
 
-/// An injector's effective areas (ox, fuel; m²) sized at a rated flow (kg/s)
-/// and mixture ratio for a pressure drop of 20 % of the chamber pressure there
-/// (E: Sutton & Biblarz's chugging margin, 0.15-0.2), with LOX at 90 K and the
-/// fuel at 290 K.
-pub fn size_injector(engine: &dyn ChamberModel, mdot: f64, of: f64, props: &Props) -> (f64, f64) {
-    let probe = Operating {
-        pc: 1e6,
-        ox: Supply { mdot: mdot * of / (1.0 + of), dh: 0.0 },
-        fuel: Supply { mdot: mdot / (1.0 + of), dh: 0.0 },
-        p_ambient: 0.0,
-        t_lit: 1e3,
-    };
-    let mut pc = 1e6;
-    for _ in 0..8 {
-        pc = engine.cstar(&Operating { pc, ..probe }) * mdot / engine.throat_area();
-    }
-    let dp = 0.2 * pc;
+/// An injector's effective areas (ox, fuel; m²) passing `mdot` (kg/s) at
+/// mixture ratio `of` with a drop of `dp` (Pa), each propellant at its
+/// storage temperature ([`storage_t`]).
+pub fn injector_areas(engine: &dyn ChamberModel, mdot: f64, of: f64, dp: f64, props: &Props) -> (f64, f64) {
     let (ox, fu) = engine.propellants();
-    let rho = |name: &str, t: f64| props.fluid(name).map(|f| f.liquid(t, pc).rho).unwrap_or(1000.0);
-    (probe.ox.mdot / (2.0 * rho(ox, 90.0) * dp).sqrt(), probe.fuel.mdot / (2.0 * rho(fu, 290.0) * dp).sqrt())
+    let rho = |name: &str| props.fluid(name).map(|f| f.liquid(storage_t(f), 1e6).rho).unwrap_or(1000.0);
+    let (m_ox, m_fu) = (mdot * of / (1.0 + of), mdot / (1.0 + of));
+    (m_ox / (2.0 * rho(ox) * dp).sqrt(), m_fu / (2.0 * rho(fu) * dp).sqrt())
+}
+
+/// An injector sized at a flow (kg/s) and mixture ratio for a drop of 20 %
+/// of the chamber pressure there (E: Sutton and Biblarz's chugging margin,
+/// 0.15-0.2).
+pub fn size_injector(engine: &dyn ChamberModel, mdot: f64, of: f64, props: &Props) -> (f64, f64) {
+    let pc = design_pc(engine, mdot, of);
+    injector_areas(engine, mdot, of, 0.2 * pc, props)
 }

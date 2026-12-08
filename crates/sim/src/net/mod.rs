@@ -5,9 +5,12 @@
 //!   step-halving rule, the event root finder.
 //! * [`engine`]: the engine boundary (CRUCIBLE's shape) and its CEA placeholder.
 //! * [`fluid`]: fluids on the craft model's netlists.
+//! * [`turbo`]: pump and turbine maps (similarity-scaled, E) for the
+//!   turbopump's shaft.
 
 pub mod engine;
 pub mod fluid;
 #[cfg(test)]
 mod fluid_tests;
 pub mod kit;
+pub mod turbo;

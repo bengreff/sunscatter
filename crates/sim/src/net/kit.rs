@@ -106,18 +106,24 @@ impl Lu {
 }
 
 /// Newton's settings: the stopping tolerance on the scaled update, the cap,
-/// and the finite-difference step for a numerical Jacobian (relative to each
-/// unknown's scale).
+/// the finite-difference step for a numerical Jacobian (relative to each
+/// unknown's scale), and the line search: an update whose largest scaled
+/// component is above `far` is cut in halves (at most `backtracks` times)
+/// until the equilibrated residual falls (Armijo's test), so a start far
+/// from the root (flows at zero, a pump at speed) does not leap past it.
+/// Near the root the full step is always taken (quadratic convergence).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Newton {
     pub tol: f64,
     pub cap: usize,
     pub fd: f64,
+    pub far: f64,
+    pub backtracks: usize,
 }
 
 impl Default for Newton {
     fn default() -> Self {
-        Newton { tol: 1e-10, cap: 12, fd: 1e-5 }
+        Newton { tol: 1e-10, cap: 12, fd: 1e-5, far: 0.5, backtracks: 30 }
     }
 }
 
@@ -176,6 +182,7 @@ impl Newton {
                 }
             }
             let mut rhs = vec![0.0; n];
+            let mut weight = vec![1.0; n];
             for i in 0..n {
                 let mut m = 0.0f64;
                 for j in 0..n {
@@ -186,17 +193,40 @@ impl Newton {
                     jac.set(i, j, jac.at(i, j) * w);
                 }
                 rhs[i] = -r[i] * w;
+                weight[i] = w;
             }
             let lu = Lu::factor(jac).map_err(|Singular(k)| Failure::Singular(k))?;
             let dx: Vec<f64> = lu.solve(&rhs).iter().zip(scale).map(|(y, s)| y * s).collect();
-            let mut size = 0.0f64;
+            let mut big = 0.0f64;
             for j in 0..n {
                 if !dx[j].is_finite() {
                     return Err(Failure::NotFinite);
                 }
-                x[j] += dx[j];
-                size = size.max((dx[j] / scale[j]).abs());
+                big = big.max((dx[j] / scale[j]).abs());
             }
+            // Far from the root: halve the step until the equilibrated
+            // residual's squared norm falls (Armijo, c = 1e-4).
+            let mut lambda = 1.0;
+            if big > self.far {
+                let norm = |r: &[f64]| (0..n).map(|i| (r[i] * weight[i]) * (r[i] * weight[i])).fold(0.0, |a, b| a + b);
+                let n0 = norm(&r);
+                let mut xt = vec![0.0; n];
+                for _ in 0..self.backtracks {
+                    for j in 0..n {
+                        xt[j] = x[j] + lambda * dx[j];
+                    }
+                    residual(&xt, &mut rp);
+                    let nt = norm(&rp);
+                    if nt.is_finite() && nt <= (1.0 - 2e-4 * lambda) * n0 {
+                        break;
+                    }
+                    lambda *= 0.5;
+                }
+            }
+            for j in 0..n {
+                x[j] += lambda * dx[j];
+            }
+            let size = lambda * big;
             if size < self.tol {
                 return Ok(Solved { x, iterations: it + 1 });
             }
@@ -315,6 +345,18 @@ mod tests {
         assert!(matches!(capped, Err(Failure::Cap(_))));
         let singular = Newton::default().solve(&[1.0], &[1.0], |_, r| r[0] = 1.0);
         assert_eq!(singular, Err(Failure::Singular(0)));
+    }
+
+    /// From far away the line search keeps Newton from leaping: a residual
+    /// with a laminar slope at zero (m·(|m| + 1e-3) = 4, root 2) converges
+    /// from m = 0 within the cap, which the full steps do not.
+    #[test]
+    fn line_search_table() {
+        let f = |x: &[f64], r: &mut [f64]| r[0] = x[0] * (x[0].abs() + 1e-3) - 4.0;
+        let a = Newton::default().solve(&[0.0], &[1.0], f).unwrap();
+        assert!((a.x[0] - 1.999_500_062_5).abs() < 1e-9, "{a:?}");
+        let full = Newton { far: f64::INFINITY, ..Newton::default() }.solve(&[0.0], &[1.0], f);
+        assert!(matches!(full, Err(Failure::Cap(_))), "{full:?}");
     }
 
     /// Halving: a step that fails above a length is split until it passes;

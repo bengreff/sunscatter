@@ -58,9 +58,12 @@ impl Operating {
         self.ox.mdot + self.fuel.mdot
     }
 
-    /// The mixture ratio O/F (held finite when the fuel flow is zero).
+    /// The mixture ratio O/F, smooth through zero flows: ox/(|fuel| + 1e-6
+    /// kg/s). (With `max(fuel, 1e-9)` a finite-difference step on a chamber
+    /// lit with no flow sent O/F from 0 to 100 and c* across its table, so
+    /// Newton's Jacobian disagreed with its residual.)
     pub fn of(&self) -> f64 {
-        self.ox.mdot / self.fuel.mdot.max(1e-9)
+        self.ox.mdot / (self.fuel.mdot.abs() + 1e-6)
     }
 
     /// Enthalpy added per kg of mixture (J/kg), the table's Δh axis.
@@ -220,10 +223,84 @@ impl ChamberModel for Cea {
     }
 }
 
+/// Γ(γ) = √γ·(2/(γ+1))^((γ+1)/(2(γ−1))): the choked-flow function, so
+/// c* = √(γRT)/Γ and a choked throat passes p·A·Γ/√(RT).
+pub fn gamma_fn(gamma: f64) -> f64 {
+    crate::math::sqrt_pos(gamma) * crate::math::pow(2.0 / (gamma + 1.0), (gamma + 1.0) / (2.0 * (gamma - 1.0)))
+}
+
+/// A gas generator behind the engine boundary (answer 48; D139): its gas from
+/// the published fuel-rich stand-in (`props::standin`), not CEA. Its throat is
+/// the turbine's nozzles (the choke the gas generator's pressure balances
+/// against: Pc·A_t = c*·ṁ); it makes no thrust, and its `outputs` give the
+/// gas it hands the turbine (T, p, γ, molar mass) as the exit state.
+#[derive(Clone, Debug)]
+pub struct GasGenerator {
+    pub table: crate::props::standin::GgTable,
+    pub throat_radius: f64,
+    /// The startup profile (as [`CeaDesign::start`]); empty for none.
+    pub start: Vec<(f64, f64)>,
+}
+
+impl GasGenerator {
+    pub fn gas(&self, op: &Operating) -> crate::props::standin::GgGas {
+        self.table.gas(op.of())
+    }
+}
+
+impl ChamberModel for GasGenerator {
+    fn throat_area(&self) -> f64 {
+        crate::math::PI * self.throat_radius * self.throat_radius
+    }
+
+    fn cstar(&self, op: &Operating) -> f64 {
+        let g = self.gas(op);
+        crate::math::sqrt_pos(g.gamma * g.r * g.t) / gamma_fn(g.gamma) * profile(&self.start, op.t_lit)
+    }
+
+    fn outputs(&self, op: &Operating) -> Outputs {
+        let g = self.gas(op);
+        Outputs {
+            thrust: 0.0,
+            isp: 0.0,
+            cstar: self.cstar(op),
+            exit_t: g.t,
+            exit_p: op.pc,
+            exit_gamma: g.gamma,
+            exit_molar_mass: 8.314_462_618 / g.r,
+        }
+    }
+
+    fn propellants(&self) -> (&str, &str) {
+        (&self.table.oxidizer, &self.table.fuel)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::props::Props;
+
+    /// The gas generator: c* from the stand-in's γ, R and T (by hand at O/F
+    /// 0.35: 828 m/s), its products as the exit state, no thrust.
+    #[test]
+    fn gas_generator_table() {
+        let table = Props::standard().gas_generator("oxygen", "rp-1").unwrap().clone();
+        let gg = GasGenerator { table, throat_radius: 0.008, start: vec![] };
+        let op = Operating {
+            pc: 5e6,
+            ox: Supply { mdot: 0.35, dh: 0.0 },
+            fuel: Supply { mdot: 1.0, dh: 0.0 },
+            p_ambient: 0.0,
+            t_lit: 1.0,
+        };
+        assert!((gg.cstar(&op) - 828.0).abs() < 3.0, "{}", gg.cstar(&op));
+        let out = gg.outputs(&op);
+        assert_eq!((out.thrust, out.exit_p), (0.0, 5e6));
+        assert!((out.exit_t - 943.0).abs() < 2.0 && (out.exit_molar_mass - 0.03195).abs() < 2e-4, "{out:?}");
+        // Γ for γ = 1.4 is 0.6847 (the textbook value).
+        assert!((gamma_fn(1.4) - 0.684_731).abs() < 1e-6);
+    }
 
     fn kestrel_like() -> Cea {
         // A generic pressure-fed upper-stage engine (test values, E): Pc about
@@ -268,7 +345,7 @@ mod tests {
         assert_eq!(profile(&[], 3.0), 1.0);
     }
 
-    /// Δh mixes by mass; O/F stays finite with no fuel.
+    /// Δh mixes by mass; O/F is ox/(|fuel| + 1e-6 kg/s): finite with no fuel.
     #[test]
     fn operating_table() {
         let op = Operating {
@@ -276,7 +353,8 @@ mod tests {
             fuel: Supply { mdot: 1.0, dh: 30.0 },
             ..Default::default()
         };
-        assert_eq!((op.mdot(), op.of(), op.dh()), (4.0, 3.0, 0.0));
+        assert_eq!((op.mdot(), op.dh()), (4.0, 0.0));
+        assert!((op.of() - 3.0).abs() < 1e-5);
         assert!(Operating::default().of().is_finite());
     }
 }

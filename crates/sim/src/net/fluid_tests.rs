@@ -210,11 +210,11 @@ fn stage_with(lox_kg: f64, rp1_kg: f64) -> (Network, FluidNet, FluidState, [usiz
         Spec::Orifice { cda: 2e-3 },
         Spec::Volume { volume: 2.5, liquid: Some("oxygen".into()), area },
         Spec::Volume { volume: 1.5, liquid: Some("rp-1".into()), area },
-        Spec::Line { length: 3.0, diameter: 0.07, dz: 2.0 },
-        Spec::Line { length: 5.0, diameter: 0.05, dz: 4.0 },
-        Spec::Valve { diameter: 0.07, cd: CD_VALVE },
-        Spec::Valve { diameter: 0.05, cd: CD_VALVE },
-        Spec::Chamber { model: Box::new(cea), cda_ox, cda_fuel },
+        Spec::Line { length: 3.0, diameter: 0.07, dz: 2.0, open: [false; 2] },
+        Spec::Line { length: 5.0, diameter: 0.05, dz: 4.0, open: [false; 2] },
+        Spec::Valve { diameter: 0.07, cd: CD_VALVE, stroke: 0.3 },
+        Spec::Valve { diameter: 0.05, cd: CD_VALVE, stroke: 0.3 },
+        Spec::Chamber { model: Box::new(cea), cda_ox, cda_fuel, design: None },
     ];
     let fnet = FluidNet::new(&net, specs, props).unwrap();
     let fills = vec![
@@ -266,10 +266,12 @@ fn pressure_fed_stage_burns() {
     assert!(((m0 - m1) - burned).abs() < 1e-9 * m0);
     assert!(p_lox > 1.0e6 && p_lox < 1.3e6, "{p_lox}");
     // The cross-machine check of a network scenario (network-solvers.md 1.3,
-    // rule 8): CI runs it on macOS and Windows; backhouse ran it on Linux.
+    // rule 8): CI runs it on macOS and Windows; backhouse ran the earlier
+    // hash on Linux (this one, after the injector sizing at LOX's boiling
+    // point and the valve strokes, not yet).
     let h = state_hash(&s);
     println!("pressure-fed stage hash {h:016x}");
-    assert_eq!(format!("{h:016x}"), "755d7b03a4deccc3");
+    assert_eq!(format!("{h:016x}"), "3b8dbf7acb8c5188");
     assert!(out.isp > 300.0 && out.isp < 350.0 && pc > 0.5e6, "{} {pc}", out.isp);
 }
 
@@ -308,18 +310,21 @@ fn a_short_stage_burns_to_depletion() {
     );
     assert!((lox - 20.0).abs() < 1e-6, "{lox}");
     assert!(((m0 - m1) - burned).abs() < 1e-9 * m0 && ((he1 - he0) / he0).abs() < 1e-14);
-    // Shutdown at the event: valves shut, the chamber out; the flows stop.
+    // Shutdown at the event: the valves commanded shut stroke closed in
+    // 0.3 s while the chamber burns the tail-off; then it is put out and the
+    // flows stop.
     for v in ["engine:lox_valve/valve", "engine:rp1_valve/valve"] {
         one.position[fnet.link(&net, v).unwrap()] = 0.0;
     }
-    fnet.extinguish(&mut one, 0);
     let burned = one.burned[0];
+    fnet.advance(&mut one, at + 0.3, ENV, &[]).unwrap();
+    fnet.extinguish(&mut one, 0);
     fnet.advance(&mut one, at + 1.0, ENV, &[]).unwrap();
     let flows = fnet.link_flows(&one, ENV);
-    let after = one.burned[0][0] + one.burned[0][1] - burned[0] - burned[1];
-    println!("after shutdown: burned {after:.3e} kg more; flows {flows:?}");
-    assert!(after < 0.2 && fnet.engines(&one, ENV)[0].1.thrust == 0.0, "{after}");
-    assert!(flows[5].abs() < 1e-6 && flows[6].abs() < 1e-6, "{flows:?}");
+    let tail = one.burned[0][0] + one.burned[0][1] - burned[0] - burned[1];
+    println!("shutdown: a tail-off of {tail:.3} kg; flows after {flows:?}");
+    assert!(tail > 0.5 && tail < 5.0 && fnet.engines(&one, ENV)[0].1.thrust == 0.0, "{tail}");
+    assert!(flows[5].abs() < 1e-9 && flows[6].abs() < 1e-9, "{flows:?}");
 }
 
 /// The full stage burned to depletion (network-solvers.md 17.4: this stalled
@@ -402,14 +407,123 @@ fn stage_burns_to_depletion() {
     assert!(((m0 - m1) - (s.burned[0][0] + s.burned[0][1])).abs() < 1e-9 * m0);
 }
 
+/// The elements `keep` of `net` as a network of their own (an island).
+fn island_of(net: &Network, keep: &[usize]) -> Network {
+    let mut d = Draft::new(Domain::Fluids);
+    let mut at = vec![None; net.elements.len()];
+    for &k in keep {
+        let e = &net.elements[k];
+        let names: Vec<String> = e.terminals.iter().map(|t| t.0.clone()).collect();
+        at[k] = Some(d.add(e.name.clone(), e.owner, &e.model, e.role, &names));
+    }
+    for n in &net.nets {
+        let flat: Vec<usize> = (n.terminals.iter())
+            .filter_map(|&(e, t)| {
+                at[e as usize].map(|k| d.terminal(k, &net.elements[e as usize].terminals[t as usize].0))
+            })
+            .flatten()
+            .collect();
+        for w in flat.windows(2) {
+            d.join(w[0], w[1]);
+        }
+    }
+    d.finish()
+}
+
+/// The generic launcher's fluid network and the specs of the island holding
+/// part `part`'s elements.
+fn launcher_island(part: &str) -> (Built, Network, FluidNet) {
+    use crate::craft_model::catalogue;
+    let lib = catalogue::library();
+    let built = build(&catalogue::craft("small-launcher"), &lib, &Levels::Sandbox).unwrap_or_else(|e| panic!("{e:#?}"));
+    let props = Props::standard();
+    let net = built.network(Domain::Fluids);
+    let mut specs: Vec<Option<Spec>> = specs_from_built(&built, &lib, props).unwrap().into_iter().map(Some).collect();
+    let islands = net.islands();
+    let p = built.part(part).unwrap();
+    let home = (net.elements.iter())
+        .find(|e| e.owner == Owner::Part(p) && !e.terminals.is_empty())
+        .map(|e| islands[e.terminals[0].1 as usize])
+        .unwrap();
+    let keep: Vec<usize> = (0..net.elements.len())
+        .filter(|&k| net.elements[k].terminals.first().is_some_and(|t| islands[t.1 as usize] == home))
+        .collect();
+    let sub = island_of(net, &keep);
+    let own = keep.iter().map(|&k| specs[k].take().unwrap()).collect();
+    let fnet = FluidNet::new(&sub, own, props).unwrap_or_else(|e| panic!("{e}"));
+    (built, sub, fnet)
+}
+
+/// A build's loading for a test (E): each compartment filled to its
+/// `<compartment>_fill` with its liquid at its storage temperature under
+/// `ullage` Pa of helium; each bottle at its rated pressure at 290 K.
+fn loading(built: &Built, net: &Network, fnet: &FluidNet, ullage: f64) -> Vec<Option<Fill>> {
+    let props = Props::standard();
+    let mut fills = Vec::new();
+    for e in &net.elements {
+        let Some(v) = fnet.volume(net, &e.name) else { continue };
+        let local = e.name.rsplit('/').next().unwrap();
+        let fill = match e.owner {
+            Owner::Part(p) => {
+                let bp = &built.parts[p as usize];
+                let text = |k: &str| match bp.value(k) {
+                    Some(crate::craft_model::param::Value::Text(t)) => crate::props::table_name(t),
+                    _ => None,
+                };
+                let f = props.fluid(text(&format!("{local}_fluid")).unwrap()).unwrap();
+                let t = storage_t(f);
+                let frac = bp.value(&format!("{local}_fill")).and_then(|x| x.num()).unwrap_or(0.0);
+                let kg = frac * bp.shape.volumes[local] * f.liquid(t, ullage).rho;
+                Fill { liquid: kg, t_liquid: t, p: ullage, t_gas: t, gas: "helium".into() }
+            }
+            Owner::Component { part, index } => {
+                let c = &built.parts[part as usize].components[index as usize];
+                let p = c.values.get("pressure").and_then(|x| x.num()).unwrap();
+                Fill { liquid: 0.0, t_liquid: 290.0, p, t_gas: 290.0, gas: "helium".into() }
+            }
+            Owner::Joint(_) => unreachable!(),
+        };
+        if fills.len() <= v {
+            fills.resize(v + 1, None);
+        }
+        fills[v] = Some(fill);
+    }
+    fills
+}
+
+/// Starts every engine on `parts` (E: a stand-in sequence until the engine
+/// controller's): its valves commanded open (they stroke at their actuators'
+/// rates) and its turbopump's shaft spun to its design speed (a start
+/// cartridge's work, not modelled) now; its chamber and gas generator lit
+/// 0.1 s later, once propellant flows.
+fn start(built: &Built, net: &Network, fnet: &FluidNet, s: &mut FluidState, parts: &[&str], env: Env) {
+    let ids: Vec<u32> = parts.iter().map(|p| built.part(p).unwrap()).collect();
+    let mine = |o: Owner| match o {
+        Owner::Part(p) | Owner::Component { part: p, .. } => ids.contains(&p),
+        Owner::Joint(_) => false,
+    };
+    for e in net.elements.iter().filter(|e| mine(e.owner)) {
+        if e.model == "valve" {
+            s.position[fnet.link(net, &e.name).unwrap()] = 1.0;
+        }
+        if e.model == "turbine" {
+            let k = fnet.shaft(net, &e.name).unwrap();
+            fnet.spin(s, k, fnet.shaft_speed(s, k).1);
+        }
+    }
+    fnet.advance(s, s.t + 0.1, env, &[]).unwrap_or_else(|e| panic!("{e:?} at {} s, before ignition", s.t));
+    for e in net.elements.iter().filter(|e| mine(e.owner)) {
+        if let Some(c) = fnet.chamber(net, &e.name) {
+            fnet.ignite(s, c);
+        }
+    }
+}
+
 /// PARTS's generic two-stage launcher (`data/craft_model/craft/small-launcher.ron`)
-/// becomes a fluid network: every element read from the catalogue's
-/// parameters, every hub with a pressure. Ignored until the catalogue puts a
-/// regulator (or a valve) between a pressurant bottle and the ullage it feeds:
-/// today the bottle's port is routed straight onto the tank's `pressurant`
-/// terminal, two volumes on one net (a 30 MPa bottle open to a tank).
+/// becomes one fluid network: every element read from the catalogue's
+/// parameters and derived values, every hub with a pressure; its six
+/// turbopumps are six shafts, its six gas generators drive their turbines.
 #[test]
-#[ignore]
 fn the_generic_launcher_assembles() {
     use crate::craft_model::catalogue;
     let lib = catalogue::library();
@@ -418,6 +532,142 @@ fn the_generic_launcher_assembles() {
     let specs = specs_from_built(&built, &lib, props).unwrap_or_else(|e| panic!("{e}"));
     let net = built.network(Domain::Fluids);
     let fnet = FluidNet::new(net, specs, props).unwrap_or_else(|e| panic!("{e}"));
-    println!("generic launcher: {} fluid elements, {} unknowns", net.elements.len(), fnet.unknowns());
-    assert!(fnet.unknowns() > 0);
+    let count = |m: &str| net.elements.iter().filter(|e| e.model == m).count();
+    let ggs = (0..12).filter(|&c| c < count("chamber") + count("gas_generator") && fnet.is_gas_generator(c)).count();
+    println!(
+        "generic launcher: {} fluid elements, {} unknowns; {} pumps, {} turbines, {ggs} gas generators, {} islands",
+        net.elements.len(),
+        fnet.unknowns(),
+        count("pump"),
+        count("turbine"),
+        net.islands().iter().max().map_or(0, |m| m + 1),
+    );
+    assert_eq!((count("pump"), count("turbine"), ggs), (12, 6, 6));
+}
+
+/// The launcher's first stage burns: its tank, two helium bottles through
+/// their regulators, the manifolds, and five gas-generator engines, each
+/// started with its shaft at its design speed. Its engines settle at a
+/// balance of turbine and pumps; the mass the tanks lose is what the
+/// chambers and gas generators burned.
+#[test]
+fn the_launchers_first_stage_burns() {
+    let (built, net, fnet) = launcher_island("s1_tank");
+    let fills = loading(&built, &net, &fnet, 3.0e5);
+    let mut s = fnet.initial(0.0, &fills).unwrap();
+    let engines: Vec<String> = (0..5).map(|k| format!("s1_engine_{k}")).collect();
+    let names: Vec<&str> = engines.iter().map(String::as_str).collect();
+    let env = Env { accel: 15.0, p_ambient: 101_325.0 };
+    let (m0, _) = fnet.totals(&s);
+    let he0 = fnet.gas_total(&s, "helium");
+    start(&built, &net, &fnet, &mut s, &names, env);
+    fnet.advance(&mut s, 2.0, env, &[]).unwrap_or_else(|e| panic!("{e:?} at {} s", s.t));
+    let (m1, _) = fnet.totals(&s);
+    let burned: f64 = s.burned.iter().map(|b| b[0] + b[1]).sum();
+    let outs = fnet.engines(&s, env);
+    let mut thrust = 0.0;
+    for (c, (pc, o)) in outs.iter().enumerate() {
+        let what = net.elements[fnet.chamber_element(c) as usize].name.clone();
+        let inj = fnet.injector_flows(&s)[c];
+        println!(
+            "{what}: Pc {:.3} MPa, thrust {:.2} kN, Isp {:.1} s, flow {:.3} kg/s at O/F {:.3}",
+            pc / 1e6,
+            o.thrust / 1e3,
+            o.isp,
+            inj[0] + inj[1],
+            inj[0] / inj[1]
+        );
+        thrust += o.thrust;
+    }
+    for e in net.elements.iter().filter(|e| e.model == "turbine") {
+        let (w, wd) = fnet.shaft_speed(&s, fnet.shaft(&net, &e.name).unwrap());
+        println!("{}: {w:.1} rad/s (design {wd:.1})", e.name);
+    }
+    println!(
+        "first stage, 2 s: thrust {:.1} kN at sea level, {:.2} Newton iterations a step; lost {:.4} kg, burned {burned:.4} kg; \
+         helium drift {:.1e}",
+        thrust / 1e3,
+        s.iterations as f64 / s.steps as f64,
+        m0 - m1,
+        (fnet.gas_total(&s, "helium") - he0) / he0
+    );
+    assert!(((m0 - m1) - burned).abs() < 1e-9 * m0);
+    assert!(thrust > 5.0 * 60e3 && thrust < 5.0 * 130e3, "{thrust}");
+}
+
+/// A pressure-fed upper stage from the catalogue, as a player would make it
+/// from the generic launcher (test designs, E): the upper stage's engine
+/// swapped for the pressure-fed `engine-30kN-pf` (1 MPa, ablative), its tank
+/// redesigned for 1.8 MPa with its two regulators set at 1.3 MPa (the feed
+/// check needs Pc·1.2 under the tank's design pressure), two 120 L bottles.
+/// It assembles, starts and burns for 10 s in vacuum.
+#[test]
+fn a_pressure_fed_upper_stage_from_the_catalogue_burns() {
+    use crate::craft_model::catalogue;
+    use crate::craft_model::design::Pick;
+    use crate::craft_model::param::Value;
+    let mut lib = catalogue::library();
+    let mut tank = lib.designs["tank-1.6m-cb-2m"].clone();
+    tank.id = "tank-1.6m-cb-2m-pf".into();
+    tank.geometry.insert("design_pressure".into(), Value::Num(1.8e6));
+    let fills = &mut tank.production.fills;
+    for f in fills.get_mut("regulators").unwrap() {
+        if let Pick::Sized { params, .. } = &mut f.pick {
+            params.insert("set_pressure".into(), Value::Num(1.3e6));
+            params.insert("cda".into(), Value::Num(6.0e-5));
+        }
+    }
+    let bottles = fills.get_mut("pressurant").unwrap();
+    bottles[0].pick = Pick::Design("he-bottle-0.12".into());
+    lib.designs.insert(tank.id.clone(), tank);
+    let mut craft = catalogue::craft("small-launcher");
+    for p in craft.parts.iter_mut() {
+        match p.id.as_str() {
+            "s2_engine" => p.design = "engine-30kN-pf".into(),
+            "s2_tank" => p.design = "tank-1.6m-cb-2m-pf".into(),
+            _ => {}
+        }
+    }
+    let built = build(&craft, &lib, &Levels::Sandbox).unwrap_or_else(|e| panic!("{e:#?}"));
+    let props = Props::standard();
+    let net = built.network(Domain::Fluids);
+    let mut specs: Vec<Option<Spec>> = specs_from_built(&built, &lib, props).unwrap().into_iter().map(Some).collect();
+    let islands = net.islands();
+    let s2 = built.part("s2_tank").unwrap();
+    let home = (net.elements.iter())
+        .find(|e| e.owner == Owner::Part(s2) && !e.terminals.is_empty())
+        .map(|e| islands[e.terminals[0].1 as usize])
+        .unwrap();
+    let keep: Vec<usize> = (0..net.elements.len())
+        .filter(|&k| net.elements[k].terminals.first().is_some_and(|t| islands[t.1 as usize] == home))
+        .collect();
+    let sub = island_of(net, &keep);
+    let fnet = FluidNet::new(&sub, keep.iter().map(|&k| specs[k].take().unwrap()).collect(), props)
+        .unwrap_or_else(|e| panic!("{e}"));
+    let fills = loading(&built, &sub, &fnet, 1.3e6);
+    let mut s = fnet.initial(0.0, &fills).unwrap();
+    let env = Env { accel: 8.0, p_ambient: 0.0 };
+    let (m0, _) = fnet.totals(&s);
+    let he0 = fnet.gas_total(&s, "helium");
+    start(&built, &sub, &fnet, &mut s, &["s2_engine"], env);
+    fnet.advance(&mut s, 10.0, env, &[]).unwrap_or_else(|e| panic!("{e:?} at {} s", s.t));
+    let (pc, out) = fnet.engines(&s, env)[0];
+    let inj = fnet.injector_flows(&s)[0];
+    let (m1, _) = fnet.totals(&s);
+    let burned = s.burned[0][0] + s.burned[0][1];
+    println!(
+        "pressure-fed upper stage, 10 s: {} unknowns, {:.2} iterations a step; Pc {:.3} MPa, {:.2} kN, Isp {:.1} s, \
+         {:.3} kg/s at O/F {:.3}; lost {:.4} kg, burned {burned:.4} kg; helium drift {:.1e}",
+        fnet.unknowns(),
+        s.iterations as f64 / s.steps as f64,
+        pc / 1e6,
+        out.thrust / 1e3,
+        out.isp,
+        inj[0] + inj[1],
+        inj[0] / inj[1],
+        m0 - m1,
+        (fnet.gas_total(&s, "helium") - he0) / he0
+    );
+    assert!(((m0 - m1) - burned).abs() < 1e-9 * m0);
+    assert!(pc > 0.7e6 && pc < 1.1e6 && out.thrust > 20e3 && out.thrust < 40e3, "{pc} {}", out.thrust);
 }
