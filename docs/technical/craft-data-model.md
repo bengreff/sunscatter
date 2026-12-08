@@ -1,6 +1,6 @@
 # Craft data model
 
-Status: **design**; a *skeleton* of its types (sections 1-9, 12) is in `sim::craft_model` ([brief-core.md](../plans/brief-core.md)), which marks each open item it touches `OPEN(16.n)`. Spec, 2026-11-10, consolidating design session 1 (2026-11-04). Decisions: D130-D136. It turns the session's settled rulings into something an engineer can build from. It does not design anew: anything the session did not settle is marked *Proposal* and listed again in section 16, undecided.
+Status: **design**; a *skeleton* of its types (sections 1-9, 12) is in `sim::craft_model` ([brief-core.md](../plans/brief-core.md)), which marks each open item it touches `OPEN(16.n)`. The parts catalogue built on it (types with ranges and mass laws, premade designs, a generic launcher) is *skeleton moving to playable*: [part-laws.md](part-laws.md), `data/craft_model/`. Spec, 2026-11-10, consolidating design session 1 (2026-11-04). Decisions: D130-D136. It turns the session's settled rulings into something an engineer can build from. It does not design anew: anything the session did not settle is marked *Proposal* and listed again in section 16, undecided.
 
 Sources and how they are cited:
 - "ruling n": the settled list in [part-schema.md](../design/foundation/part-schema.md) (38 rulings).
