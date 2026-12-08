@@ -15,9 +15,15 @@ fn the_fixture_bridges_with_the_builds_masses_and_joint() {
         assert_eq!(p.dry_mass, b.dry_mass(i as u32), "{}", p.name);
         assert_eq!(p.primitives.len(), b.primitive_part.iter().filter(|&&q| q == i as u32).count());
         assert_eq!(p.max_load, f64::INFINITY, "only the joints judge a build");
-        // Its interior's heat capacity and limit are its wall's material's.
+        // Its interior's heat capacity and limit are its wall's material's
+        // (destroyed at its destruction temperature).
         let m = crate::materials::materials().get(&ship_material(&def, i)).unwrap();
-        assert_eq!((p.interior_specific_heat, p.node_max_k), (Some(m.specific_heat), Some(m.service_k)), "{}", p.name);
+        assert_eq!(
+            (p.interior_specific_heat, p.node_max_k),
+            (Some(m.specific_heat), Some(m.destruction_k)),
+            "{}",
+            p.name
+        );
     }
     assert_eq!((def.parts[0].parent, def.parts[1].parent), (None, Some(0)));
     assert_eq!(def.spec.dry_mass, b.dry_mass(0) + b.dry_mass(1));
@@ -157,4 +163,30 @@ fn the_flight_computers_part_is_the_control_part() {
     assert_eq!(control, ["adapter"]);
     let small = definition("model-small").unwrap().unwrap();
     assert!(small.parts.iter().all(|p| !p.control));
+}
+
+/// A build's walls come apart at their material's destruction temperature
+/// (melting, decomposition), not at its service temperature: Falcon 1's
+/// aluminium adapter, its shoulder outside the fairing, reached 400 K
+/// (7075-T6's service limit) at Mach 2.8 and was destroyed, taking the
+/// flight computer with it, when the shape builders gave every skin
+/// `service_k` as its limit (FLIGHT-4). Every skin of the generic launcher
+/// and Falcon 1 now has its material's `destruction_k`.
+#[test]
+fn a_builds_walls_are_destroyed_at_their_materials_destruction_temperature() {
+    let table = crate::materials::materials();
+    let destruction: Vec<f64> = table.iter().map(|m| m.destruction_k).collect();
+    for name in ["small-launcher", "falcon1-flight4"] {
+        let (b, _) = built(name).unwrap();
+        for q in &b.primitives {
+            let Some(max_k) = q.skin.as_ref().and_then(|s| s.max_k) else { continue };
+            assert!(destruction.contains(&max_k), "{name} {}: limit {max_k} K is no material's destruction", q.name);
+        }
+        let adapter = b.part("adapter").unwrap();
+        let skin = (b.primitives.iter().zip(&b.primitive_part))
+            .find(|(_, &p)| p == adapter)
+            .and_then(|(q, _)| q.skin.clone())
+            .unwrap();
+        assert_eq!(skin.max_k, Some(table.get("al-7075").unwrap().destruction_k), "{name}: the adapter's aluminium");
+    }
 }

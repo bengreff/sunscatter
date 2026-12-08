@@ -198,17 +198,12 @@ fn material<'a>(v: &Params, materials: &'a Materials) -> Result<&'a Material, St
     materials.get(id)
 }
 
-/// The skin of a wall of `thickness` (m) of `m` (D065's per-cell data).
+/// The skin of a wall of `thickness` (m) of `m` (D065's per-cell data):
+/// the material's own (`Material::skin`), destroyed at its destruction
+/// temperature, not its service temperature (an aluminium skin past 400 K
+/// loses temper, it does not come apart).
 fn skin(m: &Material, thickness: f64) -> Skin {
-    Skin {
-        areal_mass: m.density * thickness,
-        specific_heat: m.specific_heat,
-        emissivity: m.emissivity,
-        conductivity: m.conductivity,
-        thickness,
-        max_k: Some(m.service_k),
-        coupling: None,
-    }
+    m.skin(thickness, None)
 }
 
 fn frame(pos: DVec3, normal: DVec3) -> Frame {
@@ -661,7 +656,7 @@ fn fairing_half(v: &Params, materials: &Materials) -> Result<Shaped, String> {
         emissivity: face.emissivity,
         conductivity: face.conductivity,
         thickness: 2.0 * tf + tc,
-        max_k: Some(face.service_k),
+        max_k: Some(face.destruction_k),
         coupling: None,
     };
     let mut primitives = vec![Primitive {
