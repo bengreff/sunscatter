@@ -33,7 +33,7 @@ fn a_switch_and_a_press_go_by_the_tabs_rule() {
         (
             "set_switch",
             json!({"program": "warp", "switch": "off"}),
-            "no program `warp` aboard (it has maneuver, chutes)",
+            "no program `warp` aboard (it has maneuver, chutes, ascent)",
         ),
         ("set_switch", json!({"program": "chutes", "switch": "on"}), "unknown switch `on`"),
         ("press", json!({"program": "maneuver"}), "Planned burns: nothing to press (no burn planned)"),
