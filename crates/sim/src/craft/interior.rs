@@ -162,6 +162,9 @@ pub struct Contents {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct InteriorState {
     pub islands: Vec<FluidState>,
+    /// The pilot's throttle at the last step: closing it (open to 0) shuts
+    /// every engine down (D114).
+    pub throttle: f64,
 }
 
 impl InteriorState {
@@ -322,7 +325,7 @@ impl Interior {
 
     /// The state at loading.
     pub fn initial(&self) -> InteriorState {
-        InteriorState { islands: self.islands.iter().map(|i| i.initial.clone()).collect() }
+        InteriorState { islands: self.islands.iter().map(|i| i.initial.clone()).collect(), throttle: 0.0 }
     }
 
     /// The state of this piece (holding parts `kept`) from the state `s` of
@@ -346,7 +349,7 @@ impl Interior {
                 st
             })
             .collect();
-        InteriorState { islands }
+        InteriorState { islands, throttle: s.throttle }
     }
 
     /// The state of `whole` from two pieces' (a merge): each island from the
@@ -359,7 +362,8 @@ impl Interior {
                     .unwrap_or_else(|| w.initial.clone())
             })
             .collect();
-        InteriorState { islands }
+        let throttle = parts.first().map_or(0.0, |(_, s)| s.throttle);
+        InteriorState { islands, throttle }
     }
 
     /// Whether island `k` is busy in `s`: a chamber lit or a commanded link
@@ -443,11 +447,13 @@ impl Interior {
 
     /// Steps every busy island over a tick of `dt` from its clock, under the
     /// proper acceleration `accel` (body axes) at ambient pressure `p`
-    /// (held over the tick). A compartment at its depletion level shuts
-    /// its island's engines there (inside the step); a step the solver
-    /// cannot take shuts the island down. Returns what happened, for the
-    /// ship's log (text, alarm).
-    pub fn step(&self, s: &mut InteriorState, dt: f64, accel: DVec3, p: f64) -> Vec<(String, bool)> {
+    /// (held over the tick), the pilot's `throttle` over it. A compartment
+    /// at its depletion level shuts its island's engines there (inside the
+    /// step); a step the solver cannot take shuts the island down; the
+    /// throttle closing shuts every engine at the tick's end (no throttling
+    /// yet: an engine runs at its feed's flow). Returns what happened, for
+    /// the ship's log (text, alarm).
+    pub fn step(&self, s: &mut InteriorState, dt: f64, accel: DVec3, p: f64, throttle: f64) -> Vec<(String, bool)> {
         let mut log = Vec::new();
         for k in 0..self.islands.len() {
             if !self.island_busy(k, s) {
@@ -481,6 +487,11 @@ impl Interior {
                 }
             }
         }
+        if s.throttle > 0.0 && throttle <= 0.0 && s.lit() {
+            log.push(("the throttle closed: engines shut down".to_string(), false));
+            self.command(s, "*", false);
+        }
+        s.throttle = throttle;
         log
     }
 

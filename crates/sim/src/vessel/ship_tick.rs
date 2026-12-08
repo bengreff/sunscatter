@@ -152,7 +152,14 @@ impl Vessel {
         let state = self.ship.as_mut().expect("checked");
         let mut effects = Vec::new();
         for order in state.due(at) {
-            // A build's engine command is its interior's.
+            // A build's stage runs its own sequence; its engine command is
+            // its interior's.
+            if order.kind == OrderKind::Stage && def.interior.is_some() {
+                if let Some((_, e)) = super::ship::build_stage(&def, state, at) {
+                    effects.extend(e);
+                }
+                continue;
+            }
             if let OrderKind::Command(cmd) = &order.kind {
                 if super::ship::interior_command(&def, state, cmd) {
                     continue;
@@ -213,7 +220,7 @@ impl Vessel {
             let (throttle, com) = (controls.throttle, props.com);
             let env = sys::TickEnv { at, dt: TICK, p, throttle, accel, omega, alpha, com, sun, air_k, debug, bodies };
             effects.extend(sys::tick(&def, state, &env, &out.draws, &[]));
-            super::ship::step_interior(&def, state, (at, TICK), accel, p);
+            super::ship::step_interior(&def, state, (at, TICK), (accel, p, throttle));
             self.advance_grounded(world, at.add_seconds(TICK));
             self.after_command(world, &effects);
             if effects.contains(&Effect::ReleaseClamps) {
@@ -276,7 +283,7 @@ impl Vessel {
         let (sun, air_k) = (m.sun, m.air_k);
         let env = sys::TickEnv { at, dt: m.dt, p, throttle, accel, omega, alpha, com, sun, air_k, debug, bodies };
         let effects = sys::tick(&def, state, &env, &tick.draws, &per_block);
-        super::ship::step_interior(&def, state, (at, m.dt), accel, p);
+        super::ship::step_interior(&def, state, (at, m.dt), (accel, p, throttle));
         effects
     }
 }

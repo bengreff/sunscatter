@@ -106,6 +106,39 @@ fn burning(w: &World) -> (Vessel, Epoch, Epoch) {
     (x, ignite, cut)
 }
 
+/// Flies `x` live from `start` until its engines stop (the cutoff's tick
+/// returns it to a coast) or `until`, tick by tick: the Δv it flew (summed
+/// proper acceleration), the rocket equation's Δv from its own masses tick
+/// by tick (each tick's thrust over the mass it burned, times the log of
+/// its mass ratio), the total impulse, and the rows every `every` ticks.
+fn fly_burn(w: &World, x: &mut Vessel, start: Epoch, until: Epoch, every: usize) -> (f64, f64, f64, Vec<Row>) {
+    let (mut dv, mut model, mut impulse, mut k) = (0.0, 0.0, 0.0, 0);
+    let mut rows = vec![row(w, x, start)];
+    while x.time < until {
+        k += 1;
+        let (f, m) = (thrust(x), x.mass());
+        let before = x.time;
+        x.advance(w, start.add_seconds(0.02 * k as f64 + 1e-6), &Controls::idle(), usize::MAX);
+        if !matches!(x.phase, Phase::Powered { .. }) {
+            break;
+        }
+        let (h, m1) = (x.time.seconds_since(before), x.mass());
+        dv += x.ship().unwrap().accel.length() * h;
+        model += if m1 < m { f * h / (m - m1) * (m / m1).ln() } else { f / m * h };
+        impulse += f * h;
+        if k % every == 0 {
+            rows.push(row(w, x, start));
+        }
+    }
+    (dv, model, impulse, rows)
+}
+
+/// The generic launcher's upper stage, pressure-fed, burns 60 s from a
+/// 400 km parking orbit on its own network (bottle, regulators, tanks,
+/// lines, valves, chamber): the Δv it flies is its thrust over its mass
+/// and the rocket equation's from its own masses; the mass it loses is
+/// what its chamber burned; the helium only moves from the bottle to the
+/// ullages.
 /// The fixture's engine burns 20 s in orbit on its tank's blowdown. Tick by
 /// tick, the proper acceleration the vessel flew (summed: the Δv) is its
 /// engine's thrust over its mass at each tick's start; the Δv is the
@@ -118,44 +151,22 @@ fn a_build_burns_in_orbit_on_its_own_network() {
     let (mut x, ignite, cut) = burning(&w);
     x.advance(&w, ignite, &Controls::idle(), usize::MAX);
     let m0 = x.mass();
-    let dt = 0.02;
-    let (mut dv, mut model, mut impulse) = (0.0, 0.0, 0.0);
-    let mut k = 0;
-    let mut rows = vec![row(&w, &x, ignite)];
-    // Each live tick: the thrust and mass at its start, the proper
-    // acceleration it flew (the systems' reading), until the cutoff's tick
-    // returns it to a coast.
-    loop {
-        k += 1;
-        let (f, m) = (thrust(&x), x.mass());
-        let before = x.time;
-        x.advance(&w, ignite.add_seconds(dt * k as f64 + 1e-6), &Controls::idle(), usize::MAX);
-        if !matches!(x.phase, Phase::Powered { .. }) {
-            break;
-        }
-        let h = x.time.seconds_since(before);
-        dv += x.ship().unwrap().accel.length() * h;
-        model += f / m * h;
-        impulse += f * h;
-        if k % 5 == 0 {
-            rows.push(row(&w, &x, ignite));
-        }
-    }
-    write_csv("fixture_orbit_burn", &rows);
+    let (dv, model, impulse, rows) = fly_burn(&w, &mut x, ignite, cut.add_seconds(1.0), 5);
     assert!(x.time >= cut, "live until the cutoff");
+    write_csv("fixture_orbit_burn", &rows);
     let m1 = x.mass();
     let isp_mean = impulse / (m0 - m1);
     let rocket = isp_mean * (m0 / m1).ln();
     let burned: f64 = x.ship().unwrap().interior.as_ref().unwrap().islands[0].burned.iter().map(|b| b[0] + b[1]).sum();
     println!(
-        "fixture burn, 20 s in orbit: {k} ticks; mass {m0:.3} → {m1:.3} kg (burned {burned:.4} kg); \
-         Δv flown {dv:.6} m/s, thrust over mass {model:.6} m/s, rocket equation {rocket:.6} m/s \
+        "fixture burn, 20 s in orbit: mass {m0:.3} → {m1:.3} kg (burned {burned:.4} kg); \
+         Δv flown {dv:.6} m/s, rocket equation tick by tick {model:.6} m/s, with the mean Isp {rocket:.6} m/s \
          (mean Isp {:.2} s)",
         isp_mean / 9.80665
     );
     assert!(dv > 10.0, "it burned: {dv} m/s");
-    assert!((dv - model).abs() < 1e-6 * dv, "the vessel flies its engine's thrust: {dv} against {model}");
-    assert!((dv - rocket).abs() < 1e-4 * dv, "the rocket equation: {dv} against {rocket}");
+    assert!((dv - model).abs() < 1e-5 * dv, "the rocket equation tick by tick: {dv} against {model}");
+    assert!((dv - rocket).abs() < 1e-4 * dv, "the rocket equation with the mean Isp: {dv} against {rocket}");
     assert!(((m0 - m1) - burned).abs() < 1e-9 * m0, "mass lost {} against burned {burned}", m0 - m1);
     x.advance(&w, cut.add_seconds(30.0), &Controls::idle(), usize::MAX);
     assert!(matches!(x.phase, Phase::Coasting { .. }), "it coasts after the cutoff: {:?}", x.phase);

@@ -115,3 +115,34 @@ fn a_separation_cuts_exactly_the_joints_port_links_and_load_path() {
 fn ship_material(def: &CraftDef, part: usize) -> String {
     def.ship.as_ref().unwrap().parts[part].material.clone()
 }
+
+/// A build's stage sequence until its flight software carries one: the
+/// generic launcher burns from its lowest engines up (the five first-stage
+/// engines together, the interstage's separation, the upper engine, the
+/// payload's separation; the fairing's seam is a tie, not a stage), and on
+/// a pad the clamps let go after the first ignition.
+#[test]
+fn a_builds_sequence_burns_from_its_lowest_engines_up() {
+    let def = definition("model-small-launcher").unwrap().unwrap();
+    let names = |def: &CraftDef| {
+        let s = def.ship.as_ref().unwrap();
+        s.sequence.iter().map(|st| (st.name.clone(), st.actions.clone())).collect::<Vec<_>>()
+    };
+    let ignite = |ids: &[&str]| ids.iter().map(|i| ShipCommand::Ignite(i.to_string())).collect::<Vec<_>>();
+    let separate = |j: &str| vec![ShipCommand::Separate(j.to_string())];
+    let engines = ["s1_engine_0", "s1_engine_1", "s1_engine_2", "s1_engine_3", "s1_engine_4"];
+    let want = vec![
+        ("ignition".to_string(), ignite(&engines)),
+        ("separation interstage|s2_thrust".to_string(), separate("interstage|s2_thrust")),
+        ("ignition".to_string(), ignite(&["s2_engine"])),
+        ("separation adapter|payload".to_string(), separate("adapter|payload")),
+    ];
+    assert_eq!(names(&def), want);
+    let padded = definition("model-small-launcher+pad=s1_thrust/bottom").unwrap().unwrap();
+    let seq = names(&padded);
+    assert_eq!(seq[1], ("release".to_string(), vec![ShipCommand::ReleaseClamps]));
+    assert_eq!((seq.len(), &seq[0]), (5, &want[0]));
+    // CORE's fixture: its one engine, no separation joint.
+    let small = definition("model-small").unwrap().unwrap();
+    assert_eq!(names(&small), vec![("ignition".to_string(), ignite(&["engine"]))]);
+}

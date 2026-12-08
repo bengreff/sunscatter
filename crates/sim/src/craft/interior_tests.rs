@@ -61,7 +61,7 @@ fn the_fixture_burns_and_shuts_down() {
     let m0 = i.mass(&s);
     let accel = DVec3::Z * 10.0;
     for _ in 0..100 {
-        assert!(i.step(&mut s, 0.02, accel, 0.0).is_empty());
+        assert!(i.step(&mut s, 0.02, accel, 0.0, 0.0).is_empty());
     }
     let out = i.output(&s, 0.0);
     let burned: f64 = s.islands[0].burned.iter().map(|b| b[0] + b[1]).sum();
@@ -93,7 +93,7 @@ fn a_cut_island_stays_with_its_home() {
     let (_, _, i) = fixture();
     let mut s = i.initial();
     assert_eq!(i.command(&mut s, "engine", true), 1);
-    i.step(&mut s, 0.02, DVec3::Z * 10.0, 0.0);
+    i.step(&mut s, 0.02, DVec3::Z * 10.0, 0.0, 0.0);
     let tank = i.subset(&[0]).expect("the tank holds the island");
     assert!(i.subset(&[1]).is_none(), "the engine's piece holds no island");
     assert!(tank.engines.is_empty());

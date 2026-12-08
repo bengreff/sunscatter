@@ -81,6 +81,9 @@ pub(super) struct TickStart<'d> {
     /// The surface it may touch, if within its live height of one.
     pub(super) contact_body: Option<NodeId>,
     pub(super) props: MassProps,
+    /// The mass the thrust accelerates over the tick: the rocket equation's
+    /// mean over its constant flow ([`thrust_mass`]).
+    thrust_mass: f64,
     design: &'d CraftDesign,
     air: Option<Air>,
     aero: Option<AeroTick<'d>>,
@@ -199,7 +202,7 @@ impl<'a> Substeps<'a> {
         });
         self.touching = c.touching;
         let thrust = if self.dead { 0.0 } else { s.out.thrust };
-        let thrust_accel = att.q * s.cmd.thrust_dir * (thrust / props.mass) + s.lift;
+        let thrust_accel = att.q * s.cmd.thrust_dir * (thrust / s.thrust_mass) + s.lift;
         let ctx =
             ForceContext { world, anchor: s.anchor, active: &self.active, drag: Some(s.drag), thrust: thrust_accel };
         let (a, rate) = ctx.accel_rate(&snap, r, v);
@@ -472,6 +475,7 @@ impl Vessel {
             until,
             engine_on,
             contact_body,
+            thrust_mass: thrust_mass(props.mass, if self.debug { 0.0 } else { out.mdot }, dt),
             props,
             design,
             air,
@@ -529,7 +533,7 @@ impl Vessel {
             let torque = |q: DQuat| s.cmd.torque + s.aero_torque(q);
             let next = rigid::tick_with(&self.attitude, &s.props.inertia, torque, s.dt);
             let att = attitude::finish(next, &mut self.control, &s.cmd, s.aero.is_none());
-            let thrust = att.q * s.cmd.thrust_dir * (s.out.thrust / s.props.mass) + s.lift;
+            let thrust = att.q * s.cmd.thrust_dir * (s.out.thrust / s.thrust_mass) + s.lift;
             let state = (s.anchor, s.r, s.v);
             let Some((r1, lo, v1, delta)) = self.integrate_tick(world, state, s.lo, (thrust, s.drag), s.dt) else {
                 (self.attitude, self.control) = s.before;
@@ -690,6 +694,20 @@ impl Vessel {
     }
 }
 
+/// The mass a constant thrust accelerates over a tick of `dt` while the
+/// engines burn `mdot` (kg/s) from `mass`: m_eff = ṁ·dt / ln(m/(m − ṁ·dt)),
+/// so F/m_eff·dt is the rocket equation's Δv over the tick exactly (the
+/// mass at the tick's start fell short by about ṁ·dt/2m of each tick's
+/// Δv: 2.0 m/s over a 6.9 km/s upper-stage burn, measured). `mass` with
+/// no flow or a flow that would empty it.
+pub(super) fn thrust_mass(mass: f64, mdot: f64, dt: f64) -> f64 {
+    let burned = mdot * dt;
+    if burned <= 0.0 || burned >= mass {
+        return mass;
+    }
+    burned / crate::math::ln(mass / (mass - burned))
+}
+
 /// The low part of a compensated sum: what its value leaves out.
 fn low_part(c: &Compensated) -> DVec3 {
     let hi = c.value();
@@ -717,4 +735,25 @@ pub(super) fn attitude_mode(c: &Controls) -> Controls {
 /// Body → body-fixed attitude of a vessel with body → inertial `q`.
 fn fixed_attitude(ground: &Ground, q: DQuat) -> DQuat {
     (DQuat::from_mat3(&ground.to_fixed) * q).normalize()
+}
+
+#[cfg(test)]
+mod thrust_mass_tests {
+    use super::thrust_mass;
+
+    /// A constant thrust F over a tick on the mean mass gives the rocket
+    /// equation's Δv for the tick exactly: F·dt/m_eff = (F/ṁ)·ln(m₀/m₁);
+    /// no flow, or a flow that would empty the craft, leaves the mass.
+    #[test]
+    fn the_thrust_mass_gives_the_rocket_equation_over_a_tick() {
+        let (f, mdot, dt) = (37_700.0, 11.9, 0.02);
+        for m in [6_142.0, 700.0, 50.0] {
+            let dv = f * dt / thrust_mass(m, mdot, dt);
+            let rocket = f / mdot * (m / (m - mdot * dt)).ln();
+            assert!((dv - rocket).abs() < 1e-12 * rocket, "{m}: {dv} against {rocket}");
+            assert!(thrust_mass(m, mdot, dt) < m && thrust_mass(m, mdot, dt) > m - mdot * dt);
+        }
+        assert_eq!(thrust_mass(1_000.0, 0.0, dt), 1_000.0);
+        assert_eq!(thrust_mass(0.1, 11.9, dt), 0.1);
+    }
 }

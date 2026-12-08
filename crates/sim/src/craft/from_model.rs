@@ -42,15 +42,20 @@
 //!   its handle: a lost or unpowered release holds the joint), its mass a
 //!   disc at the joint's centre.
 //!
-//! **Not yet** (said honestly): no propellant and no thrust (tanks, engines,
-//! power and data are NETWORKS' networks): a build flies dry, unpowered,
-//! so not controllable (D083). Components have no pose or envelope in a
+//! * **Interior** (`super::interior`): the build's fluids on `net::fluid`,
+//!   its engines and contents, when its networks assemble (else it flies
+//!   dry); and its stage sequence until its flight software carries one
+//!   ([`default_sequence`]).
+//!
+//! **Not yet** (said honestly): power and data (NETWORKS' networks): a
+//! build's knowledge is exact (E), and it has no control part (D083). Components have no pose or envelope in a
 //! build, so their mass is in their part's shell. The exterior constants
 //! that are still one value per craft (impact limit, contact springs,
 //! `cd0`, roughness, the interior grid's size and conduction) are the small
 //! rocket's ([`spec`], E; audit gap 7).
 
 use super::assembly::{JointKind, SeparationSystem};
+use super::command::{ShipCommand, Stage};
 use super::file::Shape;
 use super::file::{
     AeroFile, AntennaFile, ContactFile, CraftFile, GeometryFile, ImpactLimits, Primitive, Spring, ThermalLimits,
@@ -195,6 +200,15 @@ pub fn with_pad(b: &Built, mut def: CraftDef, part: &str, surface: &str) -> Resu
         releases: Vec::new(),
         tie: false,
     });
+    // The launch commit: the clamps let go after the first ignition.
+    let release = Stage {
+        name: "release".into(),
+        key: None,
+        actions: vec![super::command::ShipCommand::ReleaseClamps],
+        pinned: false,
+        abort: false,
+    };
+    ship.sequence.insert(ship.sequence.len().min(1), release);
     def.ship = Some(Arc::new(ship));
     Ok(def)
 }
@@ -331,11 +345,85 @@ pub fn craft_def(b: &Built, lib: &Library) -> Result<CraftDef, Vec<String>> {
     // The interior on the new networks, when they assemble (`craft::interior`;
     // a build whose fluids hold elements the solvers do not run yet flies dry).
     let interior = super::interior::Interior::of(b, lib).ok().map(Arc::new);
-    let ship = ShipDef { name: b.name.clone(), parts: infos, components, joints, interior, ..Default::default() };
+    let sequence = default_sequence(b, &joints);
+    let ship =
+        ShipDef { name: b.name.clone(), parts: infos, components, joints, interior, sequence, ..Default::default() };
     let geometry = GeometryFile { skin: super::file::DEFAULT_SKIN, primitives: b.primitives.clone() };
     let mut spec = spec(&b.name);
     spec.dry_mass = parts.iter().map(|p| p.dry_mass).sum();
     Ok(CraftDef { spec, geometry, parts, ship: Some(Arc::new(ship)) })
+}
+
+/// A build's stage sequence until its flight software carries one (D145;
+/// E, derived from the build): the stack burns from its lowest engines up.
+/// The separation joints (not ties) cut the build into segments; from the
+/// segment holding the lowest engine, each segment's engines ignite
+/// together (one stage), then each separation joint from it to a segment
+/// not yet reached parts (one stage each, lowest first), and so on breadth
+/// first. A segment without engines adds no ignition. Engines are the parts
+/// holding a chamber in the Fluids network, named by part id.
+pub fn default_sequence(b: &Built, joints: &[JointDef]) -> Vec<Stage> {
+    let n = b.parts.len();
+    let separation = |j: &JointDef| !j.tie && !j.releases.is_empty();
+    let mut seg: Vec<usize> = (0..n).collect();
+    fn find(seg: &mut [usize], mut i: usize) -> usize {
+        while seg[i] != i {
+            seg[i] = seg[seg[i]];
+            i = seg[i];
+        }
+        i
+    }
+    for j in joints.iter().filter(|j| !separation(j)) {
+        let (a, c) = (find(&mut seg, j.parent as usize), find(&mut seg, j.child as usize));
+        let (lo, hi) = (a.min(c), a.max(c));
+        seg[hi] = lo;
+    }
+    let roots: Vec<usize> = (0..n).map(|i| find(&mut seg, i)).collect();
+    let net = b.network(Domain::Fluids);
+    let mut engines: Vec<(f64, u32)> = (net.elements.iter())
+        .filter(|e| e.model == "chamber")
+        .filter_map(|e| match e.owner {
+            NetOwner::Part(p) => Some((b.parts[p as usize].pose.pos.z, p)),
+            _ => None,
+        })
+        .collect();
+    engines.sort_by(|x, y| x.0.total_cmp(&y.0).then(x.1.cmp(&y.1)));
+    engines.dedup_by_key(|e| e.1);
+    let Some(&(_, first)) = engines.first() else { return Vec::new() };
+    let stage =
+        |name: String, actions: Vec<ShipCommand>| Stage { name, key: None, actions, pinned: false, abort: false };
+    let (mut stages, mut seen, mut queue) =
+        (Vec::new(), vec![roots[first as usize]], VecDeque::from([roots[first as usize]]));
+    while let Some(r) = queue.pop_front() {
+        let lit: Vec<ShipCommand> = (engines.iter())
+            .filter(|(_, p)| roots[*p as usize] == r)
+            .map(|(_, p)| ShipCommand::Ignite(b.parts[*p as usize].id.clone()))
+            .collect();
+        if !lit.is_empty() {
+            stages.push(stage("ignition".into(), lit));
+        }
+        let mut out: Vec<(&JointDef, usize)> = (joints.iter().filter(|j| separation(j)))
+            .filter_map(|j| {
+                let (a, c) = (roots[j.parent as usize], roots[j.child as usize]);
+                match (a == r, c == r) {
+                    (true, false) => Some((j, c)),
+                    (false, true) => Some((j, a)),
+                    _ => None,
+                }
+            })
+            .filter(|(_, other)| !seen.contains(other))
+            .collect();
+        out.sort_by(|x, y| x.0.pos.z.total_cmp(&y.0.pos.z));
+        for (j, other) in out {
+            if seen.contains(&other) {
+                continue;
+            }
+            seen.push(other);
+            queue.push_back(other);
+            stages.push(stage(format!("separation {}", j.name), vec![ShipCommand::Separate(j.name.clone())]));
+        }
+    }
+    stages
 }
 
 /// The skin of the wall a part is made of: its first primitive's that has

@@ -9,6 +9,7 @@
 //! vessel's own piece.
 
 use super::{Controls, Vessel};
+use crate::craft::state::EngineStatus;
 use crate::craft::state::OrderKind;
 use crate::systems::ascent::{self, Phase, Program, Settings};
 use crate::systems::{maneuver, ship_os};
@@ -35,7 +36,13 @@ impl Vessel {
         let (anchor, r, _) = self.state(world);
         let body = super::hold::hold_reference(world, &world.snapshot(self.time), anchor, r);
         let held = self.clamped();
-        self.software.ascent = Some(Program::new(settings, body, held, self.time, *pilot));
+        let mut program = Program::new(settings, body, held, self.time, *pilot);
+        // Started in flight (not on the ground): it guides the burning stage,
+        // or presses the next one (an upper stage waiting to light).
+        if !held && !matches!(self.phase, super::Phase::Landed { .. }) {
+            program.phase = if self.engine_running() { Phase::Guided } else { Phase::Staging };
+        }
+        self.software.ascent = Some(program);
         if let Some(state) = self.ship.as_mut() {
             let t = settings.target;
             let text = format!(
@@ -66,7 +73,7 @@ impl Vessel {
         let mut p = self.software.ascent.take().expect("started");
         let state = self.ship.as_ref().expect("a craft of parts");
         let k = self.knowledge();
-        let view = ship_os::sense(k, (self.attitude, self.state(world)), Some((&def, state)));
+        let mut view = ship_os::sense(k, (self.attitude, self.state(world)), Some((&def, state)));
         let source = world.source(p.body);
         let mu = source.map_or(0.0, |s| s.gm);
         let physical = source.and_then(|s| s.physical.as_ref());
@@ -77,22 +84,15 @@ impl Vessel {
             let k = world.eph.relative(anchor, p.body, self.time);
             (r + k.r, v + k.v)
         });
-        let engines = self.burn_engines();
-        let burn = self.burn_estimate_at(&engines, state.ambient);
-        let mass = burn.as_ref().map_or_else(|| self.mass(), |b| b.mass.value);
-        let thrust = burn.as_ref().and_then(|b| b.thrust.map(|t| t.value)).unwrap_or(0.0);
-        let ve = burn.as_ref().map_or(0.0, |b| b.isp * super::G0);
-        let level = {
-            let read: Vec<f64> =
-                engines.iter().filter_map(|&i| view.engines.get(i as usize)?.as_ref().map(|r| r.level)).collect();
-            if read.is_empty() {
-                0.0
-            } else {
-                read.iter().sum::<f64>() / read.len() as f64
-            }
+        let stage = match self.interior() {
+            // A build: its engines' readouts and estimate from its interior.
+            Some(_) => self.build_stage_estimate(&mut view, state.ambient),
+            None => self.stage_estimate(&def, &view, state.ambient),
         };
-        let tail_impulse: f64 = engines.iter().map(|&i| def.engines[i as usize].data.shutdown_impulse).sum();
-        let level_min = engines.iter().map(|&i| def.engines[i as usize].data.throttle_min).fold(0.0, f64::max);
+        let stages_left = match def.interior {
+            Some(_) => (state.sequence as usize) < state.stages.len(),
+            None => crate::craft::program::next(&def, &state.stages, state.sequence).is_some(),
+        };
         let x = ascent::Inputs {
             t: self.time,
             view: &view,
@@ -102,13 +102,13 @@ impl Vessel {
             pole,
             spin,
             held: self.clamped(),
-            stages_left: crate::craft::program::next(&def, &state.stages, state.sequence).is_some(),
+            stages_left,
             settling: state.engines.iter().any(|e| e.settling.is_some()),
-            accel: if mass > 0.0 { thrust / mass } else { 0.0 },
-            ve,
-            tail: if mass > 0.0 { tail_impulse / mass } else { 0.0 },
-            level,
-            level_min,
+            accel: stage.accel,
+            ve: stage.ve,
+            tail: stage.tail,
+            level: stage.level,
+            level_min: stage.level_min,
             dt: super::TICK,
         };
         let before = p.phase;
@@ -134,6 +134,52 @@ impl Vessel {
 
     /// The ship's log of the ascent guidance's phase, when it changed from
     /// `before`.
+    /// The stage estimate of the engines the throttle runs (the old model's
+    /// `estimate::lit` on what the vessel knows) and their readouts' level.
+    fn stage_estimate(&self, def: &crate::craft::ship::ShipDef, view: &ship_os::View, p: f64) -> StageEstimate {
+        let engines = self.burn_engines();
+        let burn = self.burn_estimate_at(&engines, p);
+        let mass = burn.as_ref().map_or_else(|| self.mass(), |b| b.mass.value);
+        let thrust = burn.as_ref().and_then(|b| b.thrust.map(|t| t.value)).unwrap_or(0.0);
+        let read: Vec<f64> =
+            engines.iter().filter_map(|&i| view.engines.get(i as usize)?.as_ref().map(|r| r.level)).collect();
+        let tail_impulse: f64 = engines.iter().map(|&i| def.engines[i as usize].data.shutdown_impulse).sum();
+        StageEstimate {
+            accel: if mass > 0.0 { thrust / mass } else { 0.0 },
+            ve: burn.as_ref().map_or(0.0, |b| b.isp * super::G0),
+            tail: if mass > 0.0 { tail_impulse / mass } else { 0.0 },
+            level: if read.is_empty() { 0.0 } else { read.iter().sum::<f64>() / read.len() as f64 },
+            level_min: engines.iter().map(|&i| def.engines[i as usize].data.throttle_min).fold(0.0, f64::max),
+        }
+    }
+
+    /// A build's (`craft::interior`): each engine reads Running while it
+    /// gives thrust, else Off (a lit chamber still filling reads Off, so the
+    /// guidance does not steer on no thrust; E until the data network gives
+    /// the controllers' readouts); the estimate is the engines' output now
+    /// over the mass; no throttling (the lowest level is full) and no
+    /// tail-off (a shutdown shuts the valves at the tick's end).
+    fn build_stage_estimate(&self, view: &mut ship_os::View, p: f64) -> StageEstimate {
+        let Some((i, s)) = self.interior() else { return StageEstimate::default() };
+        let per = i.per_engine(s, p);
+        view.engines = (per.iter())
+            .map(|&(f, _)| {
+                let status = if f > 0.0 { EngineStatus::Running } else { EngineStatus::Off };
+                Some(ship_os::EngineReading { status, level: if f > 0.0 { 1.0 } else { 0.0 }, reason: None })
+            })
+            .collect();
+        let t = i.output(s, p);
+        let mass = self.mass();
+        let burning = t.thrust > 0.0 && t.mdot > 0.0;
+        StageEstimate {
+            accel: if burning { t.thrust / mass } else { 0.0 },
+            ve: if burning { t.thrust / t.mdot } else { 0.0 },
+            tail: 0.0,
+            level: if burning { 1.0 } else { 0.0 },
+            level_min: 1.0,
+        }
+    }
+
     fn ascent_log(&mut self, before: Phase) {
         let Some(p) = self.software.ascent.as_ref().filter(|p| p.phase != before) else { return };
         let left = p.left.map_or(String::new(), |l| format!(" ({l:.2} m/s left)"));
@@ -154,4 +200,16 @@ impl Vessel {
             state.event(at, text, alarm);
         }
     }
+}
+
+/// What the guidance reads of the engines its throttle runs: acceleration
+/// at full thrust (m/s²), exhaust speed (m/s), tail-off (m/s), mean level
+/// and lowest level.
+#[derive(Clone, Copy, Debug, Default)]
+struct StageEstimate {
+    accel: f64,
+    ve: f64,
+    tail: f64,
+    level: f64,
+    level_min: f64,
 }

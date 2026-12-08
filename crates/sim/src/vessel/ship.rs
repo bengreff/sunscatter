@@ -172,6 +172,9 @@ impl Vessel {
     /// time (the game's telemetry delay).
     pub fn knowledge(&self) -> crate::systems::Knowledge {
         match self.ship_parts() {
+            // A build knows exactly until its data network flies (its IMU
+            // and computers are components on no network yet; E).
+            Some((def, _)) if def.interior.is_some() => crate::systems::Knowledge::perfect(),
             Some((def, state)) => crate::systems::data::knowledge(def, state, self.debug),
             None => crate::systems::Knowledge::perfect(),
         }
@@ -353,7 +356,10 @@ impl Vessel {
     pub fn next_stage(&mut self, world: &World) -> Option<(String, Vec<Effect>)> {
         let def = self.ship_def()?;
         let at = self.time;
-        let (name, effects) = ship_os::sequence::next_stage(&def, self.ship.as_mut()?, at)?;
+        let (name, effects) = match def.interior {
+            Some(_) => build_stage(&def, self.ship.as_mut()?, at)?,
+            None => ship_os::sequence::next_stage(&def, self.ship.as_mut()?, at)?,
+        };
         self.after_command(world, &effects);
         Some((name, effects))
     }
@@ -581,17 +587,43 @@ pub(super) fn interior_command(def: &ShipDef, state: &mut ShipState, cmd: &ShipC
 }
 
 /// Steps a build's interior over a tick of `dt` from `at` under the proper
-/// acceleration `accel` (body axes) at ambient pressure `p`, logging what
-/// happened in the ship's events.
+/// acceleration `accel` (body axes) at ambient pressure `p` with the pilot's
+/// `throttle`, logging what happened in the ship's events.
 pub(super) fn step_interior(
     def: &ShipDef,
     state: &mut ShipState,
     (at, dt): (crate::time::Epoch, f64),
-    accel: DVec3,
-    p: f64,
+    (accel, p, throttle): (DVec3, f64, f64),
 ) {
     let (Some(i), Some(s)) = (def.interior.as_deref(), state.interior.as_mut()) else { return };
-    for (text, alarm) in i.step(s, dt, accel, p) {
+    for (text, alarm) in i.step(s, dt, accel, p, throttle) {
         state.event(at, text, alarm);
     }
+}
+
+/// A build's next stage (Space; its sequence from `from_model::default_sequence`
+/// until its flight software carries one): each engine command to its
+/// interior, the rest (separations, the clamps) as commands of the ship;
+/// a command that names nothing here is logged. Its name and effects, or
+/// `None` when the sequence is done.
+pub(super) fn build_stage(
+    def: &ShipDef,
+    state: &mut ShipState,
+    at: crate::time::Epoch,
+) -> Option<(String, Vec<Effect>)> {
+    let k = state.sequence as usize;
+    let stage = state.stages.get(k)?.clone();
+    state.sequence += 1;
+    state.event(at, format!("Stage {}: {}", k + 1, stage.name), false);
+    let mut effects = Vec::new();
+    for a in &stage.actions {
+        if interior_command(def, state, a) {
+            continue;
+        }
+        match command::apply(def, state, a, command::Context { at, sequence: true }) {
+            Ok(e) => effects.extend(e),
+            Err(e) => state.event(at, e, true),
+        }
+    }
+    Some((stage.name, effects))
 }
