@@ -302,13 +302,6 @@ mod tests {
         let mut file = craft("small-launcher");
         let s2 = file.parts.iter().position(|p| p.id == "s2_engine").unwrap();
         file.parts[s2].design = "engine-30kN-pf".into();
-        // The pressure-fed design's mount is fixed: so is its bay's.
-        let mut fixed: Design = lib.designs["thrust-1.6m-1e"].clone();
-        fixed.id = "thrust-1.6m-1e-fixed".into();
-        fixed.geometry.insert("engine_mounts".into(), Value::Text("fixed".into()));
-        lib.designs.insert(fixed.id.clone(), fixed);
-        let bay = file.parts.iter().position(|p| p.id == "s2_thrust").unwrap();
-        file.parts[bay].design = "thrust-1.6m-1e-fixed".into();
         let errors = build(&file, &lib, &Levels::Sandbox).unwrap_err();
         assert!(errors.iter().any(|e| e.contains("needs 1.20 MPa") && e.contains("s2_tank")), "{errors:#?}");
         let mut strong: Design = lib.designs["tank-1.6m-cb-2m"].clone();

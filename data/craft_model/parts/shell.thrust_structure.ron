@@ -37,7 +37,7 @@
         (name: "fuel", class: Geometry, kind: Choice(["RP-1", "LH2", "CH4", "MMH"])),
         // The engine mounts: fixed rings, or gimbals (articulated, to take a
         // gimballed engine; the engine's side gives the pivot and range).
-        (name: "engine_mounts", class: Geometry, kind: Choice(["fixed", "gimbal"]), default: "fixed"),
+        (name: "engine_mounts", class: Geometry, kind: Choice(["fixed", "gimbal"]), default: "gimbal"),
         (name: "gimbal_range", class: Geometry, kind: Number(unit: "deg", min: Fixed(0.0), max: Fixed(15.0)), default: 0.0),
         // A power bus to the engines: none, or a harness (its `harness`
         // slot) from the bay's battery and distribution unit to every

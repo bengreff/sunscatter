@@ -137,7 +137,7 @@ The pumps and turbine are network elements (`pump`, `turbine`; the gas generator
 
 ### 4.6 The gimbal as a mount
 
-An engine type's `mount` choice is `fixed` (a ring) or `gimbal`: an articulated surface (`Articulated(Gimbal)`) whose axis anchor `gimbal` is the mount's centre, its normal the thrust's neutral direction on the craft; it tilts any way up to `gimbal_range` (deg), against `gimbal_stiffness` (0: the actuators hold it). A thrust structure takes it with `engine_mounts: "gimbal"`. What the flight side reads: section 8.
+An engine type's `mount` choice is `fixed` (a ring) or `gimbal` (the default, its range 0 until stated, as a bay's `engine_mounts`): an articulated surface (`Articulated(Gimbal)`) whose axis anchor `gimbal` is the mount's centre, its normal the thrust's neutral direction on the craft; it tilts any way up to `gimbal_range` (deg), against `gimbal_stiffness` (0: the actuators hold it). A thrust structure takes it with `engine_mounts: "gimbal"`. What the flight side reads: section 8.
 
 ### 4.7 Thrust vector actuators (`Law::HydraulicActuator`, `Law::ElectromechanicalActuator`; types `actuator.hydraulic`, `actuator.electromechanical`)
 

@@ -59,8 +59,9 @@
         (name: "mount_diameter", class: Geometry, kind: Number(unit: "m", min: Fixed(0.05), max: Fixed(4.0))),
         // The mount: fixed, or a gimbal (an articulated surface whose pivot
         // is the mount's centre, D132) of a cone half-angle and a stiffness
-        // against it (0: free; the actuators hold it).
-        (name: "mount", class: Geometry, kind: Choice(["fixed", "gimbal"]), default: "fixed"),
+        // against it (0: free; the actuators hold it). A gimbal by default (as
+        // the bays' mounts), its range 0 until the designer states one.
+        (name: "mount", class: Geometry, kind: Choice(["fixed", "gimbal"]), default: "gimbal"),
         (name: "gimbal_range", class: Geometry, kind: Number(unit: "deg", min: Fixed(0.0), max: Fixed(15.0)), default: 0.0),
         (name: "gimbal_stiffness", class: Geometry, kind: Number(unit: "N·m/rad", min: Fixed(0.0), max: Fixed(1.0e8)), default: 0.0),
     ],
