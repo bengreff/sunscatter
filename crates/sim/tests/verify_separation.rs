@@ -1,0 +1,146 @@
+//! VERIFY (brief-verify.md): separation against the conservation laws
+//! (`docs/technical/physics-verification.md`). A split by stored energy E
+//! (springs) is an internal impulse: the total momentum and the angular
+//! momentum about any point are unchanged, and the kinetic energy (the
+//! pieces' motion and spin, in the system's centre-of-mass frame) grows by
+//! exactly E.
+
+use glam::DVec3;
+use sim::craft::command::ShipCommand;
+use sim::craft::{craft_of, from_model, Craft, CraftId};
+use sim::ephem::Ephemeris;
+use sim::kepler::Elements;
+use sim::sol;
+use sim::time::Epoch;
+use sim::vessel::{Vessel, VesselId, VesselIds};
+use sim::world::World;
+use std::sync::Arc;
+
+fn world() -> World {
+    let path = format!("{}/../../{}", env!("CARGO_MANIFEST_DIR"), sol::EPHEMERIS_PATH);
+    World::sol(Arc::new(Ephemeris::from_bytes(&std::fs::read(path).unwrap()).unwrap()))
+}
+
+fn t0() -> Epoch {
+    sol::sol_epoch().add_seconds(2.0 * 86_400.0)
+}
+
+fn in_orbit(w: &World, craft: &Craft) -> Vessel {
+    let earth = w.find("Earth").unwrap();
+    let (r, v) =
+        Elements { a: 6_778_137.0, e: 0.001, i: 0.9, raan: 1.0, argp: 0.5, mean_anomaly: 0.0 }.to_state(earth.gm);
+    Vessel::coasting(w, VesselId(1), t0(), earth.node, r, v, craft)
+}
+
+/// Momentum, angular momentum about the pieces' common centre of mass, and
+/// kinetic energy in its frame (motion and spin) of `pieces`.
+fn totals(w: &World, pieces: &[&Vessel]) -> (DVec3, DVec3, f64) {
+    let states: Vec<_> = pieces.iter().map(|x| (x.state(w), x.mass_props(), x.attitude)).collect();
+    let m: f64 = states.iter().map(|s| s.1.mass).sum();
+    let rc = states.iter().map(|s| s.0 .1 * s.1.mass).sum::<DVec3>() / m;
+    let vc = states.iter().map(|s| s.0 .2 * s.1.mass).sum::<DVec3>() / m;
+    let (mut p, mut l, mut e) = (DVec3::ZERO, DVec3::ZERO, 0.0);
+    for ((_, r, v), props, att) in &states {
+        let (dr, dv) = (*r - rc, *v - vc);
+        p += *v * props.mass;
+        let w_body = att.q.inverse() * att.omega;
+        l += dr.cross(dv) * props.mass + att.q * (props.inertia * w_body);
+        e += 0.5 * props.mass * dv.length_squared() + 0.5 * w_body.dot(props.inertia * w_body);
+    }
+    (p, l, e)
+}
+
+/// Fires `joints` on `x` and splits it; the pieces, `x` first.
+fn fire(w: &World, mut x: Vessel, joints: &[&str]) -> Vec<Vessel> {
+    for j in joints {
+        x.command(w, &ShipCommand::Separate((*j).into())).unwrap();
+    }
+    let plan = x.plan_breakup().unwrap();
+    let mut ids = VesselIds::default();
+    ids.allocate();
+    let rest = x.split(w, &plan, &plan.crafts(), &mut ids);
+    std::iter::once(x).chain(rest).collect()
+}
+
+/// Checks a split's conservation: momentum and angular momentum unchanged
+/// (to rounding of the orbital values), kinetic energy up by `energy`.
+fn check(name: &str, w: &World, before: &Vessel, pieces: &[Vessel], energy: f64) -> f64 {
+    let (p0, l0, e0) = totals(w, &[before]);
+    let refs: Vec<&Vessel> = pieces.iter().collect();
+    let (p1, l1, e1) = totals(w, &refs);
+    let gained = e1 - e0;
+    println!(
+        "{name}: {} pieces; momentum moved {:.2e} N·s of {:.3e}, angular momentum {:.2e} N·m·s; kinetic energy +{gained:.4} J for {energy} J stored ({:+.3} %)",
+        pieces.len(),
+        (p1 - p0).length(),
+        p0.length(),
+        (l1 - l0).length(),
+        (gained / energy - 1.0) * 100.0
+    );
+    assert!((p1 - p0).length() < 1e-9 * p0.length());
+    // Rounding: the centre-of-mass frame differences of orbital positions.
+    assert!((l1 - l0).length() < 1e-4);
+    gained / energy - 1.0
+}
+
+/// The generic launcher's stage separation in orbit: the interstage's
+/// release fires and its springs' 1,000 J push along the axis, through
+/// both stages' centres of mass: momentum and angular momentum unchanged,
+/// the kinetic energy up by exactly 1,000 J.
+#[test]
+fn staging_conserves_momentum_and_adds_exactly_the_springs_energy() {
+    let w = world();
+    let craft = craft_of(&from_model::id("small-launcher"));
+    let x = in_orbit(&w, &craft);
+    let energy = x.ship_def().unwrap().joints.iter().find(|j| j.name == "interstage|s2_thrust").unwrap().energy;
+    let before = x.clone();
+    let pieces = fire(&w, x, &["interstage|s2_thrust"]);
+    let excess = check("staging", &w, &before, &pieces, energy);
+    assert!(excess.abs() < 1e-6);
+}
+
+/// The launcher with a release at each fairing half's base (as
+/// FLIGHT-2's separation test adds: the catalogue's half has its release
+/// on the seam only).
+fn launcher_with_base_releases() -> Arc<Craft> {
+    use sim::craft_model::types::{Region, SlotSpec};
+    let (mut b, mut lib) = from_model::built("small-launcher").unwrap();
+    let half = b.part("fairing_a").unwrap() as usize;
+    let ty = lib.parts.get_mut(&b.parts[half].type_id).unwrap();
+    ty.slots.push(SlotSpec {
+        name: "base_release".into(),
+        fits: vec!["release.*".into()],
+        region: Region::Face("base".into()),
+        min: 0,
+        max: 1,
+    });
+    let like = (b.parts[half].components.iter()).find(|c| c.type_id.starts_with("release.")).unwrap().clone();
+    for id in ["fairing_a", "fairing_b"] {
+        let p = b.part(id).unwrap() as usize;
+        let mut c = like.clone();
+        (c.name, c.slot) = ("base_bolts".into(), "base_release".into());
+        b.parts[p].components.push(c);
+    }
+    let def = from_model::craft_def(&b, &lib).unwrap();
+    let id = CraftId("verify-launcher-base-releases".into());
+    sim::craft::registry::register(&id, def);
+    craft_of(&id)
+}
+
+/// The fairing's halves part by the seam's springs (400 J), pushed at the
+/// seam, off each half's centre of mass: momentum and angular momentum
+/// unchanged, and the kinetic energy, the halves' spin included, up by
+/// exactly 400 J.
+#[test]
+fn an_off_centre_push_adds_exactly_the_springs_energy() {
+    let w = world();
+    let craft = launcher_with_base_releases();
+    let x = in_orbit(&w, &craft);
+    let before = x.clone();
+    let pieces = fire(&w, x, &["fairing_a|fairing_b", "adapter|fairing_a", "adapter|fairing_b"]);
+    let excess = check("fairing halves", &w, &before, &pieces, 400.0);
+    for p in &pieces[1..] {
+        println!("  {}: spin {:.4} rad/s", p.craft.id.0, p.attitude.omega.length());
+    }
+    assert!(excess.abs() < 1e-6);
+}

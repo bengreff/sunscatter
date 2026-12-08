@@ -81,7 +81,8 @@ fn the_separation_impulse_gives_the_energy_to_the_two_masses() {
         (100.0, 0.0, 100.0, 0.0),
     ];
     for (e, a, b, dv) in cases {
-        let j = separation_impulse(e, a, b);
+        let compliance = if a > 0.0 && b > 0.0 { 1.0 / a + 1.0 / b } else { f64::INFINITY };
+        let j = separation_impulse(e, compliance);
         let mu = if a > 0.0 && b > 0.0 { a * b / (a + b) } else { 1.0 };
         assert!((j / mu - dv).abs() < 1e-9, "({e}, {a}, {b}): {} against {dv}", j / mu);
     }
@@ -204,8 +205,10 @@ fn body<'a>(w: &World, v: &Vessel, hull: &'a crate::proximity::Hull, origin: DVe
 /// seam closes a loop (each half stands on the adapter), so the bridge
 /// flies it as a tie that holds the halves together until its release
 /// fires. Firing the seam alone parts nothing (the bases hold); firing the
-/// bases alone lets the fairing go whole; firing both parts the halves at
-/// √(2E/μ) from the seam's springs (four of 100 J), and each half, whose
+/// bases alone lets the fairing go whole; firing both parts the halves by
+/// the seam's springs (four of 100 J), their energy shared between the
+/// parting and the halves' spin (the push is off each half's centre of
+/// mass: physics-verification.md S1), and each half, whose
 /// solids start around the payload, clears the stage within seconds and
 /// never touches it again.
 #[test]
@@ -253,7 +256,12 @@ fn a_fairings_seam_holds_the_halves_until_its_release_fires() {
     assert!((p - p0).length() < 1e-9 * p0.length(), "momentum moved by {:e}", (p - p0).length());
     assert!((x.mass() + halves[0].mass() + halves[1].mass() - m0).abs() < 1e-9 * m0);
     let (ma, mb) = (halves[0].mass(), halves[1].mass());
-    let want = (2.0 * 400.0 * (ma + mb) / (ma * mb)).sqrt();
+    // The seam pushes off each half's centre of mass: the 400 J go into the
+    // parting and the halves' spin together (tip-off).
+    let compliance: f64 =
+        halves.iter().map(|h| crate::vessel::split::push_compliance(&h.mass_props(), tie.pos, tie.normal)).sum();
+    let want = crate::vessel::split::separation_impulse(400.0, compliance) * (1.0 / ma + 1.0 / mb);
+    assert!(want < (2.0 * 400.0 * (ma + mb) / (ma * mb)).sqrt(), "slower than with no spin");
     let normal = x.attitude.q * tie.normal;
     let rel = halves[1].state(&w).2 - halves[0].state(&w).2;
     println!("halves {ma:.1} and {mb:.1} kg parting at {:.4} m/s (want {want:.4})", rel.dot(normal));

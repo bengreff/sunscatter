@@ -34,6 +34,13 @@ Start points: [exterior-physics-audit.md](exterior-physics-audit.md) (the gaps, 
 | Contact never creates energy | `sim::contact` | energy of the motion relative to the rotating ground (with spin, point-mass gravity, the centrifugal potential) never rises after the first contact | `verify_ground::a_drop_onto_the_engines_never_gains_energy` | drops of 5 cm, 0.5 m, 2 m: the most after the first contact is 0.29, 3.11, 15.36 J/kg below the start (58-79 % of the drop's energy gone); at rest in 1.2-1.9 s, intact | **verified** |
 | Coulomb friction | `sim::contact` (`friction_force`) | a slide stops in v²/(2μg) (μ 0.5, g with J2's radial part), less the 2 ms explicit substep's bias v·dt/2 | `verify_ground::a_slide_stops_in_the_coulomb_distance` | 0.5-6 m/s: within 0.1 % and 0.2 mm of the reference (Coulomb alone: −1.6 % at 0.5 m/s, −0.17 % at 6 m/s: the substep's bias, explained) | **verified** |
 
+### 1.3b Separation
+
+| Law | Owner | Reference | Test | Measured | Verdict |
+|---|---|---|---|---|---|
+| A split by stored energy (springs) on the axis | `vessel::split` (`push_apart`) | conservation: momentum and angular momentum unchanged, kinetic energy (motion and spin, centre-of-mass frame) up by exactly E | `verify_separation::staging_conserves_momentum_and_adds_exactly_the_springs_energy` | the launcher's staging (1,000 J): momentum moved 4.2e-8 N·s of 2.0e8 (rounding), angular momentum 1.3e-6 N·m·s (rounding), kinetic energy +1,000.0000 J | **verified** |
+| A push off the centre of mass (tip-off) | `vessel::split` | the same, with the energy shared between the parting and the spin: J = √(2E/c), c = Σ 1/m + (r×n)·I⁻¹(r×n) | `verify_separation::an_off_centre_push_adds_exactly_the_springs_energy` | the fairing's halves (400 J at the seam): **470.45 J before the fix** (+17.6 %: the push was √(2Eμ) from the masses alone, and the tip-off spun the halves up on top); 400.0000 J after; the halves part at 7.433 m/s (was 8.22) spinning at 1.40 and 1.53 rad/s | **bug S1 found → fixed** (this commit) |
+
 ### 1.4 Aerodynamics
 
 | Law | Owner | Reference | Test | Measured | Verdict |
@@ -46,6 +53,7 @@ Start points: [exterior-physics-audit.md](exterior-physics-audit.md) (the gaps, 
 | Law | Owner | Reference | Test | Measured | Verdict |
 |---|---|---|---|---|---|
 | US76 density, pressure, temperature | `sim::body::atmosphere` | US Standard Atmosphere 1976, Table I at 10 heights from 0 to 1,000 km | `body::atmosphere::tests::earth_matches_the_us_standard_atmosphere_1976` (existing) | within 0.1 % (p, ρ), 0.02 K | **verified** (existing) |
+| US76 below 80 km, everywhere | `sim::body::atmosphere` | US76's defining equations (geopotential layers, lapse rates, hydrostatics; NOAA-S/T 76-1562 Table 4), evaluated in the test | `verify_atmosphere::the_atmosphere_is_us76_from_its_defining_equations` | every 100 m: T within 0.0006 K, p 5.6e-4, ρ 4.6e-4 (worst at 10.5 km: the 1 km rows' log-linear interpolation, 5.7e-4 there, derived) | **verified** |
 
 ### 1.6 Heating
 
@@ -58,6 +66,7 @@ Start points: [exterior-physics-audit.md](exterior-physics-audit.md) (the gaps, 
 | Law | Owner | Reference | Test | Measured | Verdict |
 |---|---|---|---|---|---|
 | Torque-free rotation (exact, Jacobi elliptic), symmetric top | `sim::rigid` | a fine RK4 integration; the symmetric top's analytic precession | `rigid::tests` (existing) | per each test | **verified** (existing) |
+| An asymmetric body's wobble and the intermediate axis's flip | `sim::rigid` (`tick`, `FreeRotation`) | Landau & Lifshitz §37: Ω₂'s period 4K(k)/√((I₃−I₂)(M²−2EI₁)/(I₁I₂I₃)), Ω₃ between its analytic extremes; K(k) by the AGM in the test | `verify_rigid::an_asymmetric_body_wobbles_and_flips_at_the_analytic_period` | moments 1:2:3, full tensor: wobble period 6.3311 s, live RK4 at 20 ms +1.3e-9, closed form −5e-11; the flip (k² 0.9999) 39.1057 s, +7e-11 and −7e-11; Ω₃'s extremes within 2e-9 rad/s | **verified** |
 
 ## 2. Bugs, findings and gaps
 
@@ -73,4 +82,4 @@ Questions met while the owner is away; each answer taken is in the brief's "Open
 
 ## 4. Not yet verified (next)
 
-In order: rigid-body asymmetric polhode period against Landau-Lifshitz's 4K(k) formula (the live RK4 ticks and the coasts' closed form); separation (momentum exact at a split, a recontact's impulse bounded); sphere and cone drag against Mach from published data; a lumped skin temperature against the analytic transient; US76 against its defining equations at every 250 m below 86 km; the generic launcher's bug hunt (an orbit coasted chunked and in one pass, staging, warp).
+In order: a recontact's impulse bounded (energy never created in a collision between pieces); sphere and cone drag against Mach from published data (Taylor-Maccoll for the cone); a lumped skin temperature against the analytic transient; the generic launcher's bug hunt (an orbit coasted chunked and in one pass, staging, warp).

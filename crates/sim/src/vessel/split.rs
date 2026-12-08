@@ -416,10 +416,14 @@ struct Cut<'a> {
 /// into its joints, whose sides this split parts) pushes the pieces apart
 /// at the joint's centre along its normal, equal and opposite (momentum exact):
 /// the joint's fixed impulse (the old catalog's) plus its pushers' stored
-/// energy given to the two pieces as they are now ([`separation_impulse`]).
+/// energy given to the two pieces as they are now ([`separation_impulse`]
+/// with the pieces' inverse effective mass at the push, [`push_compliance`]).
 /// A push off a piece's centre of mass also turns it (tip-off): each piece
 /// takes the angular impulse of the push about its own centre of mass, so
-/// the angular momentum of the whole is kept.
+/// the angular momentum of the whole is kept, and the stored energy is
+/// shared between the parting and the spin, so the kinetic energy grows by
+/// exactly that energy (physics-verification.md S1: the push from the
+/// reduced mass alone gave a fairing's halves 470 J from 400 J).
 fn push_apart(pieces: &mut [Vessel], old: &CraftDesign, separated: &[u32], untied: &[usize], q: glam::DQuat) {
     let Some(ship) = &old.ship else { return };
     let holder =
@@ -433,7 +437,9 @@ fn push_apart(pieces: &mut [Vessel], old: &CraftDesign, separated: &[u32], untie
         if a == b {
             continue;
         }
-        let total = impulse + separation_impulse(joint.energy, pieces[a].mass(), pieces[b].mass());
+        let compliance: f64 =
+            [a, b].iter().map(|&k| push_compliance(&pieces[k].mass_props(), joint.pos, joint.normal)).sum();
+        let total = impulse + separation_impulse(joint.energy, compliance);
         let push = joint.normal * total;
         for (k, sign) in [(a, -1.0), (b, 1.0)] {
             let props = pieces[k].mass_props();
@@ -451,14 +457,31 @@ fn push_apart(pieces: &mut [Vessel], old: &CraftDesign, separated: &[u32], untie
     }
 }
 
-/// The impulse (N·s) that gives two bodies of masses `a` and `b` (kg) the
-/// stored energy `energy` (J) as their motion apart: √(2·E·μ), μ the
-/// reduced mass, so they part at √(2E/μ). Zero without energy or mass.
-pub fn separation_impulse(energy: f64, a: f64, b: f64) -> f64 {
-    if energy <= 0.0 || a <= 0.0 || b <= 0.0 {
+/// The impulse (N·s) that turns the stored energy `energy` (J) into the
+/// pieces' motion: √(2E/c), `c` the pieces' summed compliance at the push
+/// ([`push_compliance`], 1/kg). An equal and opposite impulse J along the
+/// push gives the pieces J²c/2 of kinetic energy (their parting and their
+/// spin together), so this is exactly E; two bodies pushed through their
+/// centres of mass part at √(2E/μ), μ the reduced mass. Zero without
+/// energy or with no finite mass.
+pub fn separation_impulse(energy: f64, compliance: f64) -> f64 {
+    if energy <= 0.0 || !(compliance > 0.0 && compliance.is_finite()) {
         return 0.0;
     }
-    (2.0 * energy * (a * b / (a + b))).sqrt()
+    (2.0 * energy / compliance).sqrt()
+}
+
+/// A body's compliance (1/kg) to an impulse along the unit `normal` at
+/// `pos` (body axes): 1/m + (r × n)·I⁻¹(r × n), r from its centre of mass:
+/// the velocity of the pushed point along the push per unit impulse.
+/// Infinite for a body with no mass.
+pub fn push_compliance(props: &crate::craft::MassProps, pos: DVec3, normal: DVec3) -> f64 {
+    if props.mass <= 0.0 {
+        return f64::INFINITY;
+    }
+    let arm = (pos - props.com).cross(normal);
+    let turn = props.inertia.inverse() * arm;
+    1.0 / props.mass + if turn.is_finite() { arm.dot(turn) } else { 0.0 }
 }
 
 /// The temperatures of design `to` (a piece) from `state` of design
