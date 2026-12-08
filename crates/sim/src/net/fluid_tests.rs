@@ -835,3 +835,36 @@ fn a_thruster_behind_a_shut_valve_gives_nothing() {
     let p = fnet.pushes(&s, env)[0];
     assert!(p.thrust > 9.5 && p.thrust < 10.5, "{p:?}");
 }
+
+/// The launcher's regenerative jackets at their design points (net::jacket,
+/// network-solvers.md 17.11): each engine's drop, the heat its coolant
+/// takes and its liner's hottest wall against the liner's destruction
+/// temperature (a design finding, not asserted: the catalogue's channels
+/// are the designer's).
+#[test]
+fn the_launchers_jackets() {
+    use crate::craft_model::catalogue;
+    let lib = catalogue::library();
+    let built = build(&catalogue::craft("small-launcher"), &lib, &Levels::Sandbox).unwrap_or_else(|e| panic!("{e:#?}"));
+    let net = built.network(Domain::Fluids);
+    let specs = specs_from_built(&built, &lib, Props::standard()).unwrap();
+    let mut seen = 0;
+    for (e, s) in net.elements.iter().zip(&specs) {
+        if let (Spec::Chamber { design: Some(d), .. }, "chamber") = (s, e.model.as_str()) {
+            let Owner::Part(p) = e.owner else { continue };
+            let liner = built.parts[p as usize].value("liner_material").and_then(|v| v.text()).unwrap_or("").to_string();
+            let melt = crate::materials::materials().get(&liner).map(|m| m.destruction_k).unwrap_or(0.0);
+            println!(
+                "{}: Pc {:.1} MPa; jacket drop {:.3} MPa, heat {:.2} MW, hottest wall {:.0} K ({liner} destroyed at {melt:.0} K)",
+                e.name,
+                d.pc / 1e6,
+                d.jacket / 1e6,
+                d.jacket_heat / 1e6,
+                d.jacket_wall
+            );
+            assert!(d.jacket > 0.0 && d.jacket_heat > 0.0 && d.jacket_wall > 500.0);
+            seen += 1;
+        }
+    }
+    assert_eq!(seen, 6);
+}

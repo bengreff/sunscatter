@@ -163,14 +163,17 @@ pub enum Spec {
 }
 
 /// A chamber's design point: chamber pressure (Pa), mixture ratio and total
-/// flow (kg/s), as its design states them; its regenerative jacket's drop
-/// there (Pa; 0 for none), lumped into its fuel inlet (`net::jacket`).
+/// flow (kg/s), as its design states them; its regenerative jacket there
+/// (`net::jacket`): its drop (Pa; 0 for none), lumped into its fuel inlet,
+/// the heat its coolant takes (W, Bartz) and its liner's hottest wall (K).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DesignPoint {
     pub pc: f64,
     pub of: f64,
     pub mdot: f64,
     pub jacket: f64,
+    pub jacket_heat: f64,
+    pub jacket_wall: f64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1990,7 +1993,10 @@ impl Elem<'_> {
             }
         };
         let (cda_ox, cda_fuel) = injector_areas(model.as_ref(), mdot, of, drop * pc, self.props);
-        let jacket = if self.e.model == "chamber" { self.jacket_drop(mdot / (1.0 + of), fu)? } else { 0.0 };
+        let (jacket, jacket_heat, jacket_wall) = match self.e.model == "chamber" {
+            true => self.jacket(model.as_ref(), (pc, of), mdot / (1.0 + of), fu)?,
+            false => (0.0, 0.0, 0.0),
+        };
         let cda_fuel = match jacket > 0.0 {
             true => {
                 let rho = self.props.fluid(fu).map(|f| f.liquid(storage_t(f), 1e6).rho).unwrap_or(1000.0);
@@ -1998,18 +2004,28 @@ impl Elem<'_> {
             }
             false => cda_fuel,
         };
-        Ok(Spec::Chamber { model, cda_ox, cda_fuel, design: Some(DesignPoint { pc, of, mdot, jacket }) })
+        let design = DesignPoint { pc, of, mdot, jacket, jacket_heat, jacket_wall };
+        Ok(Spec::Chamber { model, cda_ox, cda_fuel, design: Some(design) })
     }
 
-    /// A regeneratively cooled engine's jacket drop (Pa) at its design fuel
-    /// flow (`net::jacket`): its contour from its geometry, cooled from the
-    /// face to its `cooled_area_ratio`, its channels' `channel_height`,
-    /// `land_fraction` and `liner_thickness`; the fuel at its storage
-    /// temperature. Zero for any other cooling.
-    fn jacket_drop(&self, m_fuel: f64, fuel: &str) -> Result<f64, String> {
-        use crate::craft_model::chamber::{Contour, Design};
+    /// A regeneratively cooled engine's jacket at its design point
+    /// (`net::jacket`): its drop (Pa) at its design fuel flow, the heat its
+    /// coolant takes (W, Bartz on the table's gas) and its liner's hottest
+    /// wall (K). Its contour from its geometry, cooled from the face to its
+    /// `cooled_area_ratio`; its channels' `channel_height`, `land_fraction`
+    /// and `liner_thickness`, its `liner_material`'s conductivity; the fuel
+    /// at its storage temperature, its conductivity [`super::jacket::FUEL_K`]
+    /// (E). Zeros for any other cooling.
+    fn jacket(
+        &self,
+        model: &dyn ChamberModel,
+        (pc, of): (f64, f64),
+        m_fuel: f64,
+        fuel: &str,
+    ) -> Result<(f64, f64, f64), String> {
+        use crate::craft_model::chamber::{Contour, Design, THROAT_ARC};
         if self.text("cooling").as_deref() != Some("regenerative") {
-            return Ok(0.0);
+            return Ok((0.0, 0.0, 0.0));
         }
         let deg = |k: &str| self.need(k).map(f64::to_radians);
         let c = Contour::of(&Design {
@@ -2028,12 +2044,32 @@ impl Elem<'_> {
             liner: self.num("liner_thickness").unwrap_or(0.0),
         };
         if ch.height <= 0.0 {
-            return Ok(0.0);
+            return Ok((0.0, 0.0, 0.0));
         }
         let (_, st) = super::jacket::stations(&c, c.x_at_area_ratio(self.need("cooled_area_ratio")?), &ch);
         let f = self.props.fluid(fuel).ok_or_else(|| format!("{}: no table for {fuel}", self.e.name))?;
         let t = storage_t(f);
-        Ok(super::jacket::drop(&st, m_fuel, f.liquid(t, 1e6).rho, f.sat(t).mu_l))
+        let liq = f.liquid(t, 1e6);
+        let drop = super::jacket::drop(&st, m_fuel, liq.rho, f.sat(t).mu_l);
+        let (ox, fu) = model.propellants();
+        let Some(table) = self.props.combustion(ox, fu) else { return Ok((drop, 0.0, 0.0)) };
+        let hot = super::jacket::Hot::of(table, pc, of);
+        let cool = super::jacket::Coolant {
+            mdot: m_fuel,
+            t_in: t,
+            cp: liq.du_dt,
+            rho: liq.rho,
+            mu: f.sat(t).mu_l,
+            k: super::jacket::FUEL_K,
+        };
+        let k_liner = (self.text("liner_material"))
+            .and_then(|m| crate::materials::materials().get(&m).ok().map(|m| m.conductivity))
+            .unwrap_or(300.0);
+        let r_t = self.need("throat_radius")?;
+        let h =
+            super::jacket::heat(&st, c.throat_x(), r_t, THROAT_ARC * r_t, ch.land, (ch.liner, k_liner), &hot, &cool);
+        let wall = h.stations.iter().map(|s| s.t_hot).fold(0.0, f64::max);
+        Ok((drop, h.total, wall))
     }
 }
 
