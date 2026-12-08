@@ -55,7 +55,10 @@ pub(super) struct TickMotion {
 
 impl Vessel {
     /// A craft of parts' other effectors over a tick, after the attitude
-    /// command: the translating thrusters (`systems::rcs`) and the grid
+    /// command: the translating thrusters (`systems::rcs`), a build's
+    /// thrusters (`super::thrusters`: the command's share of their authority
+    /// and the pilot's translation allocated to duties, their real force and
+    /// torque; the duties kept in the tick for its fluid step) and the grid
     /// fins (`systems::fins`: the command's share of their authority
     /// allocated to deflections at their actuators' rate, their real force
     /// and torque, the flow's incidence included, in its place). Their
@@ -65,7 +68,7 @@ impl Vessel {
     /// the tick commits, [`Self::hold_effectors`]).
     pub(super) fn ship_effectors(
         &self,
-        ship: Option<&ShipTick>,
+        ship: Option<&mut ShipTick>,
         cmd: &mut super::attitude::Command,
         lift: DVec3,
         props: &crate::craft::MassProps,
@@ -75,6 +78,13 @@ impl Vessel {
         let q = self.attitude.q;
         cmd.torque += t.push.torque;
         let mut lift = lift + q * t.push.force / props.mass;
+        if !t.couples.is_empty() {
+            let want = cmd.u * t.couple_auth;
+            let fire = super::thrusters::allocate(&t.couples, props.com, want, t.translate, dt);
+            cmd.torque += fire.torque - want;
+            lift += q * fire.force / props.mass;
+            t.duties = fire.duties;
+        }
         if let (Some(flow), Some(state)) = (t.fin_flow, self.ship.as_ref()) {
             if !t.fins.is_empty() {
                 use crate::systems::fins;
@@ -284,7 +294,16 @@ impl Vessel {
         let (sun, air_k) = (m.sun, m.air_k);
         let env = sys::TickEnv { at, dt: m.dt, p, throttle, accel, omega, alpha, com, sun, air_k, debug, bodies };
         let mut effects = sys::tick(&def, state, &env, &tick.draws, &per_block);
+        // A build's thrusters fly the tick's duties on its fluid network, and
+        // shut at its end (the next tick fires them afresh).
+        let thrusters = def.interior.as_deref().filter(|i| !i.thrusters.is_empty());
+        if let (Some(i), Some(s)) = (thrusters, state.interior.as_mut()) {
+            i.fire(s, &tick.duties);
+        }
         effects.extend(super::ship::step_interior(&def, state, (at, m.dt), (accel, p, throttle), mass));
+        if let (Some(i), Some(s)) = (thrusters, state.interior.as_mut()) {
+            i.fire(s, &vec![0.0; i.thrusters.len()]);
+        }
         effects
     }
 }

@@ -62,6 +62,7 @@ mod ship_loads;
 mod ship_tick;
 pub mod split;
 mod systems;
+mod thrusters;
 mod trajectory;
 mod warp_stop;
 

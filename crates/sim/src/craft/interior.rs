@@ -61,6 +61,10 @@ use std::sync::Arc;
 /// The liquid left in a compartment when its island's engines cut off, as
 /// a share of its loading (E: a stage's unusable residual, 0.5 %).
 pub const RESIDUAL: f64 = 0.005;
+/// How far ahead [`Interior::couples`] solves a copy of a thruster island's
+/// state with its thrusters open (s: the regulator has no lag, so the push
+/// is the steady one at once).
+pub const PROBE: f64 = 1e-3;
 /// A storable liquid's loading temperature (K, E).
 pub const STORABLE_K: f64 = 290.0;
 /// A pressurant bottle's loading temperature (K, E: ambient).
@@ -82,6 +86,10 @@ pub struct Interior {
     pub name: String,
     pub islands: Vec<Arc<Island>>,
     pub engines: Vec<Engine>,
+    /// Its cold-gas thrusters, each on its island (FOUNDATION-3: flown by
+    /// the vessel's holds and translation through [`Interior::couples`]
+    /// and [`Interior::fire`]).
+    pub thrusters: Vec<Thruster>,
     /// Its power circuit (`net::power`, NETWORKS-3): the whole build's, a
     /// piece's state switching off what it does not hold.
     pub power: Option<Arc<power::Circuit>>,
@@ -101,6 +109,10 @@ pub struct Island {
     pub places: Vec<Place>,
     /// The commanded links (valves, vents) and the part each belongs to.
     pub commanded: Vec<(usize, u32)>,
+    /// Its valves that belong to no engine (an isolation valve): open and
+    /// at rest they move nothing by themselves, so they do not keep the
+    /// island busy.
+    pub standing: Vec<usize>,
     /// The part of each chamber (by its index in `fluid`).
     pub chambers: Vec<u32>,
     /// The axis its liquids settle along (craft axes, unit, away from the
@@ -149,6 +161,24 @@ pub struct Engine {
     pub dir: DVec3,
     pub gimbal: f64,
     pub rate: f64,
+}
+
+/// A cold-gas thruster: its island (an index into `Interior::islands`), its
+/// link there, and its part (index and id, what a command names).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Thruster {
+    pub island: usize,
+    pub link: usize,
+    pub part: u32,
+    pub id: String,
+}
+
+/// A thruster's push at full duty from a state ([`Interior::couples`]):
+/// where it acts and its force (craft axes, N), zero when nothing feeds it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Couple {
+    pub at: DVec3,
+    pub force: DVec3,
 }
 
 /// The engines' summed output at a state: what the vessel flies.
@@ -375,7 +405,8 @@ impl Interior {
             }
         }
         let power = power::Circuit::of(b, lib)?.map(Arc::new);
-        let mut interior = Interior { name: b.name.clone(), islands: Vec::new(), engines: Vec::new(), power };
+        let mut interior =
+            Interior { name: b.name.clone(), islands: Vec::new(), engines: Vec::new(), thrusters: Vec::new(), power };
         for (id, elems) in groups.into_iter().enumerate() {
             if elems.is_empty() {
                 continue;
@@ -405,7 +436,14 @@ impl Interior {
                 Some(Engine { island: k, ..e.clone() })
             })
             .collect();
-        Some(Interior { name: self.name.clone(), islands, engines, power: self.power.clone() })
+        let thrusters = (self.thrusters.iter())
+            .filter(|t| kept.contains(&t.part))
+            .filter_map(|t| {
+                let id = self.islands[t.island].id;
+                Some(Thruster { island: islands.iter().position(|i| i.id == id)?, ..t.clone() })
+            })
+            .collect();
+        Some(Interior { name: self.name.clone(), islands, engines, thrusters, power: self.power.clone() })
     }
 
     /// The state at loading.
@@ -471,16 +509,27 @@ impl Interior {
         InteriorState { islands, throttle, starting, release_armed: false, power, cache: ContentsCache::default() }
     }
 
-    /// Whether island `k` is busy in `s`: a chamber lit or a commanded link
-    /// open (it then steps; otherwise it holds).
-    fn island_busy(&self, k: usize, s: &InteriorState) -> bool {
+    /// Whether island `k` is busy in `s`: a chamber lit, or a commanded
+    /// link open other than a standing valve at rest (an engine's valve, a
+    /// vent, a thruster firing, a valve still stroking): it then steps;
+    /// otherwise it holds. An isolation valve left open with everything
+    /// downstream shut moves nothing (FOUNDATION-3: an open RCS isolation
+    /// valve must not keep a coasting vessel live).
+    /// With `thrusters` false, its thrusters firing do not count (the
+    /// vessel's own question, [`Self::busy`]).
+    fn island_busy(&self, k: usize, s: &InteriorState, thrusters: bool) -> bool {
         let (isl, st) = (&self.islands[k], &s.islands[k]);
-        st.lit.iter().any(Option::is_some) || isl.commanded.iter().any(|&(l, _)| st.position[l] > 0.0)
+        let thruster = |l: usize| self.thrusters.iter().any(|t| t.island == k && t.link == l);
+        let moving =
+            |l: usize| (!isl.standing.contains(&l) || st.stroke[l] != st.position[l]) && (thrusters || !thruster(l));
+        st.lit.iter().any(Option::is_some) || isl.commanded.iter().any(|&(l, _)| st.position[l] > 0.0 && moving(l))
     }
 
-    /// Whether any island is busy (the vessel then flies live ticks).
+    /// Whether any island is busy, its thrusters aside (the vessel then flies
+    /// live ticks; thrusters fire only inside a tick, for its holds, and are
+    /// shut at its end, so a hold never keeps a vessel live by itself).
     pub fn busy(&self, s: &InteriorState) -> bool {
-        (0..self.islands.len()).any(|k| self.island_busy(k, s))
+        (0..self.islands.len()).any(|k| self.island_busy(k, s, false))
     }
 
     /// A quiet interval of `dt` (a coast): the power circuit on its quiet law
@@ -590,6 +639,76 @@ impl Interior {
             .collect()
     }
 
+    /// Each thruster's push if fired at full duty from the state `s` at
+    /// ambient pressure `p` (aligned with `thrusters`): its feed as the state
+    /// holds it, so a shut isolation valve or an empty bottle gives none.
+    /// Found by firing every thruster of an island at once in a copy of its
+    /// state and solving it [`PROBE`] seconds on (the solver's state, not a
+    /// guess: a manifold dead-ended behind its locked-up regulator carries
+    /// nothing until a thruster opens); several firing at once, each sees
+    /// the manifold's droop under all of them.
+    pub fn couples(&self, s: &InteriorState, p: f64) -> Vec<Couple> {
+        let mut out = vec![Couple::default(); self.thrusters.len()];
+        let env = Env { accel: 0.0, p_ambient: p };
+        for (k, isl) in self.islands.iter().enumerate() {
+            let mine: Vec<usize> = (0..self.thrusters.len()).filter(|&i| self.thrusters[i].island == k).collect();
+            if mine.is_empty() {
+                continue;
+            }
+            let mut all = s.islands[k].clone();
+            for &i in &mine {
+                isl.fluid.fire(&mut all, self.thrusters[i].link, 1.0);
+            }
+            let probe = all.t + PROBE;
+            if isl.fluid.cut(&mut all, probe, env).is_err() {
+                continue;
+            }
+            for push in isl.fluid.pushes(&all, env) {
+                if let Some(&i) = mine.iter().find(|&&i| self.thrusters[i].link == push.link) {
+                    out[i] = Couple { at: push.at, force: push.dir * push.thrust };
+                }
+            }
+        }
+        out
+    }
+
+    /// Fires each thruster at its duty (aligned with `thrusters`; 0 shut, 1
+    /// open, between a pulsed valve's average).
+    pub fn fire(&self, s: &mut InteriorState, duties: &[f64]) {
+        for (t, &d) in self.thrusters.iter().zip(duties) {
+            self.islands[t.island].fluid.fire(&mut s.islands[t.island], t.link, d);
+        }
+    }
+
+    /// The reaction control's isolation (`ShipCommand::Rcs`): opens (`on`)
+    /// or shuts the standing valves of every island with a thruster on a
+    /// part whose id `selector` names (an id, a prefix ending in `*`);
+    /// shutting also shuts its thrusters. Returns how many islands it named.
+    pub fn rcs(&self, s: &mut InteriorState, selector: &str, on: bool) -> usize {
+        let named = |id: &str| match selector.strip_suffix('*') {
+            Some(prefix) => id.starts_with(prefix),
+            None => id == selector,
+        };
+        let mut count = 0;
+        for (k, isl) in self.islands.iter().enumerate() {
+            let mine: Vec<&Thruster> = (self.thrusters.iter()).filter(|t| t.island == k && named(&t.id)).collect();
+            if mine.is_empty() {
+                continue;
+            }
+            count += 1;
+            let st = &mut s.islands[k];
+            for &l in &isl.standing {
+                st.position[l] = if on { 1.0 } else { 0.0 };
+            }
+            if !on {
+                for t in mine {
+                    isl.fluid.fire(st, t.link, 0.0);
+                }
+            }
+        }
+        count
+    }
+
     /// Steps every busy island over a tick of `dt` from its clock, under the
     /// proper acceleration `accel` (body axes) at ambient pressure `p`
     /// (held over the tick), the pilot's `throttle` over it. A compartment
@@ -601,7 +720,7 @@ impl Interior {
     pub fn step(&self, s: &mut InteriorState, dt: f64, accel: DVec3, p: f64, throttle: f64) -> Vec<(String, bool)> {
         let mut log = Vec::new();
         for k in 0..self.islands.len() {
-            if !self.island_busy(k, s) {
+            if !self.island_busy(k, s, true) {
                 continue;
             }
             let isl = &self.islands[k];
@@ -992,6 +1111,7 @@ fn island(
             rate,
         });
     }
+    let standing = standing_and_thrusters(b, &sub, &fnet, index, interior);
     Ok(Island {
         id,
         net: sub,
@@ -1000,10 +1120,37 @@ fn island(
         initial,
         places,
         commanded,
+        standing,
         chambers: chambers.into_iter().map(|(_, p)| p).collect(),
         axis: axis.unwrap_or(DVec3::Z),
         watch,
     })
+}
+
+/// The standing valves of island `index` of build `b` (netlist `sub`,
+/// solver `fnet`): its valves that belong to none of `interior`'s engines;
+/// its thrusters are added to `interior`.
+fn standing_and_thrusters(
+    b: &Built,
+    sub: &Network,
+    fnet: &FluidNet,
+    index: usize,
+    interior: &mut Interior,
+) -> Vec<usize> {
+    for e in sub.elements.iter().filter(|e| e.model == "cold_gas_thruster") {
+        if let Some(link) = fnet.link(sub, &e.name) {
+            let part = owner_part(b, e.owner);
+            let id = b.parts[part as usize].id.clone();
+            interior.thrusters.push(Thruster { island: index, link, part, id });
+        }
+    }
+    let engine_valves: Vec<usize> =
+        (interior.engines.iter()).filter(|e| e.island == index).flat_map(|e| e.valves.iter().copied()).collect();
+    (sub.elements.iter())
+        .filter(|v| v.model == "valve")
+        .filter_map(|v| fnet.link(sub, &v.name))
+        .filter(|l| !engine_valves.contains(l))
+        .collect()
 }
 
 /// A hydraulic actuator's rated speed when its type states none (m/s, E:

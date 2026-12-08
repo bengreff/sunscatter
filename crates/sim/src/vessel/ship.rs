@@ -45,6 +45,14 @@ pub(super) struct ShipTick {
     pub fin_flow: Option<crate::systems::fins::FinFlow>,
     pub fin_gains: Vec<DVec3>,
     pub fin_auth: DVec3,
+    /// A build's thrusters (`super::thrusters`): each one's push at full
+    /// duty, their authority (in the actuators' torque), the pilot's
+    /// translation, and the duties the tick fires them at (set after the
+    /// attitude command, [`Vessel::ship_effectors`]).
+    pub couples: Vec<crate::craft::interior::Couple>,
+    pub couple_auth: DVec3,
+    pub translate: DVec3,
+    pub duties: Vec<f64>,
 }
 
 impl Vessel {
@@ -144,7 +152,11 @@ impl Vessel {
     /// Whether the ship's systems need live ticks now (an engine active, a
     /// mechanism moving, the clamps' release armed).
     pub(super) fn ship_needs_ticks(&self) -> bool {
-        let interior = |s: &ShipState| s.interior.as_ref().is_some_and(InteriorState::busy);
+        let def = self.craft.design().ship.as_deref();
+        let interior = |s: &ShipState| match (def.and_then(|d| d.interior.as_deref()), s.interior.as_ref()) {
+            (Some(i), Some(st)) => i.busy(st),
+            _ => false,
+        };
         self.ship.as_ref().is_some_and(|s| crate::systems::ship::busy(s) || interior(s))
     }
 
@@ -301,7 +313,13 @@ impl Vessel {
         let fins = flow.map_or(Vec::new(), |_| crate::systems::fins::deployed(def, state));
         let fin_gains = flow.map_or(Vec::new(), |f| crate::systems::fins::gains(&fins, &f, props.com));
         let fin_auth = crate::systems::fins::authority(&fins, &fin_gains);
-        let torque = torque + fin_auth;
+        // A build's thrusters on its fluid network, from their feed now.
+        let couples = match (def.interior.as_deref(), state.interior.as_ref()) {
+            (Some(i), Some(s)) => i.couples(s, p),
+            _ => Vec::new(),
+        };
+        let couple_auth = if turn { super::thrusters::authority(&couples, props.com) } else { DVec3::ZERO };
+        let torque = torque + fin_auth + couple_auth;
         let weights: Vec<(usize, f64)> = (0..def.thrusters.len())
             .filter(|&i| fed[i])
             .map(|i| (i, def.thrusters[i].nozzles.len() as f64 * def.thrusters[i].thrust / def.thrusters[i].isp))
@@ -324,6 +342,10 @@ impl Vessel {
             fin_flow: flow,
             fin_gains,
             fin_auth,
+            duties: vec![0.0; couples.len()],
+            couples,
+            couple_auth,
+            translate: controls.translate.clamp(DVec3::splat(-1.0), DVec3::splat(1.0)).clamp_length_max(1.0),
         };
         (out, Actuators { torque, gimbal: Some(gimbal), limits }, Some(tick))
     }
@@ -589,6 +611,8 @@ pub(super) fn interior_command(def: &ShipDef, state: &mut ShipState, cmd: &ShipC
     match cmd {
         ShipCommand::Ignite(sel) => i.command(s, sel, true) > 0,
         ShipCommand::Shutdown(sel) => i.command(s, sel, false) > 0,
+        // Its reaction control's isolation valves (`Interior::rcs`).
+        ShipCommand::Rcs(sel, on) => i.rcs(s, sel, *on) > 0,
         _ => false,
     }
 }

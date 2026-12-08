@@ -36,6 +36,83 @@ fn leo_ship(w: &World) -> Vessel {
     Vessel::coasting(w, VesselId(1), t0(), earth(w), r, v, &small::rocket())
 }
 
+/// The thruster fixture (`craft/upper-stage.ron`: the catalogue's upper
+/// stage with a payload and eight 10 N cold-gas thrusters on a nitrogen
+/// bottle) in the same orbit, its reaction control's isolation valve opened
+/// and settled.
+fn stage_ship(w: &World) -> Vessel {
+    let mu = w.find("Earth").unwrap().gm;
+    let (r, v) = Elements { a: 6_778_137.0, e: 0.0005, i: 0.9, raan: 1.0, argp: 0.5, mean_anomaly: 0.0 }.to_state(mu);
+    let craft = sim::craft::craft_of(&sim::craft::from_model::id("upper-stage"));
+    let mut ship = Vessel::coasting(w, VesselId(1), t0(), earth(w), r, v, &craft);
+    ship.command(w, &sim::craft::command::ShipCommand::Rcs("*".into(), true)).unwrap();
+    ship.advance(w, t0().add_seconds(1.0), &Controls::default(), usize::MAX);
+    ship
+}
+
+/// The nitrogen aboard a build (kg).
+fn nitrogen(ship: &Vessel) -> f64 {
+    let (i, s) = ship.interior().unwrap();
+    (i.islands.iter().zip(&s.islands)).map(|(isl, st)| isl.fluid.gas_total(st, "nitrogen")).sum()
+}
+
+/// A build's thrusters fly on its fluid network (FOUNDATION-3): the pilot's
+/// translation along +Z fires the four axial thrusters (about 40 N), the
+/// stability hold keeps the attitude with the others, and the nitrogen the
+/// bottle loses is the mass the vessel lost: the stage gains the momentum
+/// their thrust gave it. Then the prograde hold turns it on them.
+#[test]
+fn a_build_translates_and_holds_on_its_thrusters() {
+    let w = world();
+    let mut ship = stage_ship(&w);
+    assert!(matches!(ship.phase, Phase::Coasting { .. }), "the open isolation valve keeps nothing live");
+    let (n0, m0) = (nitrogen(&ship), ship.mass());
+    let q0 = ship.attitude.q;
+    let (i, st) = ship.interior().unwrap();
+    assert!(i.couples(st, 0.0).iter().all(|c| c.force.length() > 9.0), "each about its rated 10 N");
+    let rcs = sim::systems::rcs::RcsMode { on: true, ..Default::default() };
+    let controls = Controls { translate: DVec3::Z, rcs, ..sas(HoldMode::Stability) };
+    let t1 = ship.time.add_seconds(10.0);
+    ship.advance(&w, t1, &controls, usize::MAX);
+    let spent = n0 - nitrogen(&ship);
+    let (_, v1) = earth_state(&w, &ship);
+    // Gravity's share over 10 s is about the same in both (subtracted by
+    // comparing with the coast the stage would have flown).
+    let mut coast = stage_ship(&w);
+    coast.advance(&w, ship.time, &sas(HoldMode::Stability), usize::MAX);
+    let (_, vc) = earth_state(&w, &coast);
+    assert_eq!(ship.time, coast.time);
+    let flown = ship.time.seconds_since(t0().add_seconds(1.0));
+    let dv = (v1 - vc).dot(q0 * DVec3::Z);
+    let turned = (ship.attitude.q.inverse() * q0).to_axis_angle().1;
+    println!(
+        "10 s on +Z: {spent:.4} kg of nitrogen, Δv {dv:.4} m/s along the axis (thrust ≈ {:.1} N), \
+         mass {m0:.1} → {:.1} kg, turned {turned:.2e} rad",
+        dv * m0 / flown,
+        ship.mass()
+    );
+    assert!(spent > 0.0 && (m0 - ship.mass() - spent).abs() < 1e-6 * m0, "{spent} kg against {}", m0 - ship.mass());
+    let thrust = dv * m0 / flown;
+    assert!(thrust > 36.0 && thrust < 42.0, "{thrust} N");
+    assert!(turned < 1e-3, "{turned} rad");
+    // The prograde hold turns it live on the same thrusters (the
+    // translation keeps it live): a quarter turn in about 80 s on 1.1 kg of
+    // nitrogen, then held within the thrusters' shortest pulse (the
+    // translation's 1 % duty is under it: not fired).
+    let n1 = nitrogen(&ship);
+    let prograde = |ship: &Vessel| {
+        let (r, v) = earth_state(&w, ship);
+        ship.attitude.nose().angle_between(prograde_normal_radial(r, v).0)
+    };
+    let before = prograde(&ship);
+    let controls = Controls { translate: DVec3::Z * 0.01, rcs, reference: Some(earth(&w)), ..sas(HoldMode::Prograde) };
+    ship.advance(&w, ship.time.add_seconds(150.0), &controls, usize::MAX);
+    let after = prograde(&ship);
+    println!("prograde hold, 150 s live: {before:.3} → {after:.2e} rad, {:.4} kg of nitrogen", n1 - nitrogen(&ship));
+    assert!(after < 5e-3 && n1 - nitrogen(&ship) > 0.5, "{after} rad");
+    assert!(ship.ship_events().iter().all(|e| !e.alarm), "{:?}", ship.ship_events());
+}
+
 /// A node of `dv` (prograde, normal, radial-out) at `t0 + at` s.
 fn node(w: &World, at: f64, dv: DVec3) -> Node {
     Node { t: t0().add_seconds(at), dv, reference: earth(w) }
@@ -189,11 +266,11 @@ fn a_coast_depends_on_the_attitude_only_through_drag_and_light() {
 #[test]
 fn holds_point_where_their_rule_says_on_rails() {
     // A day at rails warp in each mode (reference Earth; the target a
-    // fixed point 10,000 km out): settled, then followed without control
-    // ticks.
+    // fixed point 10,000 km out): settled on the thruster fixture's own
+    // thrusters, then followed without control ticks.
     let w = world();
     let e = earth(&w);
-    let (_, r, _) = leo_ship(&w).state(&w);
+    let (_, r, _) = stage_ship(&w).state(&w);
     let target = TargetState { anchor: e, epoch: t0(), r: r.normalize() * 1e7, v: DVec3::ZERO };
     let cases = [
         (HoldMode::Prograde, SpeedReference::Orbit),
@@ -205,7 +282,7 @@ fn holds_point_where_their_rule_says_on_rails() {
     ];
     for (hold, speed) in cases {
         let controls = Controls { reference: Some(e), speed, target: Some(target), ..sas(hold) };
-        let mut ship = leo_ship(&w);
+        let mut ship = stage_ship(&w);
         let mut jump = ship.clone();
         let started = Instant::now();
         let mut t = t0();

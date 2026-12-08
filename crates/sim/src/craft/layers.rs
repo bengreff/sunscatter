@@ -292,7 +292,11 @@ pub(super) fn check(ship: &ShipDef, command: &ShipCommand) -> Result<(), String>
             some(named(s, ship.mechanisms.iter().map(|v| &v.id)), "mechanism")
         }
         ShipCommand::Separate(s) => some(ship.joint_named(s).is_some(), "joint"),
-        ShipCommand::Rcs(s, _) => some(named(s, ship.thrusters.iter().map(|v| &v.id)), "thruster block"),
+        ShipCommand::Rcs(s, _) => some(
+            named(s, ship.thrusters.iter().map(|v| &v.id))
+                || ship.interior.as_ref().is_some_and(|i| named(s, i.thrusters.iter().map(|t| &t.id))),
+            "thruster block",
+        ),
         ShipCommand::Power(s, _) => some(named(s, ship.components.iter().map(|v| &v.id)), "component"),
         ShipCommand::ArmChutes => some(!ship.chutes.is_empty(), "parachute"),
         ShipCommand::ReleaseClamps => Ok(()),

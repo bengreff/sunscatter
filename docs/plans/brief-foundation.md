@@ -52,6 +52,9 @@ Not yours: the networks (NETWORKS), the bridge and the flight (FLIGHT), the cata
   3. D4 (debris deletion at the epoch the 10 km rule is crossed, on a fixed lattice of epochs) and D5 (`run_until`'s altitude conditions at their epoch on a coast); D1's and D2's open parts.
   4. Module-map step 8's read adapter: the frozen interface's engine, tank and plume views from a build's interior.
 
+- 2026-12-08 night, **FOUNDATION-3** (lead's order: wire into the vessel what blocks the deletions, for builds; move the remaining tests; delete in the ledger's order; measure the lines):
+  - **(1) thrusters**: a build's cold-gas thrusters fly its holds and the pilot's translation (`vessel::thrusters`, `Interior::{couples, fire, rcs}`; `ShipCommand::Rcs` opens a build's isolation valves). Measured on `upper-stage`: 39.7 N along the axis from the four axial thrusters, a quarter turn to prograde in about 80 s on 1.1 kg of nitrogen, the six holds on rails to 1e-16 rad. Found: the fluid solver does not converge on a thruster duty of 0.001 in a 20 ms tick (duties under a 1 ms pulse are not fired, `MIN_PULSE`, E); a manifold behind a locked-up regulator carries nothing until solved with a thruster open (`couples` solves a copy 1 ms on).
+
 ## Open for the owner
 
 (Questions met while the owner is away, each with the answer taken.)

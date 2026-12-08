@@ -503,19 +503,35 @@ struct Rails<'a> {
     torque: DVec3,
 }
 
-/// The thrusters' torque authority per body axis (N·m) about `com` of a
-/// craft of parts' thrusters that are enabled (`ShipDef::rcs_authority`):
+/// What turns a craft of parts on rails: an old craft's definition and
+/// which of its thruster blocks are enabled, or a build's thrusters' pushes
+/// at full duty from its state (in vacuum; its fluids hold on a coast).
+enum Turners {
+    Old(std::sync::Arc<crate::craft::ship::ShipDef>, Vec<bool>),
+    Build(Vec<crate::craft::interior::Couple>),
+}
+
+/// The thrusters' torque authority per body axis (N·m) about `com`
+/// (`ShipDef::rcs_authority`, a build's `super::thrusters::authority`):
 /// what turns it on rails. None without thrusters.
-fn thruster_torque(thrusters: Option<&(std::sync::Arc<crate::craft::ship::ShipDef>, Vec<bool>)>, com: DVec3) -> DVec3 {
-    thrusters.map_or(DVec3::ZERO, |(def, on)| def.rcs_authority(com, on).0)
+fn thruster_torque(thrusters: Option<&Turners>, com: DVec3) -> DVec3 {
+    match thrusters {
+        Some(Turners::Old(def, on)) => def.rcs_authority(com, on).0,
+        Some(Turners::Build(couples)) => super::thrusters::authority(couples, com),
+        None => DVec3::ZERO,
+    }
 }
 
 impl Vessel {
-    /// A craft of parts' definition and which of its thrusters are enabled.
-    fn thrusters_enabled(&self) -> Option<(std::sync::Arc<crate::craft::ship::ShipDef>, Vec<bool>)> {
+    /// What turns a craft of parts ([`Turners`]).
+    fn thrusters_enabled(&self) -> Option<Turners> {
         let def = self.ship_def()?;
-        let on = self.ship.as_ref()?.thrusters.iter().map(|t| t.enabled).collect();
-        Some((def, on))
+        let state = self.ship.as_ref()?;
+        if let (Some(i), Some(s)) = (def.interior.as_deref(), state.interior.as_ref()) {
+            return Some(Turners::Build(i.couples(s, 0.0)));
+        }
+        let on = state.thrusters.iter().map(|t| t.enabled).collect();
+        Some(Turners::Old(def, on))
     }
 }
 
