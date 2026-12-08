@@ -284,7 +284,7 @@ pub fn craft_def(b: &Built, lib: &Library) -> Result<CraftDef, Vec<String>> {
             dry_mass: b.dry_mass(i as u32),
             engine: None,
             chute: false,
-            control: false,
+            control: flight_computer(b, i as u32),
             crew: 0,
             max_load: f64::INFINITY,
         })
@@ -424,6 +424,17 @@ pub fn default_sequence(b: &Built, joints: &[JointDef]) -> Vec<Stage> {
         }
     }
     stages
+}
+
+/// Whether part `p` carries the flight computer (D083's control part: the
+/// piece a split keeps as the vessel): a `computer.*` component on a part
+/// with no engine chamber of its own (an engine's controller sits in its
+/// engine). E until the catalogue gives the flight computer its own type
+/// (the owner's answer of 2026-12-07; PARTS).
+pub fn flight_computer(b: &Built, p: u32) -> bool {
+    let engine =
+        (b.network(Domain::Fluids).elements.iter()).any(|e| e.model == "chamber" && e.owner == NetOwner::Part(p));
+    !engine && b.parts[p as usize].components.iter().any(|c| c.type_id.starts_with("computer."))
 }
 
 /// The skin of the wall a part is made of: its first primitive's that has

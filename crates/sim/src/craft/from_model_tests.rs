@@ -146,3 +146,15 @@ fn a_builds_sequence_burns_from_its_lowest_engines_up() {
     let small = definition("model-small").unwrap().unwrap();
     assert_eq!(names(&small), vec![("ignition".to_string(), ignite(&["engine"]))]);
 }
+
+/// The control part (D083) is the part carrying a computer that is not an
+/// engine's: the generic launcher's payload adapter (its flight computer);
+/// the engines' controllers sit in the engines; CORE's fixture has none.
+#[test]
+fn the_flight_computers_part_is_the_control_part() {
+    let def = definition("model-small-launcher").unwrap().unwrap();
+    let control: Vec<&str> = def.parts.iter().filter(|p| p.control).map(|p| p.name.as_str()).collect();
+    assert_eq!(control, ["adapter"]);
+    let small = definition("model-small").unwrap().unwrap();
+    assert!(small.parts.iter().all(|p| !p.control));
+}
