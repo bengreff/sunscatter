@@ -2,7 +2,7 @@
 
 A SessionStart hook loads this file automatically after `/clear` or at startup. It is kept current by `/handoff`.
 
-*Updated 2026-12-07 by the lead session (owner-directed this week; see below). Before that, 2026-11-10 by sun (the Director's worker). **From 2026-11-02 sunscatter is managed by the Director** (owner). Design session 1 (the craft data model) is consolidated; design session 2 (time and warp) runs with the Director (`docs/design/foundation/session-2-time-warp.md`, the Director's, untracked). The tree is clean apart from untracked files that are not the worker's (`chatGPT/`, `codex-research/`, three in `archive/v0.1/`, the session-2 file).*
+*Updated 2026-12-07 by the lead session (owner-directed this week; see below). Before that, 2026-11-10 by sun (the Director's worker). **From 2026-11-02 sunscatter is managed by the Director** (owner). Design session 1 (the craft data model) is consolidated; design session 2 (time and warp) runs with the Director (`docs/design/foundation/session-2-time-warp.md`, the Director's, untracked). The tree is clean. The research folders, the v0.1 strays and the dropped stashes' patches are in `~/sunscatter-notes/` (2026-12-07).*
 
 ## This week (owner, 2026-12-07): the foundation, proven by Falcon 1, by Friday 2026-12-11
 
@@ -39,8 +39,9 @@ A SessionStart hook loads this file automatically after `/clear` or at startup. 
 
 ## Next steps
 
-1. **Tonight (2026-12-07 night):** PARTS, NETWORKS and FLIGHT run from [brief-parts.md](brief-parts.md), [brief-networks.md](brief-networks.md) and [brief-flight.md](brief-flight.md) (the owner: three agents, at most 20 % of the weekly limit). The lead writes decisions D137 onward from the owner's answers (b4ff1bb) with the canon rewrites, reviews and pushes.
-2. The plan's day-by-day ([week-2026-12-07.md](week-2026-12-07.md) section 4), checked each morning; its State section rewritten at each hand-off.
+1. **Done on the night of 2026-12-07:** the decisions D137-D146, and five agent runs (PARTS, NETWORKS, FLIGHT, PARTS-2, FLIGHT-2). What landed, and the next agents in order, are in [week-2026-12-07.md](week-2026-12-07.md) section 8. Each brief's State says where its stream stands.
+2. **Next agents:** NETWORKS-2, FLIGHT-3 and PARTS-3, from their briefs. Launch only after a `/usage` reading: the night's agents ran to 349k-498k tokens each, against the 300k wrap.
+3. The plan's day-by-day (section 4) is checked each morning; its State section is rewritten at each hand-off.
 
 ## Open for the owner
 
