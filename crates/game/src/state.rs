@@ -30,27 +30,46 @@ pub const MAX_PHYSICS_WARP: usize = 3;
 pub const PAD_LAT: f64 = 28.6082;
 pub const PAD_LON: f64 = -80.66;
 
-/// The craft a new flight can start with (D100: the Falcon 9 Crew): a
-/// directory under `data/craft` and its name in the new-flight menu.
-pub const CRAFT_CHOICES: [(&str, &str); 1] = [("falcon9-crew", "Falcon 9 Block 5 · Crew Dragon")];
+/// The generic two-stage launcher built from the procedural catalogue
+/// (`data/craft_model/craft/small-launcher.ron`, D137) on its launch mount:
+/// the craft a game starts with (D147).
+pub const LAUNCHER: &str = "model-small-launcher+pad=s1_thrust/bottom";
+
+/// The craft a new flight can start with, in menu order: the launcher
+/// built from the catalogue (D147), then the Falcon 9 Crew of the old
+/// model (`data/craft`) until it is deleted (tear-out.md step F); each id
+/// with its name in the new-flight menu.
+pub const CRAFT_CHOICES: [(&str, &str); 2] = [
+    (LAUNCHER, "Generic two-stage launcher (catalogue)"),
+    ("falcon9-crew", "Falcon 9 Block 5 · Crew Dragon (old model)"),
+];
 
 /// The craft flown when the wanted one does not build or none exists: the
 /// small rocket of parts built in code (`sim::craft::small`).
 pub const FALLBACK_CRAFT: &str = "small-rocket";
 
-/// The choices whose craft files exist (`exists`: a directory under
-/// `data/craft` holds a `craft.ron`), in menu order.
+/// The choices whose craft files exist (`exists`, [`craft_exists`]), in
+/// menu order.
 pub fn craft_choices(exists: impl Fn(&str) -> bool) -> Vec<(&'static str, &'static str)> {
     CRAFT_CHOICES.iter().copied().filter(|(id, _)| exists(id)).collect()
 }
 
-/// Whether `data/craft/<id>/craft.ron` exists.
+/// Whether craft `id`'s file exists: a build's (`model-<name>`, on a pad
+/// or not) `data/craft_model/craft/<name>.ron`, else the old model's
+/// `data/craft/<id>/craft.ron`.
 pub fn craft_exists(id: &str) -> bool {
-    sim::craft::default_craft_dir().join(id).join(sim::craft::CRAFT_FILE).exists()
+    use sim::craft::from_model::{data_dir, PAD, PREFIX};
+    match id.strip_prefix(PREFIX) {
+        Some(name) => {
+            let name = name.split(PAD).next().unwrap_or(name);
+            !name.is_empty() && data_dir().join("craft").join(format!("{name}.ron")).exists()
+        }
+        None => sim::craft::default_craft_dir().join(id).join(sim::craft::CRAFT_FILE).exists(),
+    }
 }
 
 /// The craft a game starts with: `wanted` (`SUNSCATTER_CRAFT`) when it is
-/// one that exists, else the first available choice (the Falcon 9), else
+/// one that exists, else the first available choice (the launcher), else
 /// [`FALLBACK_CRAFT`].
 pub fn startup_craft(wanted: Option<&str>, available: &[&str]) -> String {
     let first = available.first().copied();

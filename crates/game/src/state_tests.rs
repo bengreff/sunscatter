@@ -127,9 +127,13 @@ fn the_startup_craft_is_the_wanted_one_else_the_first_available() {
     for (wanted, available, want) in cases {
         assert_eq!(startup_craft(wanted, available), want, "{wanted:?} {available:?}");
     }
-    assert_eq!(craft_choices(|id| id == "falcon9-crew"), [("falcon9-crew", "Falcon 9 Block 5 · Crew Dragon")]);
+    assert_eq!(craft_choices(|id| id == "falcon9-crew"), [CRAFT_CHOICES[1]]);
     assert_eq!(craft_choices(|_| true).len(), CRAFT_CHOICES.len());
-    assert!(craft_exists("falcon9-crew") && !craft_exists("no-such-craft"));
+    // The game starts with the launcher built from the catalogue (D147).
+    assert_eq!(CRAFT_CHOICES[0].0, LAUNCHER);
+    assert!(craft_exists(LAUNCHER) && craft_exists("model-small-launcher") && craft_exists("falcon9-crew"));
+    assert!(!craft_exists("no-such-craft") && !craft_exists("model-no-such-craft") && !craft_exists("model-"));
+    assert!(sim::craft::registry::definition(&sim::craft::CraftId(LAUNCHER.into())).is_ok(), "the launcher builds");
 }
 
 /// A new flight puts a new vessel of the chosen craft on the pad, fuelled at
