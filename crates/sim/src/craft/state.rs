@@ -728,7 +728,22 @@ impl ShipState {
                     return Err(format!("{name}: held, its release {id} did not fire"));
                 }
                 self.joints[j].intact = false;
-                Ok(vec![if d.tie { Effect::Untie } else { Effect::Separate(d.child) }])
+                if !d.tie {
+                    return Ok(vec![Effect::Separate(d.child)]);
+                }
+                // A tie's sides on hinges (a clamshell's halves) swing open
+                // on its pushers and leave their hinges; a hinge with
+                // releases of its own (bolts locking it) holds until they
+                // fire.
+                let mut effects = vec![Effect::Untie];
+                for (k, h) in def.joints.iter().enumerate() {
+                    let free = h.hinge.is_some() && h.releases.is_empty() && self.joints[k].intact;
+                    if free && (h.child == d.parent || h.child == d.child) {
+                        self.joints[k].intact = false;
+                        effects.push(Effect::Separate(h.child));
+                    }
+                }
+                Ok(effects)
             }
             ShipCommand::ReleaseClamps => {
                 // Every hold-down joint lets go: the vehicle leaves the pad's mount.

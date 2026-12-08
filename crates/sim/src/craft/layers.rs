@@ -228,6 +228,7 @@ fn joints(file: &AssemblyFile, parts: &[Placed], ship: &mut ShipDef, errors: &mu
             energy: 0.0,
             releases: Vec::new(),
             tie: false,
+            hinge: None,
         });
     }
     for decl in &file.joints {

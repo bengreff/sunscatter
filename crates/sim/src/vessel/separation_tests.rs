@@ -297,3 +297,125 @@ fn a_fairings_seam_holds_the_halves_until_its_release_fires() {
     println!("the halves clear the stage at {clear:?} s");
     assert!(clear.iter().all(|c| c.is_some_and(|t| t > 0.0 && t <= 2.0)), "{clear:?}");
 }
+
+/// Kinetic energy (motion and spin) of `pieces` in their common centre of
+/// mass's frame, and their momentum and angular momentum about that centre.
+fn totals(w: &World, pieces: &[&Vessel]) -> (DVec3, DVec3, f64) {
+    let states: Vec<_> = pieces.iter().map(|x| (x.state(w), x.mass_props(), x.attitude)).collect();
+    let m: f64 = states.iter().map(|s| s.1.mass).sum();
+    let rc = states.iter().map(|s| s.0 .1 * s.1.mass).sum::<DVec3>() / m;
+    let vc = states.iter().map(|s| s.0 .2 * s.1.mass).sum::<DVec3>() / m;
+    let (mut p, mut l, mut e) = (DVec3::ZERO, DVec3::ZERO, 0.0);
+    for ((_, r, v), props, att) in &states {
+        let (dr, dv) = (*r - rc, *v - vc);
+        p += *v * props.mass;
+        let w_body = att.q.inverse() * att.omega;
+        l += dr.cross(dv) * props.mass + att.q * (props.inertia * w_body);
+        e += 0.5 * props.mass * dv.length_squared() + 0.5 * w_body.dot(props.inertia * w_body);
+    }
+    (p, l, e)
+}
+
+/// The clamshell (owner, 2026-12-07: each half hinges at its base and
+/// releases along its seam), on Falcon 1 as its designers built it: the
+/// bridge flies each half's base as a hinge (the build's articulation: its
+/// axis and 30° range) and the seam as a tie with its release and springs
+/// (4 × 100 J), and the build's sequence jettisons the fairing after the
+/// upper stage's ignition. Firing the seam's release frees both halves on
+/// their hinges: they swing open on the springs' energy, each turning
+/// about its own hinge (the hinge's point keeps the stage's velocity but
+/// for the stage's recoil, the nose swings outward) and leaving it, with
+/// the momentum and angular momentum of the whole unchanged and the
+/// kinetic energy up by exactly the 400 J; both halves clear the stage
+/// and never touch it again.
+#[test]
+fn a_clamshells_halves_swing_off_their_hinges_when_its_seam_fires() {
+    let w = world();
+    let craft = craft_of(&from_model::id("falcon1-flight4"));
+    let def = craft.ship.clone().unwrap();
+    let seam = def.joint_named("fairing_a|fairing_b").expect("the seam is flown");
+    assert!(def.joints[seam].tie && def.joints[seam].releases.len() == 1 && def.joints[seam].energy == 400.0);
+    for half in ["adapter|fairing_a", "adapter|fairing_b"] {
+        let j = &def.joints[def.joint_named(half).unwrap()];
+        let h = j.hinge.expect("a hinge");
+        assert!(j.releases.is_empty() && (h.range - 30f64.to_radians()).abs() < 1e-12, "{j:?}");
+    }
+    let names: Vec<&str> = def.sequence.iter().map(|s| s.name.as_str()).collect();
+    let ignite2 = names.iter().rposition(|n| *n == "ignition").unwrap();
+    assert_eq!(names[ignite2 + 1], "jettison fairing_a|fairing_b", "{names:?}");
+    let x = in_orbit(&w, &craft);
+    let before = x.clone();
+    let (p0, l0, e0) = totals(&w, &[&before]);
+    let mut x = x;
+    x.command(&w, &ShipCommand::Separate("fairing_a|fairing_b".into())).unwrap();
+    let plan = x.plan_breakup().expect("the halves leave");
+    let mut ids = VesselIds::default();
+    ids.allocate();
+    let mut halves = x.split(&w, &plan, &plan.crafts(), &mut ids);
+    let names = |v: &Vessel| v.craft.design().parts.iter().map(|p| p.name.clone()).collect::<Vec<_>>();
+    assert_eq!(halves.len(), 2);
+    assert_eq!((names(&halves[0]), names(&halves[1])), (vec!["fairing_a".to_string()], vec!["fairing_b".to_string()]));
+    let (p1, l1, e1) = totals(&w, &[&x, &halves[0], &halves[1]]);
+    println!(
+        "momentum moved {:.2e} of {:.3e} N·s, angular momentum {:.2e} N·m·s, kinetic energy +{:.6} J",
+        (p1 - p0).length(),
+        p0.length(),
+        (l1 - l0).length(),
+        e1 - e0
+    );
+    assert!((p1 - p0).length() < 1e-9 * p0.length());
+    assert!((l1 - l0).length() < 1e-4);
+    assert!(((e1 - e0) - 400.0).abs() < 1e-6, "{}", e1 - e0);
+    // Each half turns about its hinge's axis: its velocity at the hinge's
+    // point is the stage's there (but for the stage's recoil), its nose
+    // swings outward, away from the seam's plane.
+    let q = x.attitude.q;
+    let at = |v: &Vessel, p: DVec3| {
+        let props = v.mass_props();
+        v.state(&w).2 + v.attitude.omega.cross(q * (p - props.com))
+    };
+    for (half, joint) in halves.iter().zip(["adapter|fairing_a", "adapter|fairing_b"]) {
+        let h = def.joints[def.joint_named(joint).unwrap()].hinge.unwrap();
+        let spin = q.inverse() * (half.attitude.omega - x.attitude.omega);
+        let nose = h.point + DVec3::Z * 3.4;
+        let (slip, tip) = (at(half, h.point) - at(&x, h.point), at(half, nose) - at(&x, nose));
+        let out = q * DVec3::new(0.0, h.point.y.signum(), 0.0);
+        println!(
+            "{}: {:.3} rad/s about its hinge ({:.2e} off its axis), nose {:.3} m/s outward, the hinge point {:.4} m/s",
+            half.craft.id.0,
+            spin.dot(h.axis),
+            spin.cross(h.axis).length(),
+            tip.dot(out),
+            slip.length()
+        );
+        assert!(spin.dot(h.axis) > 0.5 && spin.cross(h.axis).length() < 1e-2 * spin.length(), "{spin:?}");
+        assert!(tip.dot(out) > 1.0 && slip.length() < 0.02 * tip.length(), "{slip:?} {tip:?}");
+    }
+    // Each half against the stage every 0.1 s for 10 s: clear within 2 s,
+    // never touching again.
+    let hulls: Vec<_> = std::iter::once(&x).chain(&halves).map(|v| crate::proximity::hull_of(&v.craft.id)).collect();
+    let mut clear = [None, None];
+    for k in 0..=100 {
+        let t = t0().add_seconds(0.1 * f64::from(k));
+        x.advance(&w, t, &Controls::idle(), usize::MAX);
+        for h in halves.iter_mut() {
+            h.advance(&w, t, &Controls::idle(), usize::MAX);
+        }
+        let origin = x.state(&w).1;
+        let stage = body(&w, &x, &hulls[0], origin);
+        for (i, h) in halves.iter().enumerate() {
+            let touching = !crate::proximity::contact::touches(&stage, &body(&w, h, &hulls[i + 1], origin)).is_empty();
+            match clear[i] {
+                None if !touching => clear[i] = Some(0.1 * f64::from(k)),
+                Some(at) => assert!(
+                    !touching,
+                    "half {i} touches the stage again at {:.1} s (clear at {at:.1})",
+                    0.1 * f64::from(k)
+                ),
+                None => {}
+            }
+        }
+    }
+    println!("the halves clear the stage at {clear:?} s");
+    assert!(clear.iter().all(|c| c.is_some_and(|t| t <= 2.0)), "{clear:?}");
+}

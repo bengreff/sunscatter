@@ -125,8 +125,9 @@ fn ship_material(def: &CraftDef, part: usize) -> String {
 /// A build's stage sequence until its flight software carries one: the
 /// generic launcher burns from its lowest engines up (the five first-stage
 /// engines together, the interstage's separation, the upper engine, the
-/// payload's separation; the fairing's seam is a tie, not a stage), and on
-/// a pad the clamps let go after the first ignition.
+/// fairing's jettison (its seam, a tie with a release, after its segment's
+/// ignition), the payload's separation), and on a pad the clamps let go
+/// after the first ignition.
 #[test]
 fn a_builds_sequence_burns_from_its_lowest_engines_up() {
     let def = definition("model-small-launcher").unwrap().unwrap();
@@ -141,13 +142,14 @@ fn a_builds_sequence_burns_from_its_lowest_engines_up() {
         ("ignition".to_string(), ignite(&engines)),
         ("separation interstage|s2_thrust".to_string(), separate("interstage|s2_thrust")),
         ("ignition".to_string(), ignite(&["s2_engine"])),
+        ("jettison fairing_a|fairing_b".to_string(), separate("fairing_a|fairing_b")),
         ("separation adapter|payload".to_string(), separate("adapter|payload")),
     ];
     assert_eq!(names(&def), want);
     let padded = definition("model-small-launcher+pad=s1_thrust/bottom").unwrap().unwrap();
     let seq = names(&padded);
     assert_eq!(seq[1], ("release".to_string(), vec![ShipCommand::ReleaseClamps]));
-    assert_eq!((seq.len(), &seq[0]), (5, &want[0]));
+    assert_eq!((seq.len(), &seq[0]), (6, &want[0]));
     // CORE's fixture: its one engine, no separation joint.
     let small = definition("model-small").unwrap().unwrap();
     assert_eq!(names(&small), vec![("ignition".to_string(), ignite(&["engine"]))]);

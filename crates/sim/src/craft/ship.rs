@@ -198,6 +198,24 @@ pub struct JointDef {
     /// kind, D146). `parent` and `child` are its two sides, not a tree link.
     #[serde(default)]
     pub tie: bool,
+    /// A hinge (a clamshell fairing half's at its base, the build's
+    /// `Built::articulation`): the child turns about it. It carries its
+    /// child's loads as a bolted joint while the tie its child closes holds;
+    /// when that tie's releases fire, the tie's pushers swing the child
+    /// about the hinge and the hinge lets go (`vessel::split::hinged_push`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hinge: Option<Hinge>,
+}
+
+/// A hinge's axis and range, in craft axes.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Hinge {
+    /// A point on the axis (m).
+    pub point: DVec3,
+    /// The axis (unit): a positive turn, right-handed about it, opens.
+    pub axis: DVec3,
+    /// How far it turns before the child leaves it (rad).
+    pub range: f64,
 }
 
 /// A plumbing line.

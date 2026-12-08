@@ -62,12 +62,12 @@ use super::file::{
 };
 use super::parts::{combine_engines, CraftDef, Part};
 use super::place::Pose;
-use super::ship::{ComponentDef, JointDef, PartInfo, ShipDef};
+use super::ship::{ComponentDef, Hinge, JointDef, PartInfo, ShipDef};
 use super::CraftId;
 use crate::catalog::{Wall, ROOM_K};
 use crate::craft_model::build::{build, Built, BuiltPart};
 use crate::craft_model::load::{load_craft, Library};
-use crate::craft_model::mount::Mount;
+use crate::craft_model::mount::{Motion, Mount};
 use crate::craft_model::network::Owner as NetOwner;
 use crate::craft_model::param::{Levels, Params, Value};
 use crate::craft_model::types::{Domain, Region};
@@ -199,6 +199,7 @@ pub fn with_pad(b: &Built, mut def: CraftDef, part: &str, surface: &str) -> Resu
         energy: 0.0,
         releases: Vec::new(),
         tie: false,
+        hinge: None,
     });
     // The launch commit: the clamps let go after the first ignition.
     let release = Stage {
@@ -360,7 +361,10 @@ pub fn craft_def(b: &Built, lib: &Library) -> Result<CraftDef, Vec<String>> {
 /// segment holding the lowest engine, each segment's engines ignite
 /// together (one stage), then each separation joint from it to a segment
 /// not yet reached parts (one stage each, lowest first), and so on breadth
-/// first. A segment without engines adds no ignition. Engines are the parts
+/// first. After a segment's ignition, each tie with releases inside it
+/// (a fairing's seam) is a jettison stage of its own, which the ascent
+/// guidance presses when the air no longer heats what it covers. A
+/// segment without engines adds no ignition. Engines are the parts
 /// holding a chamber in the Fluids network, named by part id.
 pub fn default_sequence(b: &Built, joints: &[JointDef]) -> Vec<Stage> {
     let n = b.parts.len();
@@ -401,6 +405,13 @@ pub fn default_sequence(b: &Built, joints: &[JointDef]) -> Vec<Stage> {
             .collect();
         if !lit.is_empty() {
             stages.push(stage("ignition".into(), lit));
+        }
+        // Its jettisons after its ignition: each tie with releases inside it
+        // (a fairing's seam: its halves swing off their hinges).
+        for j in joints.iter().filter(|j| j.tie && !j.releases.is_empty()) {
+            if roots[j.parent as usize] == r && roots[j.child as usize] == r {
+                stages.push(stage(format!("jettison {}", j.name), vec![ShipCommand::Separate(j.name.clone())]));
+            }
         }
         let mut out: Vec<(&JointDef, usize)> = (joints.iter().filter(|j| separation(j)))
             .filter_map(|j| {
@@ -492,6 +503,13 @@ fn joint(b: &Built, j: usize, parent: u32, child: u32) -> Option<JointDef> {
         _ => 0.0,
     };
     let (pa, ca) = (wall_allowable(p), wall_allowable(&b.parts[child as usize]));
+    // A hinge whose moving side is the child (a clamshell half on its
+    // adapter): its axis and range from the build.
+    let hinge = b.articulation(j).filter(|a| a.motion == Motion::Hinge && a.moving == child).map(|a| Hinge {
+        point: a.point,
+        axis: a.axis,
+        range: a.range.to_radians(),
+    });
     Some(JointDef {
         name: format!("{}|{}", p.id, b.parts[child as usize].id),
         parent,
@@ -505,6 +523,7 @@ fn joint(b: &Built, j: usize, parent: u32, child: u32) -> Option<JointDef> {
         energy: 0.0,
         releases: Vec::new(),
         tie: false,
+        hinge,
     })
 }
 

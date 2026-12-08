@@ -167,8 +167,10 @@ impl Vessel {
             // an order.
             let pilot = crate::systems::rcs::pilot(&self.reached_controls(&caller));
             let controls = if wreck { &cut } else { &pilot };
-            // A planned burn's program wakes at its own epoch (D129).
+            // A planned burn's program wakes at its own epoch (D129); the
+            // ascent guidance starts when its switch asks.
             self.wake_program(world, controls);
+            self.start_wanted_ascent(world, controls);
             let step = match self.order_stop() {
                 Some(e) if e < target => e,
                 _ => target,

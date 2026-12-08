@@ -25,11 +25,13 @@ impl Vessel {
     }
 
     /// Sets a program's switch (D126): `maneuver` is the planned burns'
-    /// program, `chutes` the parachutes' deploy, `warp_stop` the warp-stop
-    /// line where one is installed (off: the built-in line), else an
-    /// installed one by name.
+    /// program, `chutes` the parachutes' deploy, `ascent` the ascent
+    /// guidance (`auto` starts it at the next live tick; `off` hands a
+    /// flying one to the pilot), `warp_stop` the warp-stop line where one is
+    /// installed (off: the built-in line), else an installed one by name.
     pub fn set_switch(&mut self, name: &str, switch: Switch) -> Result<(), String> {
         match name {
+            "ascent" => self.switch_ascent(switch)?,
             "maneuver" => self.software.maneuver.switch = switch,
             "chutes" => self.software.chutes.switch = switch,
             "warp_stop" => {
@@ -64,9 +66,12 @@ impl Vessel {
     /// The player's press for a program (the names of [`Self::set_switch`]):
     /// a scheduled one runs at its next due epoch, a planned burn at its
     /// wake epoch (or now if that has passed), the parachutes' deploy now
-    /// (`ship_os::chutes::press`, as `ShipCommand::ArmChutes`).
+    /// (`ship_os::chutes::press`, as `ShipCommand::ArmChutes`), the ascent
+    /// guidance at the next live tick with its settings (refused while it
+    /// flies).
     pub fn press(&mut self, name: &str) -> Result<(), String> {
         match name {
+            "ascent" => self.press_ascent()?,
             "maneuver" => self.software.maneuver.pressed = true,
             "chutes" => ship_os::chutes::press(&mut self.software.chutes, &mut self.chute),
             _ => {

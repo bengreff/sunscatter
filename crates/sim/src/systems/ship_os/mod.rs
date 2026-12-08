@@ -108,6 +108,14 @@ pub struct Software {
     /// vessel's own piece only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ascent: Option<crate::systems::ascent::Program>,
+    /// The ascent guidance's switch (D126): on a press by default (a press
+    /// starts it; `auto` starts it once, at the next live tick).
+    #[serde(default, skip_serializing_if = "program::Slot::is_default")]
+    pub ascent_slot: program::Slot,
+    /// The ascent guidance's settings (its config menu); none set: the
+    /// defaults (`ascent::Settings::default`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ascent_settings: Option<crate::systems::ascent::Settings>,
 }
 
 impl Default for Software {
@@ -120,6 +128,8 @@ impl Default for Software {
             warp_stop: None,
             watch: Default::default(),
             ascent: None,
+            ascent_slot: Default::default(),
+            ascent_settings: None,
         }
     }
 }

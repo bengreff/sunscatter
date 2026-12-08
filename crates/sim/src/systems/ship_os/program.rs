@@ -53,6 +53,11 @@ impl Slot {
         Slot { switch: Switch::Auto, pressed: false }
     }
 
+    /// Whether it is the default (on a press, not pressed).
+    pub fn is_default(&self) -> bool {
+        *self == Slot::default()
+    }
+
     /// Whether the program may run at its next due epoch.
     pub fn may_run(&self) -> bool {
         match self.switch {
@@ -191,6 +196,23 @@ pub enum Setting {
     SettleWait(f64),
     /// The burn's last seconds that hold the steering's direction (s).
     SteerHold(f64),
+    /// The ascent guidance (`ascent::Settings::configure`): the target's
+    /// perigee and apogee heights above the body's equatorial radius (m) ...
+    Perigee(f64),
+    Apogee(f64),
+    /// ... and its inclination (rad).
+    Inclination(f64),
+    /// The pitch-over's time after liftoff (s) and angle from the vertical
+    /// (rad).
+    PitchTime(f64),
+    PitchAngle(f64),
+    /// Between presses of the next stage (s).
+    StageWait(f64),
+    /// The flight-path angle at insertion (rad).
+    InsertionAngle(f64),
+    /// A jettison waits for the free-molecular heating to fall under this
+    /// (W/m²).
+    JettisonHeating(f64),
 }
 
 impl Setting {
@@ -208,6 +230,14 @@ impl Setting {
             Setting::SettleLead(_) => "settling time",
             Setting::SettleWait(_) => "wait to ignite",
             Setting::SteerHold(_) => "steering hold",
+            Setting::Perigee(_) => "perigee",
+            Setting::Apogee(_) => "apogee",
+            Setting::Inclination(_) => "inclination",
+            Setting::PitchTime(_) => "pitch-over time",
+            Setting::PitchAngle(_) => "pitch-over angle",
+            Setting::StageWait(_) => "wait between stages",
+            Setting::InsertionAngle(_) => "insertion angle",
+            Setting::JettisonHeating(_) => "jettison heating",
         }
     }
 }
@@ -229,6 +259,16 @@ pub fn configure(
     match name {
         "chutes" => super::chutes::configure(&mut software.chutes, spec, settings),
         "maneuver" => software.maneuver_settings.configure(settings),
+        "ascent" => {
+            // Its settings, and a flying program's with them.
+            let mut s = software.ascent_settings.unwrap_or_default();
+            s.configure(settings)?;
+            software.ascent_settings = Some(s);
+            if let Some(p) = software.ascent.as_mut().filter(|p| !p.phase.ended()) {
+                p.settings = s;
+            }
+            Ok(())
+        }
         _ => {
             let p =
                 software.programs.iter_mut().find(|p| p.name == name).ok_or_else(|| format!("no program {name}"))?;

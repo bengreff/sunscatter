@@ -40,7 +40,7 @@
 //! Numbers marked (E) are estimates awaiting the owner.
 
 use super::maneuver::last_ticks;
-use super::ship_os::program::Commands;
+use super::ship_os::program::{Commands, Setting};
 use super::ship_os::View;
 use crate::craft::state::EngineStatus;
 use crate::frame::NodeId;
@@ -66,6 +66,10 @@ pub const CYCLE: f64 = 1.0;
 pub const FREEZE: f64 = 5.0;
 /// Iterations of the time to go per solution (fixed: deterministic).
 pub const ITERATIONS: usize = 8;
+/// A jettison (a fairing) waits until the free-molecular heating ½ρv³
+/// falls under this (W/m², E: 0.1 BTU/ft²/s, the criterion launchers fly
+/// their fairing separation to).
+pub const JETTISON_HEATING: f64 = 1_135.0;
 
 /// The orbit to reach.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -143,6 +147,15 @@ pub struct Settings {
     /// terminal constraint of the steering ([`Target::insertion_at`]).
     #[serde(default)]
     pub fpa: f64,
+    /// A jettison stage (a fairing's) is pressed while an engine burns once
+    /// the free-molecular heating ½ρv³ the craft estimates falls under this
+    /// (W/m²; [`JETTISON_HEATING`]).
+    #[serde(default = "jettison_heating")]
+    pub jettison: f64,
+}
+
+fn jettison_heating() -> f64 {
+    JETTISON_HEATING
 }
 
 impl Settings {
@@ -157,7 +170,30 @@ impl Settings {
             cycle: CYCLE,
             freeze: FREEZE,
             fpa: 0.0,
+            jettison: JETTISON_HEATING,
         }
+    }
+
+    /// Sets `settings` in order, all or none (D126's config menu), the
+    /// whole then checked ([`Self::check`]).
+    pub fn configure(&mut self, settings: &[Setting]) -> Result<(), String> {
+        let mut next = *self;
+        for s in settings {
+            match *s {
+                Setting::Perigee(h) => next.target.perigee = h,
+                Setting::Apogee(h) => next.target.apogee = h,
+                Setting::Inclination(i) => next.target.inclination = i,
+                Setting::PitchTime(t) => next.pitch_time = t,
+                Setting::PitchAngle(a) => next.pitch_angle = a,
+                Setting::StageWait(t) => next.stage_wait = t,
+                Setting::InsertionAngle(a) => next.fpa = a,
+                Setting::JettisonHeating(q) => next.jettison = q,
+                ref other => return Err(format!("the ascent guidance has no {} setting", other.name())),
+            }
+        }
+        next.check()?;
+        *self = next;
+        Ok(())
     }
 
     /// Why they cannot fly, if so: heights of 0 m or more with the apogee
@@ -167,7 +203,7 @@ impl Settings {
         let t = &self.target;
         let finite = [t.perigee, t.apogee, t.inclination, self.pitch_time, self.pitch_angle, self.stage_wait]
             .into_iter()
-            .chain([self.cycle, self.freeze, self.fpa])
+            .chain([self.cycle, self.freeze, self.fpa, self.jettison])
             .all(f64::is_finite);
         if !finite {
             return Err("a setting is not a number".into());
@@ -187,7 +223,18 @@ impl Settings {
         if self.fpa.abs() >= math::PI / 2.0 {
             return Err(format!("an insertion's flight-path angle under 90°, not {} rad", self.fpa));
         }
+        if self.jettison < 0.0 {
+            return Err(format!("a jettison's heating of 0 W/m² or more, not {}", self.jettison));
+        }
         Ok(())
+    }
+}
+
+/// Until set (E): a 200 km circular orbit at 0° (flown due east where
+/// the latitude exceeds it).
+impl Default for Settings {
+    fn default() -> Self {
+        Settings::new(Target { perigee: 200e3, apogee: 200e3, inclination: 0.0 })
     }
 }
 
@@ -323,6 +370,12 @@ pub struct Inputs<'a> {
     pub held: bool,
     /// Whether a stage is left in the sequence.
     pub stages_left: bool,
+    /// Whether the next stage is a jettison: it only lets ties go (a
+    /// fairing's seam and its hinges), so the burning stage stays whole.
+    pub jettison: bool,
+    /// The free-molecular heating ½ρv³ the craft estimates (W/m²; 0 out of
+    /// the air).
+    pub heating: f64,
     /// Whether an engine commanded on waits for its propellant to settle
     /// (the computer's own ullage function, `ship_os::ullage`): a press
     /// now would start it unsettled.
@@ -572,7 +625,7 @@ fn commands(x: &Inputs, p: &mut Program) -> Commands {
         }
         Phase::Turn => {
             if burning(x.view) {
-                return fly(along_ground);
+                return jettison(x, p, fly(along_ground));
             }
             p.phase = Phase::Staging;
             (p.quiet_since, p.pressed) = (None, None);
@@ -648,8 +701,20 @@ fn guided(x: &Inputs, p: &mut Program, r: DVec3, v: DVec3) -> Commands {
             p.left = Some(left - x.level * (tick + x.tail));
             Commands { hold: p.dir.or(Some(dir)), throttle: Some(0.0), ..Commands::default() }
         }
-        Some(u) => Commands { hold: Some(dir), throttle: Some(u), ..Commands::default() },
+        Some(u) => jettison(x, p, Commands { hold: Some(dir), throttle: Some(u), ..Commands::default() }),
     }
+}
+
+/// `c` with the next stage pressed when it is a jettison and the air no
+/// longer heats what it covers ([`Settings::jettison`]), at most once a
+/// [`Settings::stage_wait`].
+fn jettison(x: &Inputs, p: &mut Program, mut c: Commands) -> Commands {
+    let waited = p.pressed.is_none_or(|e| x.t.seconds_since(e) >= p.settings.stage_wait);
+    if x.jettison && x.heating < p.settings.jettison && waited {
+        c.stage = true;
+        p.pressed = Some(x.t);
+    }
+    c
 }
 
 #[cfg(test)]

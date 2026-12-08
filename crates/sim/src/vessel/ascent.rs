@@ -61,6 +61,65 @@ impl Vessel {
         self.software.ascent.as_ref().is_some_and(|p| p.phase.flying())
     }
 
+    /// Whether its switch asks for it to start (D126): `auto` with none
+    /// started yet, or a press with none flying.
+    pub(super) fn ascent_wanted(&self) -> bool {
+        let slot = self.software.ascent_slot;
+        self.ship.is_some()
+            && slot.may_run()
+            && match &self.software.ascent {
+                None => true,
+                Some(p) => p.phase.ended() && slot.pressed,
+            }
+    }
+
+    /// Starts it when its switch asks (D126, [`Self::ascent_wanted`]), at
+    /// the vessel's time in any phase (each pass of the advance), with its
+    /// settings and the pilot's `controls` (the helm's) as its baseline.
+    pub(super) fn start_wanted_ascent(&mut self, world: &World, controls: &Controls) {
+        if !self.ascent_wanted() {
+            return;
+        }
+        let settings = self.software.ascent_settings.unwrap_or_default();
+        self.software.ascent_slot.pressed = false;
+        let pilot = self.helm.current(controls);
+        if let Err(why) = self.start_ascent(world, settings, &pilot) {
+            self.software.ascent_slot.switch = crate::systems::ship_os::Switch::Off;
+            let at = self.time;
+            if let Some(state) = self.ship.as_mut() {
+                state.event(at, format!("Ascent guidance: not started: {why}"), true);
+            }
+        }
+    }
+
+    /// Its switch (D126, `Vessel::set_switch`): `off` ends a program
+    /// waiting on the pad or flying, handing the craft to the pilot (the
+    /// controls as they are).
+    pub(super) fn switch_ascent(&mut self, switch: crate::systems::ship_os::Switch) -> Result<(), String> {
+        self.ship.as_ref().ok_or("ascent guidance needs a craft of parts")?;
+        self.software.ascent_slot.switch = switch;
+        let running = self.ascent_flying() || self.software.ascent.as_ref().is_some_and(|p| p.phase == Phase::Pad);
+        if switch == crate::systems::ship_os::Switch::Off && running {
+            let before = self.software.ascent.as_ref().map(|p| p.phase).unwrap_or_default();
+            if let Some(p) = self.software.ascent.as_mut() {
+                p.phase = Phase::Manual;
+            }
+            self.ascent_log(before);
+        }
+        Ok(())
+    }
+
+    /// Its press (`Vessel::press`): it starts at the next live tick with
+    /// its settings, unless it flies.
+    pub(super) fn press_ascent(&mut self) -> Result<(), String> {
+        self.ship.as_ref().ok_or("ascent guidance needs a craft of parts")?;
+        if self.ascent_flying() || self.software.ascent.as_ref().is_some_and(|p| p.phase == Phase::Pad) {
+            return Err("the ascent guidance is flying".into());
+        }
+        self.software.ascent_slot.pressed = true;
+        Ok(())
+    }
+
     /// The controls a live tick flies with the pilot's `controls` (already
     /// the helm's): the ascent guidance's step laid over them while it
     /// flies, its stage press queued as an order now.
@@ -93,6 +152,12 @@ impl Vessel {
             Some(_) => (state.sequence as usize) < state.stages.len(),
             None => crate::craft::program::next(&def, &state.stages, state.sequence).is_some(),
         };
+        // The free-molecular heating ½ρv³ from the air the craft flies in
+        // (exact, as its aero stiffness, until air data and its atmosphere
+        // model fly: a launcher computes it from its altitude).
+        let (anchor, r0, v0) = self.state(world);
+        let heating = super::air_at(world, &world.snapshot(self.time), anchor, r0, v0)
+            .map_or(0.0, |a| 0.5 * a.rho * a.wind.length().powi(3));
         let x = ascent::Inputs {
             t: self.time,
             view: &view,
@@ -103,6 +168,8 @@ impl Vessel {
             spin,
             held: self.clamped(),
             stages_left,
+            jettison: jettison_next(&def, state),
+            heating,
             settling: state.engines.iter().any(|e| e.settling.is_some()),
             accel: stage.accel,
             ve: stage.ve,
@@ -200,6 +267,20 @@ impl Vessel {
             state.event(at, text, alarm);
         }
     }
+}
+
+/// Whether the stage Space runs next only lets ties go (a fairing's seam,
+/// and with it the hinges of its sides): a jettison, which leaves the
+/// burning stage whole.
+fn jettison_next(def: &crate::craft::ship::ShipDef, state: &crate::craft::state::ShipState) -> bool {
+    use crate::craft::command::ShipCommand;
+    let Some(k) = crate::craft::program::next(def, &state.stages, state.sequence) else { return false };
+    let stage = crate::craft::program::mine(def, &state.stages[k]);
+    !stage.actions.is_empty()
+        && stage.actions.iter().all(|c| match c {
+            ShipCommand::Separate(name) => def.joint_named(name).is_some_and(|j| def.joints[j].tie),
+            _ => false,
+        })
 }
 
 /// What the guidance reads of the engines its throttle runs: acceleration

@@ -126,6 +126,8 @@ fn fly_settings(settings: Settings) -> Flown {
             spin: DVec3::Z * 7.292_115e-5,
             held: false,
             stages_left: false,
+            jettison: false,
+            heating: 0.0,
             settling: false,
             accel: thrust / mass,
             ve,
@@ -254,6 +256,8 @@ fn the_phases_follow_the_inputs() {
             spin,
             held,
             stages_left,
+            jettison: false,
+            heating: 0.0,
             settling: false,
             accel: 15.0,
             ve: 3_000.0,
@@ -298,4 +302,61 @@ fn the_phases_follow_the_inputs() {
         run(t, &off, lean, false, false, &mut q);
     }
     assert_eq!(q.phase, Phase::Short);
+}
+
+/// The jettison rule (a fairing's): while an engine burns, the next stage
+/// is pressed only when it is a jettison and the free-molecular heating is
+/// under the setting, at most once a stage wait; never while the heating is
+/// over it, nor for a stage that is not a jettison; in the gravity turn as
+/// in the guided phase.
+#[test]
+fn a_jettison_waits_for_the_heating_to_fall() {
+    let t0 = Epoch::new(100_000_000, 0.0);
+    let r = at(9.0 * DEG, 0.3) * (RE + 120e3);
+    let v = DVec3::new(-r.y, r.x, 0.0).normalize() * 3_500.0 + r.normalize() * 1_500.0;
+    let running = view(EngineStatus::Running, 1.0);
+    let settings = Settings::new(Target { perigee: 330e3, apogee: 685e3, inclination: 9.0 * DEG });
+    // (phase, jettison next, heating W/m², seconds since the last press, pressed)
+    let cases = [
+        (Phase::Guided, true, 5_000.0, None, false),
+        (Phase::Guided, true, 1_135.0, None, false),
+        (Phase::Guided, true, 1_134.9, None, true),
+        (Phase::Guided, true, 200.0, Some(1.0), false),
+        (Phase::Guided, true, 200.0, Some(2.0), true),
+        (Phase::Guided, false, 0.0, None, false),
+        (Phase::Turn, true, 900.0, None, true),
+        (Phase::Turn, false, 900.0, None, false),
+    ];
+    for (phase, jettison, heating, since, want) in cases {
+        let mut p = Program::new(settings, crate::frame::NodeId(3), false, t0, Controls::default());
+        p.phase = phase;
+        let t = t0.add_seconds(100.0);
+        p.pressed = since.map(|s| t.add_seconds(-s));
+        let x = Inputs {
+            t,
+            view: &running,
+            rel: Some((r, v)),
+            mu: MU,
+            radius: RE,
+            pole: DVec3::Z,
+            spin: DVec3::Z * 7.292_115e-5,
+            held: false,
+            stages_left: true,
+            jettison,
+            heating,
+            settling: false,
+            accel: 8.0,
+            ve: 3_100.0,
+            tail: 0.0,
+            level: 1.0,
+            level_min: 1.0,
+            dt: 0.02,
+        };
+        let c = step(&x, &mut p);
+        assert_eq!(c.stage, want, "{phase:?}, jettison {jettison}, {heating} W/m², pressed {since:?} s ago");
+        assert_eq!(p.phase, phase, "it keeps flying");
+        if want {
+            assert_eq!(p.pressed, Some(t));
+        }
+    }
 }

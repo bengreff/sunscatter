@@ -431,11 +431,29 @@ fn push_apart(pieces: &mut [Vessel], old: &CraftDesign, separated: &[u32], untie
     let cut = (separated.iter())
         .filter_map(|&c| ship.joints.iter().find(|j| j.child == old.parts[c as usize].id && !j.tie))
         .chain(untied.iter().filter_map(|&j| ship.joints.get(j)));
+    // The hinge (with no releases of its own: the tie's release frees it)
+    // that let go in this split of the part `side` (a part id), if any.
+    let hinge_of = |side: u32| {
+        (ship.joints.iter()).find(|h| {
+            let free = h.hinge.is_some() && h.releases.is_empty() && h.child == side;
+            free && separated.iter().any(|&c| old.parts[c as usize].id == side)
+        })
+    };
     for joint in cut {
         let JointKind::Separation { impulse, .. } = joint.kind else { continue };
         let (Some(a), Some(b)) = (holder(pieces, joint.parent), holder(pieces, joint.child)) else { continue };
         if a == b {
             continue;
+        }
+        // A tie between two halves on hinges: its pushers swing them open.
+        if let (true, Some(ha), Some(hb)) = (joint.tie, hinge_of(joint.parent), hinge_of(joint.child)) {
+            let base = (holder(pieces, ha.parent), holder(pieces, hb.parent));
+            if let (Some(s), Some(s2)) = base {
+                if s == s2 && s != a && s != b {
+                    hinged_push(pieces, joint, [(a, ha, -1.0), (b, hb, 1.0)], s, q);
+                    continue;
+                }
+            }
         }
         let compliance: f64 =
             [a, b].iter().map(|&k| push_compliance(&pieces[k].mass_props(), joint.pos, joint.normal)).sum();
@@ -454,6 +472,64 @@ fn push_apart(pieces: &mut [Vessel], old: &CraftDesign, separated: &[u32], untie
             }
             pieces[k].jolt(q * push * (sign / m));
         }
+    }
+}
+
+/// A tie's pushers swing its two sides open about their hinges (a
+/// clamshell fairing's seam, its halves hinged at their base on the piece
+/// `base`): `sides` are each side's piece, its hinge joint and the push's
+/// sign on it (the tie's normal points from its parent to its child). Each
+/// side turns about its hinge's axis by the push's moment about that axis
+/// over its moment of inertia about the axis, so its points move as the
+/// hinge lets them at the split: the hinge's own point at rest relative to
+/// `base`, the far edge outward. The base takes the opposite linear and
+/// angular momentum (both conserved), and the impulse is the one that gives
+/// all three pieces exactly the pushers' energy (the gains are linear in
+/// it, so the kinetic energy is quadratic: J = √(2E/c)). The hinge then
+/// lets go at once: the swing to its range is not flown (E; a 30° swing
+/// takes about 0.2 s on Falcon 1's halves, derived, while the halves fly
+/// free from the split).
+fn hinged_push(
+    pieces: &mut [Vessel],
+    tie: &crate::craft::ship::JointDef,
+    sides: [(usize, &crate::craft::ship::JointDef, f64); 2],
+    base: usize,
+    q: glam::DQuat,
+) {
+    let (sp, sv) = (pieces[base].mass_props(), pieces[base].mass_props().mass);
+    // Per unit impulse: each side's linear and angular velocity gained
+    // (body axes), and the base's.
+    let mut gains = Vec::new();
+    let (mut p_base, mut l_base) = (DVec3::ZERO, DVec3::ZERO);
+    for &(k, h, sign) in &sides {
+        let Some(hinge) = h.hinge else { return };
+        let props = pieces[k].mass_props();
+        let d = props.com - hinge.point;
+        let arm = (tie.pos - hinge.point).cross(tie.normal * sign).dot(hinge.axis);
+        let about = hinge.axis.dot(props.inertia * hinge.axis) + props.mass * hinge.axis.cross(d).length_squared();
+        if !(about > 0.0 && arm.is_finite()) {
+            return;
+        }
+        let w = hinge.axis * (arm / about);
+        let v = w.cross(d);
+        p_base -= v * props.mass;
+        l_base -= (props.com - sp.com).cross(v * props.mass) + props.inertia * w;
+        gains.push((k, v, w, props));
+    }
+    let v_base = p_base / sv;
+    let w_base = sp.inertia.inverse() * l_base;
+    let w_base = if w_base.is_finite() { w_base } else { DVec3::ZERO };
+    let c: f64 = gains.iter().map(|(_, v, w, p)| p.mass * v.length_squared() + w.dot(p.inertia * *w)).sum::<f64>()
+        + sv * v_base.length_squared()
+        + w_base.dot(sp.inertia * w_base);
+    let j = separation_impulse(tie.energy, c);
+    gains.push((base, v_base, w_base, sp));
+    for (k, v, w, _) in gains {
+        if let Phase::Powered { v: vel, .. } = &mut pieces[k].phase {
+            *vel += q * (v * j);
+        }
+        pieces[k].attitude.omega += q * (w * j);
+        pieces[k].jolt(q * (v * j));
     }
 }
 
