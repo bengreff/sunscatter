@@ -34,8 +34,7 @@ impl Vessel {
             // A build with a power circuit: a load on a control part (its
             // flight computer's) is powered (`Interior::powers`).
             (Some(i), Some(s)) if i.power.is_some() => {
-                let control: Vec<u32> =
-                    self.craft.design().parts.iter().filter(|q| q.control).map(|q| q.id).collect();
+                let control: Vec<u32> = self.craft.design().parts.iter().filter(|q| q.control).map(|q| q.id).collect();
                 i.powers(s, &control)
             }
             _ => crate::systems::power::powered(def, state),
