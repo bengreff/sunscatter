@@ -53,6 +53,7 @@ use crate::craft_model::param::{Params, Value};
 use crate::craft_model::types::Domain;
 use crate::math::PI;
 use crate::net::fluid::{self, Env, Event, Fill, FluidNet, FluidState};
+use crate::net::power::{self, PowerEnv, PowerState};
 use crate::props::{self, Props};
 use glam::{DMat3, DVec3};
 use std::sync::Arc;
@@ -81,6 +82,9 @@ pub struct Interior {
     pub name: String,
     pub islands: Vec<Arc<Island>>,
     pub engines: Vec<Engine>,
+    /// Its power circuit (`net::power`, NETWORKS-3): the whole build's, a
+    /// piece's state switching off what it does not hold.
+    pub power: Option<Arc<power::Circuit>>,
 }
 
 /// One fluid island: its own netlist and solver, and where its contents sit.
@@ -185,6 +189,10 @@ pub struct InteriorState {
     /// The sequence armed the clamps' release: the launch commit lets them
     /// go at full thrust (the vessel's).
     pub release_armed: bool,
+    /// Its power circuit's state (none before a circuit, or in an older save:
+    /// then from loading at its next step).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub power: Option<PowerState>,
     /// The contents last asked of this state ([`Interior::contents`]; not
     /// saved, never compared).
     #[serde(skip)]
@@ -366,7 +374,8 @@ impl Interior {
                 groups[island_of[t.1 as usize] as usize].push(i);
             }
         }
-        let mut interior = Interior { name: b.name.clone(), islands: Vec::new(), engines: Vec::new() };
+        let power = power::Circuit::of(b, lib)?.map(Arc::new);
+        let mut interior = Interior { name: b.name.clone(), islands: Vec::new(), engines: Vec::new(), power };
         for (id, elems) in groups.into_iter().enumerate() {
             if elems.is_empty() {
                 continue;
@@ -396,7 +405,7 @@ impl Interior {
                 Some(Engine { island: k, ..e.clone() })
             })
             .collect();
-        Some(Interior { name: self.name.clone(), islands, engines })
+        Some(Interior { name: self.name.clone(), islands, engines, power: self.power.clone() })
     }
 
     /// The state at loading.
@@ -407,6 +416,7 @@ impl Interior {
             throttle: 0.0,
             starting: Vec::new(),
             release_armed: false,
+            power: self.power.as_ref().map(|c| c.solver.initial(0.0)),
             cache: ContentsCache::default(),
         }
     }
@@ -433,7 +443,15 @@ impl Interior {
             })
             .collect();
         let starting = s.starting.iter().copied().filter(|(p, _)| kept.contains(p)).collect();
-        InteriorState { islands, throttle: s.throttle, starting, release_armed: false, cache: ContentsCache::default() }
+        let power = (self.power.as_ref()).zip(s.power.as_ref()).map(|(c, p)| c.solver.carry(p, kept));
+        InteriorState {
+            islands,
+            throttle: s.throttle,
+            starting,
+            release_armed: false,
+            power,
+            cache: ContentsCache::default(),
+        }
     }
 
     /// The state of `whole` from two pieces' (a merge): each island from the
@@ -448,7 +466,9 @@ impl Interior {
             .collect();
         let throttle = parts.first().map_or(0.0, |(_, s)| s.throttle);
         let starting = parts.iter().flat_map(|(_, s)| s.starting.iter().copied()).collect();
-        InteriorState { islands, throttle, starting, release_armed: false, cache: ContentsCache::default() }
+        let states: Vec<&PowerState> = parts.iter().filter_map(|(_, s)| s.power.as_ref()).collect();
+        let power = whole.power.as_ref().map(|c| c.solver.merge(&states));
+        InteriorState { islands, throttle, starting, release_armed: false, power, cache: ContentsCache::default() }
     }
 
     /// Whether island `k` is busy in `s`: a chamber lit or a commanded link
@@ -461,6 +481,24 @@ impl Interior {
     /// Whether any island is busy (the vessel then flies live ticks).
     pub fn busy(&self, s: &InteriorState) -> bool {
         (0..self.islands.len()).any(|k| self.island_busy(k, s))
+    }
+
+    /// A quiet interval of `dt` (a coast): the power circuit on its quiet law
+    /// in sunlight `env` (the fluids hold: no coast law yet). For the
+    /// vessel's coast lattice. Returns what happened, for the ship's log.
+    pub fn coast(&self, s: &mut InteriorState, dt: f64, env: &PowerEnv) -> Vec<(String, bool)> {
+        let mut log = Vec::new();
+        if let Some(c) = &self.power {
+            let ps = s.power.get_or_insert_with(|| c.solver.initial(0.0));
+            c.step(ps, dt, env, true, &mut log);
+        }
+        log
+    }
+
+    /// The parts with a load switched on and unpowered (D083's powered and
+    /// dead, from the solved circuit).
+    pub fn unpowered(&self, s: &InteriorState) -> Vec<u32> {
+        (self.power.as_ref()).zip(s.power.as_ref()).map(|(c, p)| c.unpowered(p)).unwrap_or_default()
     }
 
     /// Whether every engine started has been lit at least `settle` s (none
@@ -605,6 +643,11 @@ impl Interior {
                     st.position[l] = 0.0;
                 }
             }
+        }
+        // Power each tick (in the dark until the vessel passes its sunlight).
+        if let Some(c) = &self.power {
+            let ps = s.power.get_or_insert_with(|| c.solver.initial(0.0));
+            c.step(ps, dt, &PowerEnv::default(), false, &mut log);
         }
         if s.throttle > 0.0 && throttle <= 0.0 && s.lit() {
             log.push(("the throttle closed: engines shut down".to_string(), false));

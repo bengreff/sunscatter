@@ -83,6 +83,16 @@ fn the_upper_stage_separates_in_free_fall_and_lights() {
     );
     assert!(alarms(&upper).is_empty(), "{:?}", alarms(&upper));
     assert!(upper.engine_running(), "its engine runs");
+    // Its own battery powers its loads (the first stage's are cut off with
+    // the harness at the interstage): 3 s of the upper stage's ticks.
+    let ps = s.power.as_ref().expect("a power circuit");
+    println!(
+        "upper stage power over 3 s: {:.1} J delivered, {:.1} J to the loads; unpowered {:?}",
+        ps.delivered,
+        ps.used,
+        i.unpowered(s)
+    );
+    assert!(i.unpowered(s).is_empty() && ps.used > 3.0 * 100.0 && ps.used < 3.0 * 400.0, "{} J", ps.used);
     assert!(pc > 2e6 && thrust > 10e3, "Pc {pc} Pa, thrust {thrust} N");
     // About 2.9 s at full thrust (lit 0.1 s after the start's valves open).
     let want = thrust / m0 * 2.9;

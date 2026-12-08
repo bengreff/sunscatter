@@ -53,7 +53,7 @@ Lines are `wc -l` of the files named (inline `*_tests.rs` included), measured at
 | `data/propellants.ron`, `systems::exhaust` | 470 | D139 | `net::engine`'s plume state (*skeleton*) | the game's plume reads it | live |
 | `systems::{plumbing, plumbing_coast, coast_law}` | 1,584 | D133, D140, D141 | `net::fluid` (*skeleton*); on a vessel for a build through `craft::interior` (FLIGHT-3, fb7fba5) | every vessel's tanks and lines on `net::fluid` (the old craft gone) | live |
 | `systems::propulsion` | 487 | D133, D139 | `net::engine` (*skeleton*); for a build, `craft::interior` | as above | live |
-| `systems::power` | 420 | D133 power | none (*design*; NETWORKS next) | the power network | live |
+| `systems::power` | 420 | D133 power | `net::power` (*skeleton*: batteries, loads, wires, fuses, arrays with their charger, converters, the quiet law; on a build's vessel through `craft::interior` each live tick, NETWORKS-3) | the power network (met for builds); it reads only `ShipDef`'s buses, so it goes with the old craft (step E) | live |
 | `systems::crew` | 596 | D133, D138 | none (*design*: the cabin as a fluid volume, a life-support component type) | the cabin network and a life-support type | live |
 | `systems::{mod, ship}` (the 60 s lattice) | 310 | D141, D142 | none (*design*: the scheduler) | the networks' own steps carry every vessel | live |
 | `systems::{mechanisms, fins}` | 290 | D132 | none (*design*: articulated mount surfaces) | a moving joint in the build | live |
@@ -148,6 +148,7 @@ Candidates kept: `Vessel::set_warp_line` has no caller, but it is the hook for i
 | `sim::net::fluid`, `sim::net::kit` (NETWORKS) | `systems::{plumbing, plumbing_coast, coast_law}`, later `systems::crew`'s cabin |
 | `sim::net::engine` (NETWORKS) | `craft::engine`, `systems::{propulsion, exhaust}` |
 | `sim::props` (NETWORKS) | `sim::fluids`, `data/fluids.ron`, `data/propellants.ron` |
+| `sim::net::power` (NETWORKS-2, NETWORKS-3) | `systems::power` (for a build already: `craft::interior` steps it each live tick, `Interior::coast` for coasts, `Interior::unpowered` for D083's powered and dead); later `ship_os::power_guard` once loads carry priorities |
 | `craft::interior` (FLIGHT-3) | for a build, `systems::{propulsion, plumbing}` and `systems::command`'s engine commands: its islands' `net::fluid` state, engines and contents. Wired in the vessel's own code (`vessel::{ship, ship_tick, mass, ship_loads}`), never through the old `systems` modules, so their deletion does not touch it; held in `ShipDef::interior` and `ShipState::interior` until step E moves both to the vessel |
 | `craft::from_model` (FLIGHT) | nothing: the transitional bridge, itself deleted at E |
 | `systems::ascent` (FLIGHT) | the first of D145's generic programs; `ship_os`'s vehicle procedures follow it |
