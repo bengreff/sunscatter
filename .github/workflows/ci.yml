@@ -59,6 +59,10 @@ jobs:
           shared-key: game
       - name: Clippy (game)
         run: cargo clippy -p game --all-targets --locked -- -D warnings
+      # The shader tests run `cargo metadata --offline`, which needs every package in the lockfile,
+      # also those no CI target builds (ab_glyph); the rust cache prunes those (failing since 2026-12-07).
+      - name: Fetch every package
+        run: cargo fetch --locked
       - name: Tests (game)
         if: ${{ !cancelled() }}
         run: cargo test -p game --locked --no-fail-fast
