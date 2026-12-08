@@ -93,6 +93,9 @@ pub struct TurbineMap {
     /// temperature ratio its choke is taken at.
     pub a_exit: f64,
     pub theta_d: f64,
+    /// The design outlet-to-inlet pressure ratio (a first guess for the duct
+    /// after it when its gas generator lights).
+    pub ratio_d: f64,
 }
 
 /// The gas driving a turbine.
@@ -153,7 +156,15 @@ impl TurbineMap {
         let p_out = gas.p * ratio;
         let theta = 1.0 - eta * dh / cpt;
         let a_exit = mdot * sqrt_pos(gas.r * gas.t * theta) / (p_out * gamma_fn(gas.gamma));
-        Ok(TurbineMap { eta_d: eta, omega_d: omega, power_d: power, c0_d: sqrt_pos(2.0 * dh), a_exit, theta_d: theta })
+        Ok(TurbineMap {
+            eta_d: eta,
+            omega_d: omega,
+            power_d: power,
+            c0_d: sqrt_pos(2.0 * dh),
+            a_exit,
+            theta_d: theta,
+            ratio_d: ratio,
+        })
     }
 
     /// The turbine at flow `mdot` of `gas`, speed `omega`, with `p_down` (Pa)

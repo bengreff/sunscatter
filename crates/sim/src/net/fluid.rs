@@ -711,8 +711,15 @@ impl FluidNet {
                     shafts[k].inertia = inertia;
                     shafts[k].omega_d = omega;
                     // Sized below, from the gas generator at its inlet.
-                    let map =
-                        TurbineMap { eta_d: eta, omega_d: omega, power_d: power, c0_d: 0.0, a_exit: 0.0, theta_d: 1.0 };
+                    let map = TurbineMap {
+                        eta_d: eta,
+                        omega_d: omega,
+                        power_d: power,
+                        c0_d: 0.0,
+                        a_exit: 0.0,
+                        theta_d: 1.0,
+                        ratio_d: 1.0,
+                    };
                     let law = Law::Turbine { shaft: k, map, gg: usize::MAX };
                     links.push(Link { element: ei, law, ends: two()?, var: Some(n) });
                     n += 1;
@@ -1448,12 +1455,26 @@ impl FluidNet {
     }
 
     /// Lights chamber `c` now. Newton's first guess for Pc: half the lower of
-    /// its two inlets' pressures.
+    /// its two inlets' pressures. A gas generator's products start to fill
+    /// the duct after its turbine, which sat at the ambient pressure while
+    /// nothing flowed: in vacuum that is 0 Pa, where a gas's flow law has no
+    /// slope (the choked flow and the density are both proportional to the
+    /// pressure), so Newton would start on a singular column. That junction's
+    /// first guess is the turbine's design pressure ratio times the guessed
+    /// Pc (only a guess: the converged state does not depend on it).
     pub fn ignite(&self, s: &mut FluidState, c: usize) {
         s.lit[c] = Some(s.t);
         let f = self.flows(&s.x, s, Env::default(), false);
         let ch = &self.chambers[c];
-        s.x[ch.var] = 0.5 * f.hub_p[ch.inlets[0]].min(f.hub_p[ch.inlets[1]]);
+        let pc = 0.5 * f.hub_p[ch.inlets[0]].min(f.hub_p[ch.inlets[1]]);
+        s.x[ch.var] = pc;
+        for l in &self.links {
+            if let (Law::Turbine { map, gg, .. }, b) = (l.law, l.ends[1]) {
+                if let (true, Some(var)) = (gg == c && b != AMBIENT, self.hubs.get(b).and_then(|h| h.var)) {
+                    s.x[var] = s.x[var].max(map.ratio_d * pc);
+                }
+            }
+        }
     }
 
     /// The shaft (a turbopump's, D146) that element `name` (a pump or a

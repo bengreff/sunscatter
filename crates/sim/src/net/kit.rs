@@ -112,6 +112,11 @@ impl Lu {
 /// until the equilibrated residual falls (Armijo's test), so a start far
 /// from the root (flows at zero, a pump at speed) does not leap past it.
 /// Near the root the full step is always taken (quadratic convergence).
+/// The cap is 24: a cold start from rest (flows at zero against a pump at
+/// speed, into vacuum) spends 10-11 damped iterations before its quadratic
+/// ones (measured on the generic launcher's upper stage: 14 in all, past
+/// the old cap of 12); a step that converged under a lower cap is
+/// unchanged, bit for bit.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Newton {
     pub tol: f64,
@@ -123,7 +128,7 @@ pub struct Newton {
 
 impl Default for Newton {
     fn default() -> Self {
-        Newton { tol: 1e-10, cap: 12, fd: 1e-5, far: 0.5, backtracks: 30 }
+        Newton { tol: 1e-10, cap: 24, fd: 1e-5, far: 0.5, backtracks: 30 }
     }
 }
 
@@ -349,13 +354,14 @@ mod tests {
 
     /// From far away the line search keeps Newton from leaping: a residual
     /// with a laminar slope at zero (m·(|m| + 1e-3) = 4, root 2) converges
-    /// from m = 0 within the cap, which the full steps do not.
+    /// from m = 0 within 12 iterations, which the full steps do not (they
+    /// leap to about 4,000 and then only halve).
     #[test]
     fn line_search_table() {
         let f = |x: &[f64], r: &mut [f64]| r[0] = x[0] * (x[0].abs() + 1e-3) - 4.0;
-        let a = Newton::default().solve(&[0.0], &[1.0], f).unwrap();
+        let a = Newton { cap: 12, ..Newton::default() }.solve(&[0.0], &[1.0], f).unwrap();
         assert!((a.x[0] - 1.999_500_062_5).abs() < 1e-9, "{a:?}");
-        let full = Newton { far: f64::INFINITY, ..Newton::default() }.solve(&[0.0], &[1.0], f);
+        let full = Newton { far: f64::INFINITY, cap: 12, ..Newton::default() }.solve(&[0.0], &[1.0], f);
         assert!(matches!(full, Err(Failure::Cap(_))), "{full:?}");
     }
 

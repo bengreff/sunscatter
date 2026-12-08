@@ -671,3 +671,38 @@ fn a_pressure_fed_upper_stage_from_the_catalogue_burns() {
     assert!(((m0 - m1) - burned).abs() < 1e-9 * m0);
     assert!(pc > 0.7e6 && pc < 1.1e6 && out.thrust > 20e3 && out.thrust < 40e3, "{pc} {}", out.thrust);
 }
+
+/// Each of the launcher's stages starts in vacuum and free fall (no
+/// acceleration along its tanks, no ambient pressure): the start's valves
+/// open with the shaft at speed, then the chambers light and run for 1 s.
+/// Before NETWORKS-3 both failed: the upper stage's cold start took 14
+/// Newton iterations (cap 12), and the first stage's ignition met a
+/// singular column, the turbine's exhaust duct at 0 Pa (in vacuum) where a
+/// gas's flow law has no slope.
+#[test]
+fn the_launchers_stages_start_in_vacuum_and_free_fall() {
+    let env = Env { accel: 0.0, p_ambient: 0.0 };
+    for (tank, engine, pc_min) in [("s2_tank", "s2_engine", 3.0e6), ("s1_tank", "s1_engine_0", 4.0e6)] {
+        let (built, net, fnet) = launcher_island(tank);
+        let fills = loading(&built, &net, &fnet, 3.0e5);
+        let mut s = fnet.initial(0.0, &fills).unwrap();
+        let (m0, _) = fnet.totals(&s);
+        start(&built, &net, &fnet, &mut s, &[engine], env);
+        let (steps, iters) = (s.steps, s.iterations);
+        fnet.advance(&mut s, 1.0, env, &[]).unwrap_or_else(|e| panic!("{engine}: {e:?} at {} s", s.t));
+        let c = fnet.chamber(&net, &format!("{engine}/chamber")).unwrap();
+        let (pc, out) = fnet.engines(&s, env)[c];
+        let burned: f64 = s.burned.iter().map(|b| b[0] + b[1]).sum();
+        println!(
+            "{engine} in vacuum and free fall: start {:.2} iterations a step, lit {:.2}; after 1 s Pc {:.3} MPa, \
+             {:.2} kN, Isp {:.1} s",
+            iters as f64 / steps as f64,
+            (s.iterations - iters) as f64 / (s.steps - steps) as f64,
+            pc / 1e6,
+            out.thrust / 1e3,
+            out.isp
+        );
+        assert!(pc > pc_min && out.thrust > 0.0, "{engine}: Pc {pc}");
+        assert!(((m0 - fnet.totals(&s).0) - (burned + s.vented)).abs() < 1e-9 * m0);
+    }
+}

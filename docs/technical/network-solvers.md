@@ -540,7 +540,7 @@ Found by that run: the first version differed in one group, RP-1's saturation te
 
 ### 17.3 The kit (`sim::net::kit`)
 
-Dense LU with partial pivoting (ties to the lowest row; a zero pivot is an error naming its column); Newton with a forward-difference Jacobian in scaled unknowns, each row equilibrated by its largest entry, stopping when every scaled update is below 1e-10 or failing at 12 iterations; the halving rule (`halving`: a failed step redone as 2, then 4, … to depth 4); the event root (`root`: Illinois on [0, 1], fixed cap). Table tests for each.
+Dense LU with partial pivoting (ties to the lowest row; a zero pivot is an error naming its column); Newton with a forward-difference Jacobian in scaled unknowns, each row equilibrated by its largest entry, stopping when every scaled update is below 1e-10 or failing at 24 iterations (12 until NETWORKS-3: section 17.8); the halving rule (`halving`: a failed step redone as 2, then 4, … to depth 4); the event root (`root`: Illinois on [0, 1], fixed cap). Table tests for each.
 
 The finite-difference step is 1e-5 of each unknown's scale (measured: at 1e-7 and 1e-9 Newton stalled on this network's round-off, at 1e-5 every step converged in 3-4 iterations). Analytic Jacobians from the tables' own derivatives remain the plan for speed (section 2.2).
 
@@ -623,4 +623,23 @@ Measured (`net::power::tests`):
 | The same with a 0.1 Ah battery, to brownout | the 100 W load browns out first at 50.4885 s (2,525 steps, 3.01 Newton iterations a step) at 21.6001 V for a 21.6 V cut-off, SOC 0.041; then the 30 W at 51.57 s and the 60 W at 51.92 s; one call and 1/60 s chunks give the same epoch and bits |
 | The contract test | every Power model in the fixture and `data/craft_model/` (`battery`, `load`, `wire`, `port.power`) is known |
 | The generic launcher's Power network | 9 elements, 2 unknowns; the adapter's computer and IMU fed at 32.94 V (75 W); **the six engine controllers sit on islands with no battery** (0 V, off): the catalogue routes no power from the battery to the engines' power ports (PARTS) |
+
+### 17.8 A stage starts in vacuum and free fall (2026-12-07, NETWORKS-3)
+
+FOUNDATION-2 found the generic launcher's upper stage failing at once when lit in orbit ("fluid island 1: the solver failed (Cap(6.92))"), and its first stage never going live in orbit. **The cause is the vacuum, not free fall, and not unsettled propellant** (measured, each stage's island alone, 1 s after its start): at 0 m/s² and 101,325 Pa both stages start and run; at 8 m/s² and 0 Pa both fail (the upper stage before ignition, the first stage at it); at 8 m/s² and 1 kPa the upper stage still fails. Two defects, both Newton's:
+
+1. **The cold start needed more iterations than the cap.** The start opens the valves from rest against a pump already at its design speed (the stand-in start, item 9 of the brief's Open). At zero flow an orifice's law has only its laminar slope, so Newton's first update overshoots by about √(Δp/P_LAM) (a factor 50-80 here) and the line search damps it for 10-11 iterations before the quadratic ones. At sea level the chambers' back pressure made it 8 iterations; in vacuum 14 (measured), past the cap of 12. The halving rule cannot help: each sub-step starts from the same zero flows. **The cap is now 24**; a step that converged under 12 is unchanged, bit for bit (every recorded hash held).
+2. **A gas generator lit in vacuum met a singular column.** The duct after its turbine carried nothing before ignition, so it sat at the ambient pressure, 0 Pa in vacuum. There the products' density (p/RT) and the duct end's choked flow (∝ p) both vanish, so the orifice law's ṁ² ∝ p² has no slope in that pressure: Newton's update for it was 3.8e9 Pa and the line search cut the step to 1e-9 (measured). **`FluidNet::ignite` now starts that junction at the turbine's design pressure ratio (`TurbineMap::ratio_d`) times the gas generator's guessed Pc** (a first guess only; the converged state does not depend on it).
+
+Measured after the fix:
+
+| Test | Result |
+|---|---|
+| `the_launchers_stages_start_in_vacuum_and_free_fall` (each stage's island at 0 m/s² and 0 Pa: the start's 0.1 s, then lit for 1 s) | upper stage: the start 7.00 Newton iterations a step, lit 4.07; Pc 3.929 MPa, 36.62 kN, Isp 315.8 s. First stage, one engine of five lit: 6.60 and 4.20; Pc 4.870 MPa, 94.85 kN, Isp 292.7 s. Mass lost equals burned plus vented |
+| `tests/stage_start.rs`: the launcher in a 400 km orbit separates its stages by its components (the interstage's release and springs); the upper stage coasts 1 s, is lit by name and runs 3 s in 1/60 s ticks | no alarm; after 3 s Pc 3.841 MPa, 35.80 kN at 11.56 kg/s (Isp 315.7 s); Δv over a copy left coasting 17.62 m/s (thrust over its 5,943 kg times its 2.9 s lit: 17.47) |
+| The same file: the whole launcher lit in orbit | its five engines at 4.951 MPa after 1 s, no alarm |
+
+What this leaves open, for honesty:
+- **No propellant position yet.** A compartment's outlet always draws liquid, whatever the acceleration: a stage lit seconds after its first stage's burn (FLIGHT's staging) is right, as its liquids are still settled; one lit after a long coast in free fall is not, as it would first need a settling push (ullage motors or thrusters: the cold-gas thrusters on the network are next). The settling law and gas ingestion are next (the old model's `systems::plumbing::settle` and `propulsion::inlet_trouble` are the reference).
+- **The start transient is a stand-in.** With the shaft at full speed while the lines are still, the pump inlets fall below zero absolute pressure in the first steps (−85 kPa on the RP-1 pump's inlet at the upper stage's first step, measured): cavitation is not modelled. A starter component that spins the shaft up (and NPSH) replaces the instant spin.
 
