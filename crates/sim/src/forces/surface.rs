@@ -231,20 +231,28 @@ fn cube_param(i: usize) -> f64 {
 mod tests {
     use super::*;
 
+    /// The generic launcher built from the catalogue (`small-launcher`,
+    /// D147).
+    fn launcher() -> std::sync::Arc<crate::craft::Craft> {
+        crate::craft::craft_of(&crate::craft::from_model::id("small-launcher"))
+    }
+
     #[test]
     fn the_mean_continuum_area_is_the_designs_mean_drag_area() {
-        let d = crate::craft::small::rocket_ref().design();
+        let c = launcher();
+        let d = c.design();
         assert_eq!(d.surfaces.mean.cont, d.mean_drag_area);
         // Cauchy: a convex body's mean projected area is a quarter of its
-        // surface; the craft is not convex (its legs and engines shade
-        // each other and the base), so less.
+        // surface; the craft is not convex (its five engines shade each
+        // other and the base), so less.
         let surface: f64 = d.cells.iter().map(|c| c.area).sum();
         assert!(d.surfaces.mean.area < 0.25 * surface && d.surfaces.mean.area > 0.15 * surface, "{}", surface);
     }
 
     #[test]
     fn the_lookup_matches_the_bake_at_its_directions_and_is_continuous() {
-        let d = crate::craft::small::rocket_ref().design();
+        let c = launcher();
+        let d = c.design();
         let t = &d.surfaces;
         // At grid directions the cube map is an interpolation of the
         // exact rows: within a few per cent of the bake's own sums.
