@@ -1,0 +1,41 @@
+// A landing leg: a strut on a hinge, a crush core in the strut and a foot,
+// each sized from the touchdown it is designed for (part-laws 2.7): its share
+// of the landed mass arriving at the design speed, absorbed by the core over
+// its stroke. Its hinge is articulated: built hanging along its host (0),
+// it swings outward through `deploy_angle`; a deploy actuator or spring is a
+// component in its slot. Derived for the contact model: `stroke`, `crush`
+// (the core's plateau force), `stiffness` (the strut's axial), `foot_radius`.
+(
+    id: "leg.landing",
+    family: "leg",
+    version: 1,
+    shape: Leg,
+    params: [
+        (name: "length", class: Geometry, kind: Number(unit: "m", min: Fixed(0.3), max: Fixed(15.0))),
+        (name: "strut_diameter", class: Geometry, kind: Number(unit: "m", min: Fixed(0.02), max: Fixed(1.0))),
+        (name: "material", class: Geometry, kind: Material(["al-7075", "al-6061", "al-2219", "ti-6al-4v", "cfrp"])),
+        (name: "core_material", class: Geometry, kind: Material(["al-honeycomb"]), default: "al-honeycomb"),
+        // The core's crush plateau (E: 5052 honeycomb near 50 kg/m3 crushes
+        // at about 1 MPa; verify against a datasheet).
+        (name: "crush_strength", class: Geometry, kind: Number(unit: "Pa", min: Fixed(1.0e5), max: Fixed(2.0e7)), default: 1.0e6),
+        (name: "stroke", class: Geometry, kind: Number(unit: "m", min: Fixed(0.02), max: Fixed(2.0))),
+        (name: "foot_diameter", class: Geometry, kind: Number(unit: "m", min: Fixed(0.05), max: Fixed(3.0))),
+        // The designer's load case: the landed mass the legs share, how many
+        // share it, the vertical touchdown speed.
+        (name: "design_mass", class: Geometry, kind: Number(unit: "kg", min: Fixed(10.0), max: Fixed(200000.0))),
+        (name: "leg_count", class: Geometry, kind: Count(min: 3, max: 8)),
+        (name: "touchdown_speed", class: Geometry, kind: Number(unit: "m/s", min: Fixed(0.3), max: Fixed(15.0))),
+        (name: "safety_factor", class: Geometry, kind: Number(unit: "1", min: Fixed(1.1), max: Fixed(4.0)), default: 1.4),
+        (name: "min_gauge", class: Geometry, kind: Number(unit: "m", min: Fixed(0.0003), max: Fixed(0.01)), default: 0.001),
+        (name: "mount_diameter", class: Geometry, kind: Number(unit: "m", min: Fixed(0.01), max: Fixed(1.0))),
+        (name: "deploy_angle", class: Geometry, kind: Number(unit: "deg", min: Fixed(0.0), max: Fixed(180.0))),
+    ],
+    surfaces: [
+        (name: "hinge", anchor: "hinge", axis: "axis",
+         mount: Articulated(motion: Hinge, diameter: Param("mount_diameter"), range: Param("deploy_angle"), stiffness: Lit(0.0))),
+    ],
+    slots: [
+        (name: "actuator", fits: ["actuator.*", "pusher.*"], region: Volume, min: 0, max: 1),
+    ],
+    failures: [(name: "buckle", kind: Buckle)],
+)

@@ -1,0 +1,16 @@
+// A generic landing leg for a small lander (test fixture; the designer's
+// choices, E): four share 800 kg landing at 3 m/s; an aluminium strut 2 m
+// long, a 0.15 m crush stroke, a 0.3 m foot; it swings out 30 degrees.
+(
+    id: "leg-2m",
+    of: "leg.landing",
+    geometry: {
+        "length": 2.0, "strut_diameter": 0.06, "material": "al-7075", "stroke": 0.15, "foot_diameter": 0.3,
+        "design_mass": 800.0, "leg_count": 4, "touchdown_speed": 3.0, "mount_diameter": 0.05, "deploy_angle": 30.0,
+    },
+    production: (
+        fills: {
+            "actuator": [(name: "deploy", pick: Sized(of: "pusher.spring", params: {"energy": 50.0, "stroke": 0.1}))],
+        },
+    ),
+)

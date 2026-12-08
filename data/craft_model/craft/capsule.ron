@@ -1,0 +1,14 @@
+// The crewed-cabin fixture (tear-out.md 4.1): a generic three-crew capsule
+// built from the catalogue, with life support, oxygen and nitrogen, a
+// battery charged by body-mounted cells, and its parachutes (not any real
+// vehicle).
+(
+    name: "Generic three-crew capsule (catalogue)",
+    parts: [
+        (id: "cabin", design: "capsule-3crew"),
+    ],
+    joints: [],
+    groups: {
+        "capsule": (parts: ["cabin"]),
+    },
+)

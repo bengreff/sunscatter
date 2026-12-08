@@ -290,6 +290,197 @@ pub fn gimbal_block(load: f64, sf: f64, m: &Material) -> (f64, f64) {
     ((ears + cross + pins) * m.density, d)
 }
 
+/// A hinge fitting carrying `sf` times `load` (N) (part-laws 2.8): one pin
+/// in double shear through a clevis of two ears and a lug of twice an ear's
+/// thickness, each ear bearing half the load at [`LUG_BEARING`]·σu, every
+/// plate 2.5·d square less its hole (the gimbal block's proportions, E).
+/// The mass (kg) and the pin (m).
+pub fn hinge_fitting(load: f64, sf: f64, m: &Material) -> (f64, f64) {
+    let sigma = ultimate(m);
+    let d = math::sqrt_pos(2.0 * sf * load / (PI * PIN_SHEAR * sigma));
+    let t = sf * load / (2.0 * LUG_BEARING * sigma * d);
+    let plates = 4.0 * t * (6.25 * d * d - PI * d * d / 4.0);
+    let pin = PI * d * d / 4.0 * 4.0 * t;
+    ((plates + pin) * m.density, d)
+}
+
+// ---------------------------------------------------------------------------
+// Recovery, landing and crew (part-laws 3.8-3.10, 2.7-2.9).
+
+/// A parachute canopy's inflated diameter over its nominal diameter D₀
+/// (E: solid and ringsail canopies inflate to about 0.67-0.70 of D₀;
+/// Knacke, *Parachute Recovery Systems Design Manual*, NWC TP 6575, 1991).
+pub const INFLATED_RATIO: f64 = 0.7;
+
+/// One parachute's pieces (part-laws 3.8), each in kg, and its design
+/// opening load (N) and packed size (m).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Canopy {
+    pub cloth: f64,
+    pub lines: f64,
+    pub riser: f64,
+    pub bag: f64,
+    /// The design opening load, Cx·q·Cd·S₀ (reefed: times the first
+    /// stage's fraction).
+    pub load: f64,
+    /// The side of its packed cube.
+    pub side: f64,
+}
+
+impl Canopy {
+    pub fn mass(&self) -> f64 {
+        self.cloth + self.lines + self.riser + self.bag
+    }
+}
+
+/// The inputs of [`parachute`]: a canopy's design (all the designer's).
+#[derive(Clone, Copy, Debug)]
+pub struct ChuteDesign<'a> {
+    /// Nominal diameter D₀ (m): S₀ = π·D₀²/4.
+    pub d0: f64,
+    /// Drag coefficient on S₀.
+    pub cd: f64,
+    /// The highest dynamic pressure it opens at (Pa).
+    pub q: f64,
+    /// Opening-load factor Cx.
+    pub cx: f64,
+    /// The first reefed stage's fraction of the full drag area (1: none).
+    pub reef: f64,
+    pub sf: f64,
+    /// The canopy cloth's areal mass (kg/m²: the cloth the designer picks).
+    pub cloth: f64,
+    /// Suspension lines (one per gore).
+    pub lines: f64,
+    /// Suspension line length over D₀.
+    pub line_ratio: f64,
+    /// Riser length (m).
+    pub riser: f64,
+    /// Lines and riser: a cord's material (its strength on its solid area).
+    pub cord: &'a Material,
+    /// Packed density (kg/m³).
+    pub pack_density: f64,
+    /// The deployment bag's cloth (kg/m²).
+    pub bag_cloth: f64,
+}
+
+/// One parachute (part-laws 3.8): the canopy's cloth over S₀; n suspension
+/// lines, each running from the riser over the canopy to the vent (L_s +
+/// D₀/2), sized to carry its share of sf·F at the confluence angle (tan θ =
+/// [`INFLATED_RATIO`]·D₀/(2·L_s)); a riser carrying sf·F; a deployment bag
+/// round the packed canopy and lines.
+pub fn parachute(c: &ChuteDesign) -> Canopy {
+    let s0 = PI * c.d0 * c.d0 / 4.0;
+    let load = c.cx * c.q * c.cd * s0 * c.reef;
+    let ls = c.line_ratio * c.d0;
+    let half = INFLATED_RATIO * c.d0 / 2.0;
+    let cos = ls / math::sqrt_pos(ls * ls + half * half);
+    let sigma = ultimate(c.cord);
+    let line_area = c.sf * load / (c.lines * cos * sigma);
+    let lines = c.lines * line_area * c.cord.density * (ls + c.d0 / 2.0);
+    let riser = c.sf * load / sigma * c.cord.density * c.riser;
+    let cloth = s0 * c.cloth;
+    let side = math::cbrt((cloth + lines + riser) / c.pack_density);
+    let bag = 6.0 * side * side * c.bag_cloth;
+    Canopy { cloth, lines, riser, bag, load, side }
+}
+
+/// Body-mounted solar cells (part-laws 3.9): their area times the cells'
+/// areal mass (cell, coverglass and interconnects from the cell's
+/// datasheet); the substrate is the host part's wall.
+pub fn body_cells(area: f64, areal_mass: f64) -> f64 {
+    area * areal_mass
+}
+
+/// A CO₂ sorbent bed for `crew` people over `days` (part-laws 3.10): the
+/// sorbent at `rate` kg CO₂ per person per day over its `capacity` (kg CO₂
+/// per kg) times its `utilisation`, in a cubic canister of the bed's volume
+/// at `bulk_density` with a wall `t` of `case`. The sorbent (kg), the
+/// canister (kg) and its side (m).
+#[allow(clippy::too_many_arguments)]
+pub fn sorbent_bed(
+    crew: f64,
+    days: f64,
+    rate: f64,
+    capacity: f64,
+    utilisation: f64,
+    bulk_density: f64,
+    t: f64,
+    case: &Material,
+) -> (f64, f64, f64) {
+    let sorbent = crew * days * rate / (capacity * utilisation);
+    let side = math::cbrt(sorbent / bulk_density);
+    (sorbent, 6.0 * side * side * t * case.density, side)
+}
+
+/// The usable crush of a honeycomb core over its length (E: a core
+/// densifies at about 70-75 % strain).
+pub const CRUSH_USABLE: f64 = 0.7;
+
+/// One landing leg's design (part-laws 2.7): the designer's load case.
+#[derive(Clone, Copy, Debug)]
+pub struct LegDesign<'a> {
+    /// The landed mass the legs share (kg) and their count.
+    pub mass: f64,
+    pub legs: f64,
+    /// Design vertical touchdown speed (m/s).
+    pub speed: f64,
+    /// The strut's length (m) and its outer diameter (m).
+    pub length: f64,
+    pub diameter: f64,
+    /// The crush stroke along the strut (m), the core's crush strength (Pa).
+    pub stroke: f64,
+    pub crush_strength: f64,
+    pub foot_diameter: f64,
+    pub sf: f64,
+    pub gauge: f64,
+    pub strut: &'a Material,
+    pub core: &'a Material,
+}
+
+/// A landing leg's pieces (kg) and what it gives the contact model.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Leg {
+    pub strut: f64,
+    pub strut_wall: f64,
+    pub core: f64,
+    pub foot: f64,
+    pub hinge: f64,
+    /// The crush plateau force along the strut (N) and the strut's axial
+    /// stiffness (N/m).
+    pub crush: f64,
+    pub stiffness: f64,
+    pub energy: f64,
+}
+
+/// A landing leg (part-laws 2.7): each leg absorbs its share of the
+/// touchdown's kinetic energy, ½·(m/n)·v², in its crush core over the
+/// stroke s along the strut (the work along the strut: a leg's splay and its
+/// secondary struts are the geometry's, not the law's), so the plateau force
+/// is F = E/s; the core's area F/σc, its length s/[`CRUSH_USABLE`];
+/// the strut a tube of the given diameter whose wall carries sf·F against
+/// Euler buckling between pins and its compressive strength, never below
+/// gauge; the foot a disc clamped at its rim under sf·F spread over it; the
+/// hinge fitting ([`hinge_fitting`]) at sf·F.
+pub fn landing_leg(d: &LegDesign) -> Leg {
+    let energy = 0.5 * d.mass / d.legs * d.speed * d.speed;
+    let crush = energy / d.stroke;
+    let f = d.sf * crush;
+    let r = d.diameter / 2.0;
+    let sigma = ultimate(d.strut);
+    // I = π·r³·t for a thin tube: Euler π²EI/L² ≥ f.
+    let euler = f * d.length * d.length / (PI * PI * PI * d.strut.modulus * r * r * r);
+    let strength = f / (TAU * r * sigma);
+    let t = euler.max(strength).max(d.gauge);
+    let strut = TAU * r * t * d.length * d.strut.density;
+    let core = crush / d.crush_strength * d.stroke / CRUSH_USABLE * d.core.density;
+    let a = d.foot_diameter / 2.0;
+    let pad = clamped_plate(f / (PI * a * a), a, 1.0, sigma).max(d.gauge);
+    let foot = PI * a * a * pad * d.strut.density;
+    let hinge = hinge_fitting(crush, d.sf, d.strut).0;
+    let stiffness = d.strut.modulus * TAU * r * t / d.length;
+    Leg { strut, strut_wall: t, core, foot, hinge, crush, stiffness, energy }
+}
+
 // ---------------------------------------------------------------------------
 // Stiffening (part-laws 2.6): stringers, ring frames, weld lands.
 
@@ -519,6 +710,15 @@ pub enum Law {
     /// A gimbal block: a cross, pins in double shear, lugs in bearing
     /// (part-laws 4.8).
     GimbalBlock,
+    /// A parachute, or a cluster of them: cloth, lines, riser and bag by
+    /// its opening load (part-laws 3.8).
+    Parachute,
+    /// Body-mounted solar cells: area times the cells' areal mass
+    /// (part-laws 3.9).
+    BodyCells,
+    /// A CO₂ sorbent bed for a crew over a mission, in its canister
+    /// (part-laws 3.10).
+    SorbentBed,
 }
 
 impl Law {
@@ -574,9 +774,38 @@ impl Law {
             Law::Harness => {
                 &["pairs", "length", "conductor_area", "insulation_thickness", "resistivity", "conductor", "insulation"]
             }
-            Law::HydraulicActuator => &["force", "stroke", "supply_pressure", "material", "safety_factor", "min_gauge"],
+            Law::HydraulicActuator => {
+                &["force", "stroke", "speed", "supply_pressure", "material", "safety_factor", "min_gauge"]
+            }
             Law::ElectromechanicalActuator => &["force", "stroke", "speed", "material", "safety_factor", "min_gauge"],
             Law::GimbalBlock => &["load", "material", "safety_factor"],
+            Law::Parachute => &[
+                "count",
+                "diameter",
+                "cd",
+                "deploy_max_q",
+                "opening_factor",
+                "reef_fraction",
+                "safety_factor",
+                "cloth_areal_mass",
+                "lines",
+                "line_ratio",
+                "riser_length",
+                "cord",
+                "pack_density",
+                "bag_areal_mass",
+            ],
+            Law::BodyCells => &["area", "cell_areal_mass"],
+            Law::SorbentBed => &[
+                "crew",
+                "days",
+                "co2_rate",
+                "sorbent_capacity",
+                "utilisation",
+                "bulk_density",
+                "case_wall",
+                "case_material",
+            ],
         }
     }
 
@@ -590,9 +819,12 @@ impl Law {
             Law::PumpPower => &["shaft_power", "ox_power", "fuel_power"],
             Law::GasGenerator => &["radius", "length", "wall"],
             Law::Harness => &["resistance"],
-            Law::HydraulicActuator => &["bore", "length"],
+            Law::HydraulicActuator => &["bore", "length", "flow"],
             Law::ElectromechanicalActuator => &["motor_power"],
             Law::GimbalBlock => &["pin"],
+            Law::Parachute => &["cd_area", "max_load", "design_load", "side"],
+            Law::BodyCells => &[],
+            Law::SorbentBed => &["sorbent", "side"],
         }
     }
 
@@ -609,6 +841,9 @@ impl Law {
             Law::HydraulicActuator => "hydraulic actuator barrel, caps and rod (part-laws 4.7)",
             Law::ElectromechanicalActuator => "electromechanical actuator screw, nut and motor (part-laws 4.7)",
             Law::GimbalBlock => "gimbal cross, pins and lugs (part-laws 4.8)",
+            Law::Parachute => "parachute cloth, lines, riser and bag by opening load (part-laws 3.8)",
+            Law::BodyCells => "solar cells by area (part-laws 3.9)",
+            Law::SorbentBed => "CO2 sorbent by crew-days, and its canister (part-laws 3.10)",
         }
     }
 
@@ -712,6 +947,7 @@ impl Law {
             Law::Harness | Law::HydraulicActuator | Law::ElectromechanicalActuator | Law::GimbalBlock => {
                 self.mechanism(v, materials, &mut out)?
             }
+            Law::Parachute | Law::BodyCells | Law::SorbentBed => self.recovery(v, materials, &mut out)?,
         };
         Ok((mass, out))
     }
@@ -747,6 +983,8 @@ impl Law {
                 );
                 out.insert("bore".into(), Value::Num(bore));
                 out.insert("length".into(), Value::Num(length));
+                // The servovalve's flow at the rated no-load speed (m³/s).
+                out.insert("flow".into(), Value::Num(PI * bore * bore * n("speed")?));
                 mass
             }
             Law::ElectromechanicalActuator => {
@@ -767,6 +1005,56 @@ impl Law {
                 mass
             }
             _ => return Err(format!("{} is not a mechanism law", self.name())),
+        })
+    }
+
+    /// The parachute, solar-cell and life-support laws (part-laws 3.8-3.10).
+    fn recovery(self, v: &Params, materials: &Materials, out: &mut Params) -> Result<f64, String> {
+        let n = |k: &str| num(v, k);
+        let mat =
+            |k: &str| v.get(k).and_then(Value::text).ok_or(format!("needs a material {k}")).map(|id| materials.get(id));
+        Ok(match self {
+            Law::Parachute => {
+                let count = n("count")?;
+                let c = parachute(&ChuteDesign {
+                    d0: n("diameter")?,
+                    cd: n("cd")?,
+                    q: n("deploy_max_q")?,
+                    cx: n("opening_factor")?,
+                    reef: n("reef_fraction")?,
+                    sf: n("safety_factor")?,
+                    cloth: n("cloth_areal_mass")?,
+                    lines: n("lines")?,
+                    line_ratio: n("line_ratio")?,
+                    riser: n("riser_length")?,
+                    cord: mat("cord")??,
+                    pack_density: n("pack_density")?,
+                    bag_cloth: n("bag_areal_mass")?,
+                });
+                let d0 = n("diameter")?;
+                out.insert("cd_area".into(), Value::Num(count * n("cd")? * PI * d0 * d0 / 4.0));
+                out.insert("design_load".into(), Value::Num(count * c.load));
+                out.insert("max_load".into(), Value::Num(count * n("safety_factor")? * c.load));
+                out.insert("side".into(), Value::Num(c.side * math::cbrt(count)));
+                count * c.mass()
+            }
+            Law::BodyCells => body_cells(n("area")?, n("cell_areal_mass")?),
+            Law::SorbentBed => {
+                let (sorbent, case, side) = sorbent_bed(
+                    n("crew")?,
+                    n("days")?,
+                    n("co2_rate")?,
+                    n("sorbent_capacity")?,
+                    n("utilisation")?,
+                    n("bulk_density")?,
+                    n("case_wall")?,
+                    mat("case_material")??,
+                );
+                out.insert("sorbent".into(), Value::Num(sorbent));
+                out.insert("side".into(), Value::Num(side));
+                sorbent + case
+            }
+            _ => return Err(format!("{} is not a recovery or crew law", self.name())),
         })
     }
 }
@@ -1045,6 +1333,43 @@ mod tests {
             + PI * d * d / 2.0 * (2.0 * d + 2.0 * tl))
             * ti.density;
         assert!(close(pin, d, 1e-12) && close(gmass, want, 1e-9), "{gmass} {want}");
+    }
+
+    /// A landing leg by hand (part-laws 2.7): Euler governs a long thin
+    /// strut, its compressive strength a short one; the hinge's pin in
+    /// double shear.
+    #[test]
+    fn legs_and_hinges() {
+        let m = materials();
+        let (al, core) = (m.get("al-7075").unwrap(), m.get("al-honeycomb").unwrap());
+        let design = |length: f64| LegDesign {
+            mass: 4000.0,
+            legs: 4.0,
+            speed: 4.0,
+            length,
+            diameter: 0.05,
+            stroke: 0.2,
+            crush_strength: 1.0e6,
+            foot_diameter: 0.4,
+            sf: 1.4,
+            gauge: 0.0005,
+            strut: al,
+            core,
+        };
+        let crush = 0.5 * 1000.0 * 16.0 / 0.2;
+        let long = landing_leg(&design(4.0));
+        let euler = 1.4 * crush * 16.0 / (PI.powi(3) * al.modulus * 0.025f64.powi(3));
+        assert!(close(long.crush, crush, 1e-12) && close(long.strut_wall, euler, 1e-12), "{}", long.strut_wall);
+        assert!(close(long.strut, TAU * 0.025 * euler * 4.0 * al.density, 1e-12));
+        assert!(close(long.stiffness, al.modulus * TAU * 0.025 * euler / 4.0, 1e-12));
+        let short = landing_leg(&design(0.3));
+        let strength = 1.4 * crush / (TAU * 0.025 * ultimate(al));
+        assert!(close(short.strut_wall, strength, 1e-12), "a short strut by its strength");
+        let (hm, pin) = hinge_fitting(1.0e4, 1.5, al);
+        let d = (2.0 * 1.5 * 1.0e4 / (PI * 0.577 * ultimate(al))).sqrt();
+        let t = 1.5 * 1.0e4 / (2.0 * 1.5 * ultimate(al) * d);
+        assert!(close(pin, d, 1e-12));
+        assert!(close(hm, (4.0 * t * (6.25 * d * d - PI * d * d / 4.0) + PI * d * d * t) * al.density, 1e-12));
     }
 
     /// Stiffening by hand: Farrar's smeared panel, Shanley's ring and its

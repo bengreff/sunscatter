@@ -1,0 +1,34 @@
+// Open-loop life support's carbon dioxide removal: a sorbent bed sized for
+// its crew and days, in its canister, with the cabin fan as a load (the
+// oxygen and nitrogen are bottles in the cabin's own slots). Its mass by
+// law (part-laws 3.10): crew x days x the CO2 each breathes out, over the
+// sorbent's capacity at its utilisation; the canister a box of the bed's
+// volume. The scrubbing itself is not on the fluid network yet (a
+// `scrubber` model for NETWORKS).
+(
+    id: "life_support.sorbent",
+    family: "life_support",
+    version: 1,
+    make: Parametric,
+    params: [
+        (name: "crew", class: Geometry, kind: Count(min: 1, max: 12)),
+        (name: "days", class: Geometry, kind: Number(unit: "d", min: Fixed(0.05), max: Fixed(90.0))),
+        // P: NASA's Baseline Values and Assumptions Document (NASA/TP-2015-218570),
+        // a crew member's nominal CO2 output, 1.04 kg per day.
+        (name: "co2_rate", class: Geometry, kind: Number(unit: "kg/d", min: Fixed(0.5), max: Fixed(2.0)), default: 1.04),
+        // D: lithium hydroxide, 2 LiOH + CO2 -> Li2CO3 + H2O, 44.01 / 47.90.
+        (name: "sorbent_capacity", class: Geometry, kind: Number(unit: "kg/kg", min: Fixed(0.1), max: Fixed(1.0)), default: 0.919),
+        // E: a bed is changed before it is spent.
+        (name: "utilisation", class: Geometry, kind: Number(unit: "1", min: Fixed(0.3), max: Fixed(1.0)), default: 0.75),
+        // E: granular LiOH.
+        (name: "bulk_density", class: Geometry, kind: Number(unit: "kg/m3", min: Fixed(200.0), max: Fixed(1500.0)), default: 450.0),
+        (name: "case_wall", class: Geometry, kind: Number(unit: "m", min: Fixed(0.0003), max: Fixed(0.005)), default: 0.0008),
+        (name: "case_material", class: Geometry, kind: Material(["al-6061", "al-7075", "stainless-301"]), default: "al-6061"),
+        // The fan's draw.
+        (name: "power", class: Geometry, kind: Number(unit: "W", min: Fixed(1.0), max: Fixed(2000.0))),
+    ],
+    envelope: Box(x: Param("side"), y: Param("side"), z: Param("side")),
+    mass: Law(SorbentBed),
+    elements: [(name: "fan", domain: Power, role: Node, model: "load", terminals: ["in"])],
+    failures: [(name: "spent", kind: Fatigue)],
+)

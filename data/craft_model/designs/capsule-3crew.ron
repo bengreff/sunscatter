@@ -1,0 +1,73 @@
+// A generic three-crew capsule for five days (test fixture, tear-out 4.1;
+// not any real vehicle): a conical aluminium pressure shell at a sea-level
+// cabin's pressure, open-loop life support (a LiOH bed and its fan, oxygen
+// and nitrogen bottles through regulators into the cabin), a battery charged
+// by four body-mounted cell panels, a flight computer, IMU and radio, two
+// drogues and three reefed mains. Every number is the designer's (E).
+(
+    id: "capsule-3crew",
+    of: "cabin.pressurised",
+    geometry: {
+        "bottom_diameter": 2.0, "top_diameter": 1.0, "length": 1.6, "dome_ratio": 0.5, "material": "al-2219",
+        "design_pressure": 1.013e5, "safety_factor": 2.0, "design_load": 5.0e4, "min_gauge": 0.0012,
+    },
+    production: (
+        fills: {
+            "life_support": [(name: "scrubber", pick: Sized(of: "life_support.sorbent", params: {"crew": 3, "days": 5.0, "power": 40.0}))],
+            // Oxygen for three at about 0.84 kg a day each for five days and a
+            // cabin's nitrogen twice (E).
+            "bottles": [
+                (name: "o2", pick: Sized(of: "bottle.pressurant", params: {"volume": 0.05, "pressure": 2.0e7, "construction": "metal", "shell": "ti-6al-4v", "gas": "O2"})),
+                (name: "n2", pick: Sized(of: "bottle.pressurant", params: {"volume": 0.03, "pressure": 2.0e7, "construction": "metal", "shell": "ti-6al-4v", "gas": "N2"})),
+            ],
+            "regulators": [
+                (name: "o2_reg", pick: Sized(of: "regulator.gas", params: {"set_pressure": 1.0e5, "inlet_pressure": 2.0e7, "cda": 1.0e-6, "mass": 0.5})),
+                (name: "n2_reg", pick: Sized(of: "regulator.gas", params: {"set_pressure": 1.0e5, "inlet_pressure": 2.0e7, "cda": 1.0e-6, "mass": 0.5})),
+            ],
+            "batteries": [(name: "battery", pick: Design("battery-ves16-8s4p"))],
+            "power": [(name: "pdu", pick: Design("pdu-300W"))],
+            "harness": [(name: "harness", pick: Sized(of: "harness.wire", params: {"length": 3.0, "pairs": 2}))],
+            "computer": [(name: "computer", pick: Design("fc-triple"))],
+            "sensors": [(name: "imu", pick: Design("imu-tactical"))],
+            "radios": [(name: "radio", pick: Design("radio-s-transceiver"))],
+            "parachutes": [
+                (name: "drogues", pick: Sized(of: "parachute.canopy", params: {
+                    "role": "drogue", "count": 2, "diameter": 2.0, "cd": 0.55, "deploy_max_q": 8000.0,
+                    "cloth_areal_mass": 0.076, "lines": 20, "line_ratio": 1.5, "riser_length": 5.0, "cord": "kevlar-29-cord",
+                    "deploy_height": 7000.0,
+                }), at: (pos: (0.0, 0.0, 2.1), dir: (0.0, 0.0, 1.0))),
+                (name: "mains", pick: Sized(of: "parachute.canopy", params: {
+                    "role": "main", "count": 3, "diameter": 15.0, "cd": 0.8, "deploy_max_q": 1500.0, "reef_fraction": 0.12,
+                    "reef_time": 6.0, "cloth_areal_mass": 0.037, "lines": 48, "line_ratio": 1.15, "riser_length": 3.0,
+                    "deploy_height": 3000.0,
+                }), at: (pos: (0.0, 0.0, 2.1), dir: (0.0, 0.0, 1.0))),
+            ],
+            "arrays": [
+                (name: "cells_px", pick: Sized(of: "array.body_cells", params: {"area": 0.5}), at: (pos: (0.75, 0.0, 1.2), dir: (1.0, 0.0, 0.0))),
+                (name: "cells_py", pick: Sized(of: "array.body_cells", params: {"area": 0.5}), at: (pos: (0.0, 0.75, 1.2), dir: (0.0, 1.0, 0.0))),
+                (name: "cells_nx", pick: Sized(of: "array.body_cells", params: {"area": 0.5}), at: (pos: (-0.75, 0.0, 1.2), dir: (-1.0, 0.0, 0.0))),
+                (name: "cells_ny", pick: Sized(of: "array.body_cells", params: {"area": 0.5}), at: (pos: (0.0, -0.75, 1.2), dir: (0.0, -1.0, 0.0))),
+            ],
+        },
+        routes: [
+            ("o2:bottle.port", "o2_reg:regulator.in"),
+            ("o2_reg:regulator.out", "cabin.supply"),
+            ("n2:bottle.port", "n2_reg:regulator.in"),
+            ("n2_reg:regulator.out", "cabin.supply"),
+            ("battery:battery.out", "pdu:bus.in"),
+            ("cells_px:array.out", "battery:battery.out"),
+            ("cells_py:array.out", "battery:battery.out"),
+            ("cells_nx:array.out", "battery:battery.out"),
+            ("cells_ny:array.out", "battery:battery.out"),
+            ("pdu:bus.in", "harness:wire.a"),
+            ("harness:wire.b", "computer:power.in"),
+            ("harness:wire.b", "imu:power.in"),
+            ("harness:wire.b", "radio:power.in"),
+            ("harness:wire.b", "scrubber:fan.in"),
+            ("computer:bus.port", "imu:out.bus"),
+            ("computer:bus.port", "radio:link.bus"),
+            ("computer:bus.port", "drogues:deploy.bus"),
+            ("computer:bus.port", "mains:deploy.bus"),
+        ],
+    ),
+)

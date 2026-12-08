@@ -53,6 +53,16 @@ pub enum Builder {
     /// the chamber pressure and each layer's temperature; a radiative
     /// extension by its area and areal mass; the injector plate and dome.
     LiquidEngine,
+    /// A flat rectangular plate of a given thickness (part-laws 2.9): a test
+    /// part, a deck, a panel.
+    Plate,
+    /// A crew cabin: a pressure shell (a cylinder or cone frustum between
+    /// two ellipsoidal heads, inside skirts), its walls from the cabin's
+    /// design pressure, its air a gas volume (part-laws 2.8).
+    Cabin,
+    /// A landing leg: a strut on a hinge with a crush core and a foot, each
+    /// sized from the touchdown it is designed for (part-laws 2.7).
+    Leg,
 }
 
 /// The parameters of [`Builder::LiquidEngine`].
@@ -146,6 +156,32 @@ impl Builder {
             ],
             Builder::MassSimulator => &["diameter", "height", "mass"],
             Builder::LiquidEngine => LIQUID_ENGINE,
+            Builder::Plate => &["length", "width", "thickness", "material"],
+            Builder::Cabin => &[
+                "bottom_diameter",
+                "top_diameter",
+                "length",
+                "dome_ratio",
+                "material",
+                "design_pressure",
+                "design_load",
+                "safety_factor",
+                "min_gauge",
+            ],
+            Builder::Leg => &[
+                "length",
+                "strut_diameter",
+                "material",
+                "core_material",
+                "crush_strength",
+                "stroke",
+                "foot_diameter",
+                "design_mass",
+                "leg_count",
+                "touchdown_speed",
+                "safety_factor",
+                "min_gauge",
+            ],
         }
     }
 
@@ -153,6 +189,9 @@ impl Builder {
     pub fn outputs(self) -> &'static [&'static str] {
         match self {
             Builder::Tank | Builder::Engine | Builder::MassSimulator => &[],
+            Builder::Plate => &["area"],
+            Builder::Cabin => &["length_overall", "barrel_wall", "dome_wall", "skirt_wall", "cabin_volume"],
+            Builder::Leg => &["stroke", "crush", "stiffness", "foot_radius", "strut_wall", "energy"],
             Builder::PropellantTank => &["length", "barrel_wall", "dome_wall", "skirt_wall", "bulkhead_wall"],
             Builder::Shell => &["wall"],
             Builder::FairingHalf => &["length", "areal_mass", "face", "core"],
@@ -181,6 +220,9 @@ impl Builder {
             Builder::FairingHalf => fairing_half(v, materials),
             Builder::MassSimulator => mass_simulator(v),
             Builder::LiquidEngine => liquid_engine(v, materials),
+            Builder::Plate => plate(v, materials),
+            Builder::Cabin => cabin(v, materials),
+            Builder::Leg => leg(v, materials),
         }
     }
 }
@@ -593,6 +635,18 @@ fn shell(v: &Params, materials: &Materials) -> Result<Shaped, String> {
             anchors.insert(format!("fairing.{i}"), Frame { pos: DVec3::ZERO, normal: DVec3::Z, roll });
         }
     }
+    if let Some(Value::Num(n)) = v.get("leg_count") {
+        // Landing-leg hinges round the bottom ring (or a circle and station
+        // the type gives), facing out, their roll up the stack.
+        let n = *n as usize;
+        let rc = opt(v, "leg_circle").map_or(r0, |d| d / 2.0);
+        let z = v.get("leg_station").and_then(Value::num).unwrap_or(0.0);
+        for i in 0..n {
+            let a = TAU * i as f64 / n as f64;
+            let out = DVec3::new(math::cos(a), math::sin(a), 0.0);
+            anchors.insert(format!("leg.{i}"), Frame { pos: out * rc + DVec3::Z * z, normal: out, roll: DVec3::Z });
+        }
+    }
     let law = match (stiff.stringers, r0 == r1) {
         (Some(_), _) => "skin and stringers, a stringer panel (Farrar)",
         (None, true) => "cylinder buckling",
@@ -720,6 +774,184 @@ fn mass_simulator(v: &Params) -> Result<Shaped, String> {
             law: "given: a mass simulator (answer 77)".into(),
         }],
         derived: Params::new(),
+    })
+}
+
+/// A flat plate (part-laws 2.9): `length` along X, `width` along Y,
+/// `thickness` up +Z from z = 0, of `material`; its mass l·w·t·ρ.
+fn plate(v: &Params, materials: &Materials) -> Result<Shaped, String> {
+    let (l, w, t) = (num(v, "length")?, num(v, "width")?, num(v, "thickness")?);
+    let m = material(v, materials)?;
+    let mass = l * w * t * m.density;
+    Ok(Shaped {
+        primitives: vec![Primitive {
+            name: "plate".into(),
+            shape: Shape::Box { center: DVec3::Z * (t / 2.0), half: DVec3::new(l / 2.0, w / 2.0, t / 2.0) },
+            foot: false,
+            skin: Some(skin(m, t)),
+            nozzle: false,
+        }],
+        anchors: [
+            ("bottom".to_string(), frame(DVec3::ZERO, -DVec3::Z)),
+            ("top".to_string(), frame(DVec3::Z * t, DVec3::Z)),
+        ]
+        .into(),
+        shell_mass: mass,
+        volumes: BTreeMap::new(),
+        lines: vec![MassLine {
+            what: "plate".into(),
+            mass,
+            law: format!("area × {:.2} mm × density (part-laws 2.9)", t * 1e3),
+        }],
+        derived: derived(&[("area", l * w)]),
+    })
+}
+
+/// A crew cabin (part-laws 2.8): a pressure shell of a cylinder or cone
+/// frustum (`bottom_diameter` to `top_diameter`, `length` long) between two
+/// ellipsoidal heads of height k·r, inside skirts out to each head's tip (the
+/// outer shape a cylinder, a frustum and a cylinder). The barrel holds the
+/// cabin's design pressure by a cone's hoop stress at its widest end,
+/// SF·p·r/(σu·cos α); each head by 2.1's head law at its own radius; each
+/// skirt carries the design load by cylinder buckling. Frame: z = 0 at the
+/// lower skirt's end. Its air is the `cabin` volume.
+fn cabin(v: &Params, materials: &Materials) -> Result<Shaped, String> {
+    let (r0, r1) = (num(v, "bottom_diameter")? / 2.0, num(v, "top_diameter")? / 2.0);
+    let (l, k) = (num(v, "length")?, num(v, "dome_ratio")?);
+    let m = material(v, materials)?;
+    let (p, load) = (num(v, "design_pressure")?, nonneg(v, "design_load")?);
+    let (sf, gauge) = (num(v, "safety_factor")?, num(v, "min_gauge")?);
+    let sigma = laws::ultimate(m);
+    let half_angle = math::atan((r1 - r0).abs() / l);
+    let slant = math::sqrt_pos((r1 - r0) * (r1 - r0) + l * l);
+    let barrel = laws::wall(laws::hoop_thickness(p, r0.max(r1), sf, sigma) / math::cos(half_angle), 0.0, gauge);
+    let head = |r: f64| laws::wall(laws::dome_thickness(p, r, k, sf, sigma), 0.0, gauge);
+    let skirt = |r: f64| laws::wall(0.0, laws::buckling_thickness(load, r, m.modulus, sf, 0.0), gauge);
+    let (h0, h1, s0, s1) = (head(r0), head(r1), skirt(r0), skirt(r1));
+    let rho = m.density;
+    let lines = vec![
+        sized("barrel", PI * (r0 + r1) * slant * barrel.t * rho, barrel, "cone hoop at its widest"),
+        sized("lower head", dome_area(r0, k * r0) * h0.t * rho, h0, "ellipsoidal head"),
+        sized("upper head", dome_area(r1, k * r1) * h1.t * rho, h1, "ellipsoidal head"),
+        sized("lower skirt", TAU * r0 * k * r0 * s0.t * rho, s0, "cylinder buckling"),
+        sized("upper skirt", TAU * r1 * k * r1 * s1.t * rho, s1, "cylinder buckling"),
+    ];
+    let volume = PI * l / 3.0 * (r0 * r0 + r0 * r1 + r1 * r1) + dome_volume(r0, k * r0) + dome_volume(r1, k * r1);
+    let (z0, z1) = (k * r0, k * r0 + l);
+    let top = z1 + k * r1;
+    let barrel_shape = if r0 == r1 {
+        Shape::Cylinder { base: DVec3::Z * z0, axis: DVec3::Z * l, radius: r0 }
+    } else {
+        Shape::Frustum { base: DVec3::Z * z0, axis: DVec3::Z * l, r_base: r0, r_top: r1 }
+    };
+    let prim = |name: &str, shape, t: f64| Primitive {
+        name: name.into(),
+        shape,
+        foot: false,
+        skin: Some(skin(m, t)),
+        nozzle: false,
+    };
+    Ok(Shaped {
+        primitives: vec![
+            prim("lower skirt", Shape::Cylinder { base: DVec3::ZERO, axis: DVec3::Z * z0, radius: r0 }, s0.t),
+            prim("barrel", barrel_shape, barrel.t),
+            prim("upper skirt", Shape::Cylinder { base: DVec3::Z * z1, axis: DVec3::Z * (k * r1), radius: r1 }, s1.t),
+        ],
+        anchors: [
+            ("top".to_string(), frame(DVec3::Z * top, DVec3::Z)),
+            ("bottom".to_string(), frame(DVec3::ZERO, -DVec3::Z)),
+        ]
+        .into(),
+        shell_mass: lines.iter().map(|l| l.mass).sum(),
+        volumes: [("cabin".to_string(), volume)].into(),
+        lines,
+        derived: derived(&[
+            ("length_overall", top),
+            ("barrel_wall", barrel.t),
+            ("dome_wall", h0.t.max(h1.t)),
+            ("skirt_wall", s0.t.max(s1.t)),
+            ("cabin_volume", volume),
+        ]),
+    })
+}
+
+/// A landing leg (part-laws 2.7): its hinge at the origin, the strut down
+/// −Z to the foot at z = −`length` (stowed: hanging along its host), the
+/// foot pad below. The `hinge` anchor faces +X (towards its host's axis,
+/// roll up the leg); the `axis` anchor's normal is +Y, so a positive turn
+/// swings the foot outward (to −X).
+fn leg(v: &Params, materials: &Materials) -> Result<Shaped, String> {
+    let strut = material(v, materials)?;
+    let core = material_of(v, "core_material", materials)?;
+    let (length, diameter, foot_d) = (num(v, "length")?, num(v, "strut_diameter")?, num(v, "foot_diameter")?);
+    let g = laws::landing_leg(&laws::LegDesign {
+        mass: num(v, "design_mass")?,
+        legs: num(v, "leg_count")?,
+        speed: num(v, "touchdown_speed")?,
+        length,
+        diameter,
+        stroke: num(v, "stroke")?,
+        crush_strength: num(v, "crush_strength")?,
+        foot_diameter: foot_d,
+        sf: num(v, "safety_factor")?,
+        gauge: num(v, "min_gauge")?,
+        strut,
+        core,
+    });
+    let (r, a) = (diameter / 2.0, foot_d / 2.0);
+    // The pad is drawn a fifth of its radius deep (a drawing's choice).
+    let pad = a / 5.0;
+    let foot_base = DVec3::new(0.0, 0.0, -length - pad);
+    let lines = vec![
+        MassLine {
+            what: "strut".into(),
+            mass: g.strut,
+            law: format!("tube against Euler buckling at the crush load; {:.2} mm (part-laws 2.7)", g.strut_wall * 1e3),
+        },
+        MassLine {
+            what: "crush core".into(),
+            mass: g.core,
+            law: format!(
+                "touchdown energy {:.0} J over the stroke at the core's crush strength (part-laws 2.7)",
+                g.energy
+            ),
+        },
+        MassLine { what: "foot".into(), mass: g.foot, law: "clamped disc under the crush load (part-laws 2.7)".into() },
+        MassLine { what: "hinge".into(), mass: g.hinge, law: "pin and lugs at the crush load (part-laws 2.7)".into() },
+    ];
+    Ok(Shaped {
+        primitives: vec![
+            Primitive {
+                name: "strut".into(),
+                shape: Shape::Strut { from: DVec3::ZERO, to: DVec3::new(0.0, 0.0, -length), radius: r },
+                foot: false,
+                skin: Some(skin(strut, g.strut_wall)),
+                nozzle: false,
+            },
+            Primitive {
+                name: "foot".into(),
+                shape: Shape::Cylinder { base: foot_base, axis: DVec3::Z * pad, radius: a },
+                foot: true,
+                skin: Some(skin(strut, g.strut_wall)),
+                nozzle: false,
+            },
+        ],
+        anchors: [
+            ("hinge".to_string(), Frame { pos: DVec3::ZERO, normal: DVec3::X, roll: DVec3::Z }),
+            ("axis".to_string(), Frame { pos: DVec3::ZERO, normal: DVec3::Y, roll: DVec3::Z }),
+        ]
+        .into(),
+        shell_mass: lines.iter().map(|l| l.mass).sum(),
+        volumes: BTreeMap::new(),
+        lines,
+        derived: derived(&[
+            ("stroke", num(v, "stroke")?),
+            ("crush", g.crush),
+            ("stiffness", g.stiffness),
+            ("foot_radius", a),
+            ("strut_wall", g.strut_wall),
+            ("energy", g.energy),
+        ]),
     })
 }
 

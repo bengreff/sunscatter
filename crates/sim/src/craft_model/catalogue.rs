@@ -132,6 +132,7 @@ mod tests {
             "regulator",
             "wire",
             "radio",
+            "solar_array",
         ];
         let models = (lib.parts.values().flat_map(|t| &t.elements))
             .chain(lib.components.values().flat_map(|t| &t.elements))
@@ -491,6 +492,93 @@ mod tests {
         let payload = b.calibration.records.iter().find(|r| r.scope == Scope::Group("payload".into())).unwrap();
         assert!(close(payload.derived, 165.0) && payload.residual.abs() < 1e-9);
         assert!(b.warnings.is_empty(), "{:?}", b.warnings);
+    }
+
+    /// The catalogue fixtures the cut-over needs (tear-out.md 4.2, PARTS-4):
+    /// the capsule (a pressure cabin with life support, oxygen and nitrogen
+    /// into its air, body cells charging its battery, drogues and reefed
+    /// mains on its computer), the lander on four hinged legs, the flat
+    /// plate. Their masses by hand from part-laws 2.7-2.9 and 3.8-3.10.
+    #[test]
+    fn the_cut_over_fixtures() {
+        use crate::craft_model::mount::Motion;
+        use crate::craft_model::types::Domain;
+        let lib = library();
+        let built = |name: &str| build(&craft(name), &lib, &Levels::Sandbox).unwrap_or_else(|e| panic!("{e:#?}"));
+        let m = materials();
+        // The plate: 1 m × 1 m × 1 mm of 6061.
+        let plate = built("plate");
+        assert!(close(plate.parts[0].derived_mass, 0.001 * m.get("al-6061").unwrap().density));
+        assert_eq!(plate.parts[0].shape.derived["area"], Value::Num(1.0));
+        // The capsule's cabin: a 2 m to 1 m cone 1.6 m long between heads of
+        // half its radius; its air the frustum and both heads.
+        let cap = built("capsule");
+        let cabin = &cap.parts[0];
+        let volume = PI * 1.6 / 3.0 * (1.0 + 0.5 + 0.25) + 2.0 / 3.0 * PI * (0.5 + 0.0625);
+        assert!(close(cabin.shape.volumes["cabin"], volume), "{}", cabin.shape.volumes["cabin"]);
+        // The barrel's hoop at 1 atm and 2.0 is microns: the gauge stands.
+        let al = m.get("al-2219").unwrap();
+        let slant = (0.25f64 + 1.6 * 1.6).sqrt();
+        let barrel = cabin.shape.lines.iter().find(|l| l.what == "barrel").unwrap();
+        assert!(close(barrel.mass, PI * 1.5 * slant * 0.0012 * al.density), "{}", barrel.law);
+        let c = |n: &str| cabin.components.iter().find(|c| c.name == n).unwrap();
+        // The mains: three 15 m canopies, reefed to 12 % at 1.5 kPa.
+        let mains = c("mains");
+        let s0 = PI * 15.0 * 15.0 / 4.0;
+        let load = 1.4 * 1500.0 * 0.8 * s0 * 0.12;
+        assert!(close(mains.derived["cd_area"].num().unwrap(), 3.0 * 0.8 * s0));
+        assert!(close(mains.derived["max_load"].num().unwrap(), 3.0 * 1.6 * load));
+        let nylon = m.get("nylon-66-cord").unwrap();
+        let (ls, half): (f64, f64) = (1.15 * 15.0, 0.7 * 7.5);
+        let cos = ls / (ls * ls + half * half).sqrt();
+        let lines = 1.6 * load / (cos * ultimate(nylon)) * nylon.density * (ls + 7.5);
+        let riser = 1.6 * load / ultimate(nylon) * nylon.density * 3.0;
+        let cloth = s0 * 0.037;
+        let side = ((cloth + lines + riser) / 600.0).cbrt();
+        assert!(close(mains.mass, 3.0 * (cloth + lines + riser + 6.0 * side * side * 0.25)), "{}", mains.mass);
+        // The sorbent: three crew for five days at 1.04 kg of CO2 a day each.
+        let lioh = 3.0 * 5.0 * 1.04 / (0.919 * 0.75);
+        assert!(close(c("scrubber").derived["sorbent"].num().unwrap(), lioh));
+        assert!(close(c("cells_px").mass, 0.5 * 0.84));
+        // On the networks: the cells charge the battery that feeds the fan;
+        // the bottles feed the cabin's air; the computer fires the chutes.
+        let (power, fluids, data) =
+            (cap.network(Domain::Power), cap.network(Domain::Fluids), cap.network(Domain::Data));
+        for cells in ["cells_px", "cells_py", "cells_nx", "cells_ny"] {
+            let a = format!("cabin:{cells}/array");
+            assert!(power.connected((&a, "out"), ("cabin:scrubber/fan", "in")), "{cells}");
+        }
+        assert!(fluids.connected(("cabin:o2/bottle", "port"), ("cabin:o2_reg/regulator", "in")));
+        assert!(fluids.connected(("cabin:o2_reg/regulator", "out"), ("cabin/cabin", "supply")));
+        assert!(fluids.connected(("cabin:n2_reg/regulator", "out"), ("cabin/cabin", "supply")));
+        for chute in ["drogues", "mains"] {
+            let d = format!("cabin:{chute}/deploy");
+            assert!(data.connected(("cabin:computer/bus", "port"), (&d, "bus")), "{chute}");
+        }
+        // The lander: four legs on hinges round the thrust structure's top
+        // ring, each swinging its foot outward.
+        let lander = built("lander");
+        let thrust = lander.part("thrust").unwrap();
+        for i in 0..4 {
+            let leg = lander.part(&format!("leg_{i}")).unwrap();
+            let j = (lander.joints.iter()).position(|j| (j.a.0, j.b.0) == (thrust, leg)).unwrap();
+            let h = lander.articulation(j).expect("a hinge");
+            assert_eq!((h.motion, h.moving, h.range), (Motion::Hinge, leg, 30.0));
+            let lp = &lander.parts[leg as usize];
+            let foot = lp.pose.point(glam::DVec3::new(0.0, 0.0, -2.0));
+            let out = glam::DVec3::new(foot.x, foot.y, 0.0);
+            assert!((out.length() - 0.8).abs() < 1e-9, "{foot:?}");
+            let swung = crate::craft::place::hinge(h.point, h.axis, 30.0).point(foot);
+            assert!(glam::DVec3::new(swung.x, swung.y, 0.0).length() > 0.8 + 0.9, "{i}: {swung:?}");
+            assert!(lp.shape.primitives.iter().any(|p| p.foot), "a foot for the contact model");
+        }
+        // Each leg absorbs its quarter of 800 kg at 3 m/s over 0.15 m.
+        let lp = &lander.parts[lander.part("leg_0").unwrap() as usize];
+        let crush = 0.5 * 200.0 * 9.0 / 0.15;
+        assert!(close(lp.shape.derived["crush"].num().unwrap(), crush));
+        let core = crush / 1.0e6 * 0.15 / 0.7 * m.get("al-honeycomb").unwrap().density;
+        assert!(close(lp.shape.lines.iter().find(|l| l.what == "crush core").unwrap().mass, core));
+        assert!(lander.warnings.is_empty() && cap.warnings.is_empty(), "{:?} {:?}", lander.warnings, cap.warnings);
     }
 
     /// The composability test (brief-parts step 5; spec section 12): a

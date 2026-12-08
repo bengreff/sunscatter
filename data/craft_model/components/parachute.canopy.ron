@@ -1,0 +1,54 @@
+// A parachute, or a cluster of identical ones flown as one (D146: a packed
+// parachute is a component until deployed, then a deformable part). Its
+// mass by law (part-laws 3.8): the canopy's cloth over its nominal area
+// S0 = pi D0^2 / 4, the suspension lines (each over the canopy to the vent)
+// and the riser sized to carry the safety factor times the opening load
+// Cx q Cd S0 (reefed: times the first stage's fraction), and the deployment
+// bag round the pack. Derived for the descent model (`chute::Canopy`):
+// `cd_area` (the whole cluster's), `max_load` (the load that breaks it: the
+// safety factor times the design load) and the pack's side. The deployment
+// command (mortar or pilot, reefing cutters) is a data actuator.
+(
+    id: "parachute.canopy",
+    family: "parachute",
+    version: 1,
+    make: Parametric,
+    params: [
+        // Its job in the sequence: the descent model flies a drogue, then the mains.
+        (name: "role", class: Geometry, kind: Choice(["drogue", "main", "pilot"])),
+        (name: "count", class: Geometry, kind: Count(min: 1, max: 8), default: 1),
+        (name: "diameter", class: Geometry, kind: Number(unit: "m", min: Fixed(0.3), max: Fixed(60.0))),
+        // On S0 (E, Knacke's manual: flat circular 0.75-0.80, conical ribbon
+        // about 0.5, ringsail 0.75-0.9).
+        (name: "cd", class: Geometry, kind: Number(unit: "1", min: Fixed(0.3), max: Fixed(1.2))),
+        (name: "deploy_max_q", class: Geometry, kind: Number(unit: "Pa", min: Fixed(50.0), max: Fixed(1.0e5))),
+        // Knacke's opening-load factor Cx (E: 1.0-1.8 for infinite mass).
+        (name: "opening_factor", class: Geometry, kind: Number(unit: "1", min: Fixed(1.0), max: Fixed(2.5)), default: 1.4),
+        // One reefed stage: its fraction of the full drag area and the time
+        // from line stretch its cutters fire (1 and 0: unreefed).
+        (name: "reef_fraction", class: Geometry, kind: Number(unit: "1", min: Fixed(0.02), max: Fixed(1.0)), default: 1.0),
+        (name: "reef_time", class: Geometry, kind: Number(unit: "s", min: Fixed(0.0), max: Fixed(60.0)), default: 0.0),
+        // Knacke's canopy fill constant n, t_f = n D/V (E: about 8 for solid canopies).
+        (name: "fill_constant", class: Geometry, kind: Number(unit: "1", min: Fixed(2.0), max: Fixed(20.0)), default: 8.0),
+        // Textile members' design factor (E: Knacke's manual, 1.6-2 with seams, abrasion and fatigue).
+        (name: "safety_factor", class: Geometry, kind: Number(unit: "1", min: Fixed(1.2), max: Fixed(4.0)), default: 1.6),
+        // The cloth the designer picks (P from its specification: MIL-C-7020
+        // Type I ripstop nylon, 1.1 oz/yd2, is 0.037 kg/m2).
+        (name: "cloth_areal_mass", class: Geometry, kind: Number(unit: "kg/m2", min: Fixed(0.02), max: Fixed(0.5))),
+        (name: "lines", class: Geometry, kind: Count(min: 4, max: 256)),
+        (name: "line_ratio", class: Geometry, kind: Number(unit: "1", min: Fixed(0.6), max: Fixed(2.5)), default: 1.0),
+        (name: "riser_length", class: Geometry, kind: Number(unit: "m", min: Fixed(0.0), max: Fixed(60.0))),
+        (name: "cord", class: Geometry, kind: Material(["nylon-66-cord", "kevlar-29-cord"]), default: "nylon-66-cord"),
+        // Pressure-packed (E: about 550-700 kg/m3).
+        (name: "pack_density", class: Geometry, kind: Number(unit: "kg/m3", min: Fixed(200.0), max: Fixed(900.0)), default: 600.0),
+        // The bag's heavy nylon duck (E).
+        (name: "bag_areal_mass", class: Geometry, kind: Number(unit: "kg/m2", min: Fixed(0.05), max: Fixed(1.0)), default: 0.25),
+        // Height above the ground it opens at when armed (0: on command only).
+        (name: "deploy_height", class: Operational, kind: Number(unit: "m", min: Fixed(0.0), max: Fixed(20000.0)), default: 0.0),
+    ],
+    envelope: Box(x: Param("side"), y: Param("side"), z: Param("side")),
+    mass: Law(Parachute),
+    elements: [(name: "deploy", domain: Data, role: Node, model: "actuator", terminals: ["bus"])],
+    failures: [(name: "torn", kind: Burst)],
+    jettisonable: true,
+)

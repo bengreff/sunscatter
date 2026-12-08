@@ -1,0 +1,21 @@
+// A flat rectangular plate of a given thickness and material (part-laws
+// 2.9): a test part (radiation pressure on a known area), a deck or a panel.
+(
+    id: "plate.flat",
+    family: "plate",
+    version: 1,
+    shape: Plate,
+    params: [
+        (name: "length", class: Geometry, kind: Number(unit: "m", min: Fixed(0.01), max: Fixed(20.0))),
+        (name: "width", class: Geometry, kind: Number(unit: "m", min: Fixed(0.01), max: Fixed(20.0))),
+        (name: "thickness", class: Geometry, kind: Number(unit: "m", min: Fixed(0.0002), max: Fixed(0.2))),
+        (name: "material", class: Geometry, kind: Material(["al-6061", "al-7075", "al-2219", "ti-6al-4v", "stainless-301", "cfrp"])),
+    ],
+    surfaces: [
+        (name: "bottom", anchor: "bottom", mount: Ring(diameter: Param("width"), class: L1)),
+        (name: "top", anchor: "top", mount: Ring(diameter: Param("width"), class: L1)),
+    ],
+    slots: [
+        (name: "equipment", fits: ["computer.*", "sensor.*", "battery.*", "radio.*", "power.*", "harness.*"], region: Volume, min: 0, max: 16),
+    ],
+)

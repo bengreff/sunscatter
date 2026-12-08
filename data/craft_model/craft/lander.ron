@@ -1,0 +1,31 @@
+// The landing-stage fixture (tear-out.md 4.1): the generic upper stage on
+// four landing legs, with a payload; built from the catalogue (not any real
+// vehicle).
+(
+    name: "Generic lander on legs (catalogue)",
+    parts: [
+        (id: "thrust", design: "thrust-1.6m-1e-legs"),
+        (id: "engine", design: "engine-35kN-vac"),
+        (id: "tank", design: "tank-1.6m-cb-2m", operational: {"lower_fill": 0.5, "upper_fill": 0.5}),
+        (id: "adapter", design: "adapter-1.6m-937-rcs"),
+        (id: "payload", design: "mass-sim-150kg"),
+        (id: "leg_0", design: "leg-2m"),
+        (id: "leg_1", design: "leg-2m"),
+        (id: "leg_2", design: "leg-2m"),
+        (id: "leg_3", design: "leg-2m"),
+    ],
+    joints: [
+        (a: ("thrust", "engine.0"), b: ("engine", "mount")),
+        (a: ("thrust", "top"), b: ("tank", "bottom")),
+        (a: ("tank", "top"), b: ("adapter", "bottom")),
+        (a: ("adapter", "top"), b: ("payload", "bottom")),
+        (a: ("thrust", "leg.0"), b: ("leg_0", "hinge")),
+        (a: ("thrust", "leg.1"), b: ("leg_1", "hinge")),
+        (a: ("thrust", "leg.2"), b: ("leg_2", "hinge")),
+        (a: ("thrust", "leg.3"), b: ("leg_3", "hinge")),
+    ],
+    groups: {
+        "stage": (parts: ["thrust", "engine", "tank", "adapter", "leg_0", "leg_1", "leg_2", "leg_3"]),
+        "payload": (parts: ["payload"]),
+    },
+)

@@ -11,6 +11,10 @@
     params: [
         (name: "force", class: Geometry, kind: Number(unit: "N", min: Fixed(10.0), max: Fixed(1.0e6))),
         (name: "stroke", class: Geometry, kind: Number(unit: "m", min: Fixed(0.005), max: Fixed(1.0))),
+        // Its rated no-load speed (m/s; the servovalve's flow is the piston's
+        // area times it, derived `flow`). E default: TVC servoactuators of
+        // launchers run about 0.1-0.3 m/s no-load (the low end).
+        (name: "speed", class: Geometry, kind: Number(unit: "m/s", min: Fixed(0.01), max: Fixed(1.0)), default: 0.1),
         (name: "supply_pressure", class: Geometry,
          kind: Number(unit: "Pa", min: Fixed(1.0e6), max: ByLevel(field: "F5", table: [(0.0, 2.1e7), (1.0, 2.8e7), (3.0, 3.5e7)]))),
         (name: "material", class: Geometry, kind: Material(["al-7075", "al-6061", "ti-6al-4v", "stainless-301"]), default: "al-7075"),

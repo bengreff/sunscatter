@@ -1,0 +1,26 @@
+// Solar cells bonded to a part's wall (body-mounted): an area of cells
+// facing the way the fill's `at` says, on the power network as a
+// `solar_array` (area, efficiency). Its mass by law (part-laws 3.9): the
+// area times the cells' areal mass (cell, coverglass, interconnects: the
+// cell's datasheet, P); the substrate is the host's wall.
+(
+    id: "array.body_cells",
+    family: "array",
+    version: 1,
+    make: Parametric,
+    params: [
+        (name: "area", class: Geometry, kind: Number(unit: "m2", min: Fixed(0.005), max: Fixed(200.0))),
+        // Triple-junction GaAs with coverglass about 0.84 kg/m2 (Spectrolab
+        // XTJ Prime class, P: `materials.ron`'s solar-cells finish).
+        (name: "cell_areal_mass", class: Geometry, kind: Number(unit: "kg/m2", min: Fixed(0.1), max: Fixed(3.0)), default: 0.84),
+        // At beginning of life, 28 C (E by level: silicon about 0.14 in 1960,
+        // triple junction about 0.30 now).
+        (name: "efficiency", class: Geometry,
+         kind: Number(unit: "1", min: Fixed(0.05), max: ByLevel(field: "F4", table: [(0.0, 0.14), (1.0, 0.18), (2.0, 0.27), (3.0, 0.32)])),
+         default: 0.28),
+    ],
+    envelope: Box(x: Lit(0.3), y: Lit(0.3), z: Lit(0.005)),
+    mass: Law(BodyCells),
+    elements: [(name: "array", domain: Power, role: Node, model: "solar_array", terminals: ["out"])],
+    failures: [(name: "degraded", kind: Fatigue)],
+)

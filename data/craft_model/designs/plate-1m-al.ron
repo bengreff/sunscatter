@@ -1,0 +1,7 @@
+// A 1 m square aluminium plate 1 mm thick (a test part: radiation pressure
+// on a known area).
+(
+    id: "plate-1m-al",
+    of: "plate.flat",
+    geometry: {"length": 1.0, "width": 1.0, "thickness": 0.001, "material": "al-6061"},
+)

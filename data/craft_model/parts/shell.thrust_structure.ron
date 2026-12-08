@@ -43,6 +43,14 @@
         // slot) from the bay's battery and distribution unit to every
         // engine mount's power port.
         (name: "power_bus", class: Geometry, kind: Choice(["none", "harness"]), default: "none"),
+        // Landing legs: hinges evenly round a circle (0: the bottom ring's)
+        // at a station above the bottom face, each an articulated hinge
+        // taking a leg's (the leg's side gives the axis and its range).
+        (name: "leg_count", class: Geometry, kind: Count(min: 0, max: 8), default: 0),
+        (name: "leg_circle", class: Geometry, kind: Number(unit: "m", min: Fixed(0.0), max: Fixed(12.0)), default: 0.0),
+        (name: "leg_station", class: Geometry, kind: Number(unit: "m", min: Fixed(0.0), max: Fixed(10.0)), default: 0.0),
+        (name: "leg_mount_diameter", class: Geometry, kind: Number(unit: "m", min: Fixed(0.01), max: Fixed(1.0)), default: 0.05),
+        (name: "leg_range", class: Geometry, kind: Number(unit: "deg", min: Fixed(0.0), max: Fixed(180.0)), default: 0.0),
     ],
     surfaces: [
         (name: "top", anchor: "top", mount: Ring(diameter: Param("top_diameter"), class: L2), ports: [
@@ -66,6 +74,8 @@
             (name: "power", kind: Power, medium: Lit("28V"), clock_deg: 90.0, offset: Lit(0.15), terminal: "harness:wire.b",
              when: (param: "power_bus", is: ["harness"])),
         ]),
+        (name: "leg", anchor: "leg", each: true,
+         mount: Articulated(motion: Hinge, diameter: Param("leg_mount_diameter"), range: Param("leg_range"), stiffness: Lit(0.0))),
     ],
     slots: [
         (name: "ox_feed", fits: ["line.*"], region: Volume, min: 1, max: 1),

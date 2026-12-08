@@ -1,0 +1,8 @@
+// A flat plate alone (a test craft: radiation pressure and drag on a known
+// area, `limbo_physics`).
+(
+    name: "Flat plate 1 m (catalogue)",
+    parts: [(id: "plate", design: "plate-1m-al")],
+    joints: [],
+    groups: {"plate": (parts: ["plate"])},
+)

@@ -1,0 +1,29 @@
+// The upper stage's thrust structure with four landing-leg hinges on its
+// top ring (the lander fixture; the designer's choices, E).
+(
+    id: "thrust-1.6m-1e-legs",
+    of: "shell.thrust_structure",
+    geometry: {
+        "bottom_diameter": 1.6, "top_diameter": 1.6, "length": 0.4, "material": "al-7075",
+        "design_load": 3.5e5, "safety_factor": 1.4, "min_gauge": 0.0012,
+        "engine_count": 1, "centre_engines": 1, "engine_mount_diameter": 0.4,
+        "oxidizer": "LOX", "fuel": "RP-1", "engine_mounts": "gimbal", "gimbal_range": 5.0, "power_bus": "harness",
+        "leg_count": 4, "leg_station": 0.4, "leg_range": 30.0,
+    },
+    production: (
+        fills: {
+            "ox_feed": [(name: "lox_feed", pick: Sized(of: "line.tube", params: {"diameter": 0.05, "length": 0.5, "pressure": 3.0e5}))],
+            "fuel_feed": [(name: "rp1_feed", pick: Sized(of: "line.tube", params: {"diameter": 0.04, "length": 0.5, "pressure": 3.0e5}))],
+            // The engine bay's power: a battery, a distribution unit, one
+            // harness to its engine (a bundle of 1 m, the designer's until
+            // routing gives it).
+            "batteries": [(name: "battery", pick: Design("battery-ves16-8s2p"))],
+            "power": [(name: "pdu", pick: Design("pdu-300W"))],
+            "harness": [(name: "harness", pick: Sized(of: "harness.wire", params: {"length": 1.0, "pairs": 2}))],
+        },
+        routes: [
+            ("battery:battery.out", "pdu:bus.in"),
+            ("pdu:bus.in", "harness:wire.a"),
+        ],
+    ),
+)

@@ -1,0 +1,53 @@
+// A crew cabin: a pressure shell (a cylinder or a cone frustum between two
+// ellipsoidal heads, inside skirts), its walls from the cabin's design
+// pressure and safety factor, its skirts from the load it carries (part-laws
+// 2.8). Its air is a gas volume on the fluid network. Life support, oxygen
+// and nitrogen bottles with their regulators, batteries, avionics, solar
+// cells on its wall and its parachutes are components in its slots. Not
+// yet: seats, windows, the hatch, a heat shield (its own part, D146).
+(
+    id: "cabin.pressurised",
+    family: "cabin",
+    version: 1,
+    shape: Cabin,
+    params: [
+        (name: "bottom_diameter", class: Geometry, kind: Number(unit: "m", min: Fixed(0.5), max: Fixed(6.0))),
+        (name: "top_diameter", class: Geometry, kind: Number(unit: "m", min: Fixed(0.3), max: Fixed(6.0))),
+        (name: "length", class: Geometry, kind: Number(unit: "m", min: Fixed(0.3), max: Fixed(10.0))),
+        (name: "dome_ratio", class: Geometry, kind: Number(unit: "1", min: Fixed(0.3), max: Fixed(1.0)), default: 0.5),
+        (name: "material", class: Geometry, kind: Material(["al-2219", "al-li-2195", "al-li-2198", "al-6061", "al-7075", "ti-6al-4v"])),
+        // The cabin's design pressure (E: a sea-level cabin's 101 kPa, a
+        // pure-oxygen cabin's 34 kPa) and a crewed vessel's ultimate factor
+        // (E: 2.0, above the 1.4 of unmanned structure).
+        (name: "design_pressure", class: Geometry, kind: Number(unit: "Pa", min: Fixed(2.0e4), max: Fixed(2.0e5))),
+        (name: "safety_factor", class: Geometry, kind: Number(unit: "1", min: Fixed(1.1), max: Fixed(4.0)), default: 2.0),
+        (name: "design_load", class: Geometry, kind: Number(unit: "N", min: Fixed(0.0), max: Fixed(2.0e7)), default: 0.0),
+        (name: "min_gauge", class: Geometry,
+         kind: Number(unit: "m", min: ByLevel(field: "F6", table: [(0.0, 0.0015), (1.0, 0.001), (2.0, 0.0008), (3.0, 0.0005)]), max: Fixed(0.01)),
+         default: 0.0012),
+        // The air it holds at launch (operational).
+        (name: "pressure", class: Operational, kind: Number(unit: "Pa", min: Fixed(0.0), max: Fixed(2.0e5)), default: 1.013e5),
+    ],
+    surfaces: [
+        (name: "top", anchor: "top", mount: Ring(diameter: Param("top_diameter"), class: L2)),
+        (name: "bottom", anchor: "bottom", mount: Ring(diameter: Param("bottom_diameter"), class: L2)),
+    ],
+    slots: [
+        (name: "life_support", fits: ["life_support.*"], region: Volume, min: 0, max: 4),
+        (name: "bottles", fits: ["bottle.*"], region: Volume, min: 0, max: 8),
+        (name: "regulators", fits: ["regulator.*", "valve.*"], region: Volume, min: 0, max: 8),
+        (name: "batteries", fits: ["battery.*"], region: Volume, min: 0, max: 8),
+        (name: "power", fits: ["power.*"], region: Volume, min: 0, max: 4),
+        (name: "harness", fits: ["harness.*"], region: Volume, min: 0, max: 8),
+        (name: "computer", fits: ["computer.*"], region: Volume, min: 0, max: 3),
+        (name: "sensors", fits: ["sensor.*"], region: Volume, min: 0, max: 12),
+        (name: "radios", fits: ["radio.*"], region: Volume, min: 0, max: 4),
+        (name: "parachutes", fits: ["parachute.*"], region: Volume, min: 0, max: 4),
+        (name: "arrays", fits: ["array.*"], region: Wall, min: 0, max: 8),
+        (name: "thrusters", fits: ["thruster.*"], region: Wall, min: 0, max: 24),
+    ],
+    elements: [
+        (name: "cabin", domain: Fluids, role: Node, model: "gas_volume", terminals: ["supply", "vent", "sense"]),
+    ],
+    failures: [(name: "burst", kind: Burst), (name: "buckle", kind: Buckle)],
+)

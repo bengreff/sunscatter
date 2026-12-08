@@ -305,6 +305,57 @@
             verify: ["modulus", "strength", "conductivity", "specific_heat", "emissivity", "absorptivity", "destruction_k", "cost_per_kg", "era"],
         ),
         (
+            // A braided nylon cord as a material: its strength on the cord's
+            // solid area (the braid's translation efficiency included), so a
+            // line's area is its load over this strength and its mass that
+            // area times the density. Parachute suspension lines and risers.
+            id: "nylon-66-cord", name: "Nylon 6,6 braided cord (MIL-C-5040 class)", kind: Fabric,
+            density: 1140.0, modulus: 2.5e9,
+            strength: [(k: 295.0, yield_pa: 420.0e6, ultimate_pa: 420.0e6), (k: 400.0, yield_pa: 300.0e6, ultimate_pa: 300.0e6)],
+            conductivity: 0.25, specific_heat: 1700.0, emissivity: 0.9, absorptivity: 0.5,
+            service_k: 400.0, destruction_k: 533.0,
+            cost_per_kg: 10.0, era: 1942,
+            sources: ["MIL-C-5040H, Type III cord: 550 lb (2.45 kN) minimum breaking strength at about 225 ft per lb (6.6 g/m): 371 kJ/kg, 420 MPa on solid nylon at 1,140 kg/m3 (D)", "Knacke, Parachute Recovery Systems Design Manual, NWC TP 6575 (1991): textile materials"],
+            verify: ["modulus", "strength", "conductivity", "specific_heat", "emissivity", "absorptivity", "service_k", "cost_per_kg"],
+        ),
+        (
+            // As nylon-66-cord, an aramid braid: the fibre's strength at a
+            // braid's translation efficiency of about one half (E).
+            id: "kevlar-29-cord", name: "Aramid (Kevlar 29) braided cord", kind: Fabric,
+            density: 1440.0, modulus: 35.0e9,
+            strength: [(k: 295.0, yield_pa: 1.46e9, ultimate_pa: 1.46e9), (k: 450.0, yield_pa: 1.1e9, ultimate_pa: 1.1e9)],
+            conductivity: 0.04, specific_heat: 1420.0, emissivity: 0.85, absorptivity: 0.6,
+            service_k: 450.0, destruction_k: 700.0,
+            cost_per_kg: 40.0, era: 1973,
+            sources: ["DuPont Kevlar aramid fiber technical guide: Kevlar 29 yarn 2.92 GPa (424 ksi), 1.44 g/cm3", "a braided cord's translation efficiency about 0.5 (E): 1.46 GPa on the cord's solid area"],
+            verify: ["modulus", "strength", "conductivity", "specific_heat", "emissivity", "absorptivity", "service_k", "destruction_k", "cost_per_kg"],
+        ),
+        (
+            // A filament-wound carbon/epoxy lamina along its fibres (an
+            // overwrap's): netting analysis gives the strength a vessel's
+            // wall carries (part-laws 3.1), not this table's value directly.
+            id: "cfrp-wound", name: "Carbon fibre/epoxy, filament-wound (T700-class fibre, 60 % by volume), along the fibre", kind: Composite,
+            density: 1550.0, modulus: 135.0e9,
+            strength: [(k: 77.0, yield_pa: 2.55e9, ultimate_pa: 2.55e9), (k: 295.0, yield_pa: 2.55e9, ultimate_pa: 2.55e9), (k: 394.0, yield_pa: 2.2e9, ultimate_pa: 2.2e9)],
+            conductivity: 7.0, specific_heat: 1000.0, emissivity: 0.85, absorptivity: 0.9,
+            service_k: 394.0, destruction_k: 620.0,
+            fatigue_exponent: Some(15.0), cost_per_kg: 60.0, era: 1995,
+            sources: ["Toray T700S data sheet: composite tensile strength 2,550 MPa and modulus 135 GPa at 60 % fibre volume (2500 resin)", "MIL-HDBK-17"],
+            verify: ["strength", "conductivity", "specific_heat", "service_k", "destruction_k", "fatigue_exponent", "cost_per_kg", "era"],
+        ),
+        (
+            // Open-cell melamine foam, the acoustic blanket of a payload
+            // fairing: no structural strength.
+            id: "melamine-foam", name: "Melamine foam (Basotect class), acoustic blankets", kind: Core,
+            density: 9.0, modulus: 0.15e6,
+            strength: [(k: 295.0, yield_pa: 0.01e6, ultimate_pa: 0.02e6)],
+            conductivity: 0.035, specific_heat: 1200.0, emissivity: 0.9, absorptivity: 0.3,
+            service_k: 493.0, destruction_k: 640.0,
+            cost_per_kg: 50.0, era: 1980,
+            sources: ["BASF Basotect G+ technical data: density 8-11 kg/m3, thermal conductivity under 0.035 W/(m K), service to 220 C"],
+            verify: ["modulus", "strength", "specific_heat", "emissivity", "absorptivity", "destruction_k", "cost_per_kg", "era"],
+        ),
+        (
             id: "fused-silica", name: "Fused silica (windows)", kind: Glass,
             density: 2200.0, modulus: 72.0e9,
             strength: [(k: 295.0, yield_pa: 50.0e6, ultimate_pa: 50.0e6)],
