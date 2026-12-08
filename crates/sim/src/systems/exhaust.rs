@@ -139,16 +139,6 @@ impl NozzleSpec {
         NozzleSpec { thrust_vac: d.thrust_vac, mdot_full: super::propulsion::full_flow(d), exit_area, expansion }
     }
 
-    /// The test craft's engine (no throat given: [`DEFAULT_EXPANSION`]).
-    pub fn of_engine(e: &crate::craft::engine::Engine) -> Self {
-        NozzleSpec {
-            thrust_vac: e.thrust_vac,
-            mdot_full: e.mdot_max(),
-            exit_area: e.exit_area,
-            expansion: DEFAULT_EXPANSION,
-        }
-    }
-
     /// The flow level (share of full flow) that gives `thrust` (N) at
     /// ambient pressure `p` (Pa): the steady map inverted.
     pub fn level(&self, thrust: f64, p: f64) -> f64 {
