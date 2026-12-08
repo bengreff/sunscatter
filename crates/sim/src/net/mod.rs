@@ -11,9 +11,9 @@
 
 pub mod engine;
 pub mod fluid;
-pub mod jacket;
 #[cfg(test)]
 mod fluid_tests;
+pub mod jacket;
 pub mod kit;
 pub mod power;
 pub mod turbo;

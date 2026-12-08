@@ -852,7 +852,8 @@ fn the_launchers_jackets() {
     for (e, s) in net.elements.iter().zip(&specs) {
         if let (Spec::Chamber { design: Some(d), .. }, "chamber") = (s, e.model.as_str()) {
             let Owner::Part(p) = e.owner else { continue };
-            let liner = built.parts[p as usize].value("liner_material").and_then(|v| v.text()).unwrap_or("").to_string();
+            let liner =
+                built.parts[p as usize].value("liner_material").and_then(|v| v.text()).unwrap_or("").to_string();
             let melt = crate::materials::materials().get(&liner).map(|m| m.destruction_k).unwrap_or(0.0);
             println!(
                 "{}: Pc {:.1} MPa; jacket drop {:.3} MPa, heat {:.2} MW, hottest wall {:.0} K ({liner} destroyed at {melt:.0} K)",
