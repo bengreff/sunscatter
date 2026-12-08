@@ -1,7 +1,5 @@
-// A cold-gas thruster: a solenoid valve and a nozzle.
-// Its mass is stated by the design (E) until its correlation data set is
-// collected (answer 6; part-laws 5 lists what to collect); the fit then
-// replaces the parameter, no code change (laws::Mass::Fit).
+// A cold-gas thruster: a solenoid valve and a nozzle. Its mass is the fit
+// over correlations/cold_gas_thrusters.ron (E; thrust against mass).
 (
     id: "thruster.cold_gas",
     family: "thruster",
@@ -9,10 +7,9 @@
     make: Parametric,
     params: [
         (name: "thrust", class: Geometry, kind: Number(unit: "N", min: Fixed(0.01), max: Fixed(50.0))),
-        (name: "mass", class: Geometry, kind: Number(unit: "kg", min: Fixed(0.001), max: Fixed(200.0))),
     ],
     envelope: Cylinder(radius: Lit(0.015), length: Lit(0.06)),
-    mass: Param("mass"),
+    mass: Fit(set: "cold_gas_thrusters", x: Some("thrust")),
     elements: [
         (name: "thruster", domain: Fluids, role: Node, model: "cold_gas_thruster", terminals: ["in"]),
         (name: "valve", domain: Data, role: Node, model: "actuator", terminals: ["bus"]),

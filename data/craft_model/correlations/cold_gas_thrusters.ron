@@ -1,0 +1,21 @@
+// Cold-gas thruster heads (part-laws 5; D138): thrust against mass.
+// Source: NASA Ames, State-of-the-Art of Small Spacecraft Technology (2024),
+// Table 4-5 "Cold Gas Propulsion", its thruster heads (manufacturers' data
+// as the report prints it; a range of thrust is entered at its top). These
+// are small heads (0.04-3.6 N): a launcher's larger roll thrusters are
+// outside the data, and the build says so ("extrapolated").
+(
+    id: "cold_gas_thrusters",
+    what: "cold-gas thruster heads with their valves, nitrogen",
+    y: "mass",
+    y_unit: "kg",
+    x: Some("thrust"),
+    x_unit: "N",
+    rows: [
+        (name: "Moog 058E143-146", x: Some(0.040), y: 0.040, source: "NASA SOA 2024, Table 4-5: 10-40 mN, 0.04 kg"),
+        (name: "Moog 058E142A", x: Some(0.120), y: 0.016, source: "NASA SOA 2024, Table 4-5: 120 mN, 0.016 kg"),
+        (name: "Moog 058E151", x: Some(0.120), y: 0.070, source: "NASA SOA 2024, Table 4-5: 120 mN, 0.07 kg"),
+        (name: "Moog 058-118", x: Some(3.6), y: 0.023, source: "NASA SOA 2024, Table 4-5: 3600 mN, 0.023 kg"),
+        (name: "Moog 58E163A", x: Some(1.3), y: 0.115, source: "NASA SOA 2024, Table 4-5: 1300 mN, 0.115 kg"),
+    ],
+)

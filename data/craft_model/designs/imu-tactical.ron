@@ -1,9 +1,9 @@
-// A tactical-grade IMU (a premade design). Its mass is E until the sensor
-// data set is collected (part-laws 5).
+// A tactical-grade MEMS IMU (a premade design, of the STIM300 class): its
+// mass is the fit over the MEMS units of correlations/imus.ron (E).
 (
     id: "imu-tactical",
     of: "sensor.imu",
-    geometry: {"grade": "tactical", "mass": 2.5},
+    geometry: {"grade": "tactical", "technology": "mems"},
     rated: {"power": (value: 15.0, spread: 0.05)},
-    labels: {"mass": E("a tactical-grade IMU of a few kg, until the data set"), "power": E("as the mass")},
+    labels: {"power": E("a few watts would be the data set's; kept until the sensor power set")},
 )

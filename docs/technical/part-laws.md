@@ -81,7 +81,7 @@ A helical spring's wire is in torsion: a solid round wire stores τ²·V/(4G) at
 
 ### 3.5 A stated mass, until the data set (`Mass::Param`)
 
-`valve.propellant`, `regulator.gas`, `computer.flight`, `sensor.pressure`, `sensor.imu`, `release.pyro_bolt`, `release.clamp_band`, `thruster.cold_gas`: physics is thin, so D138 wants a correlation over a data set of many real units (section 5). Until each set is collected, the design states the mass with an E label and its reason. When a set lands, the type's `mass: Param("mass")` becomes `mass: Fit(set: …, x: …)` and the designs drop their mass: no code change.
+`valve.propellant`, `regulator.gas`, `computer.flight`, `sensor.pressure`, `release.pyro_bolt`, `release.clamp_band`: physics is thin, so D138 wants a correlation over a data set of many real units (section 5). Until each set is collected, the design states the mass with an E label and its reason. When a set lands, the type's `mass: Param("mass")` becomes `mass: Fit(set: …, x: …)` and the designs drop their mass: no code change.
 
 ## 4. The liquid engine (`Builder::LiquidEngine`; types `engine.liquid_gas_generator`, `engine.liquid_pressure_fed`; `craft_model::chamber`)
 
@@ -131,15 +131,16 @@ The gimbal and its actuators, the igniter, the regenerative manifolds and the co
 
 A data set is a RON file in `data/craft_model/correlations/<id>.ron`: what it holds, y and its unit, optionally x and its unit, and rows (a unit's name, its class if any, x, y, its source, and `verify` when a value was given from memory, as `materials.ron`). At load, the set is fitted by least squares on the logarithms: y = a·x^b, or y = a (the geometric mean) without x, overall and per class with at least three units (`laws::MIN_ROWS`: never one vehicle). The fit records its scatter (the RMS of the ln residuals) and its x range. A type names a fit with `mass: Fit(set, x, class, count)`; the build reports the set and the number of units. Test: `laws::tests::fits`.
 
-**Committed:** `turbopumps` (section 4.5). The others below are the next job, in this order. The seed values are what the owner's research intake (`chatGPT/task-one/intake/`) holds with sources:
+**Committed:** `turbopumps` (section 4.5), `cold_gas_thrusters` and `imus` (below). The others are the next job, in this order. The seed values are what the owner's research intake (`chatGPT/task-one/intake/`) holds with sources:
 
 | Set | x | Classes | Seed rows (P, intake) |
 |---|---|---|---|
 | propellant valves | inlet diameter | ball, butterfly, poppet | none (the intake's Moog 50-1451 is a regulator: 1.36 kg, MEOP 186 bar) |
 | flight and engine computers | none | channels | none |
-| sensors | none | pressure, IMU | none |
+| IMUs | none | gyro technology | **committed** (`imus.ron`, 9 units, NASA's *State-of-the-Art of Small Spacecraft Technology* 2024, Table 5-9): MEMS 5 units, geometric mean 0.078 kg; FOG and RLG two units each, too few for a class fit |
+| pressure sensors | range | none | none |
 | release devices | diameter (clamp bands), count (bolts) | clamp band, pyro bolt | RUAG PAS 381S clamp band: 3.7 kg at 381 mm |
-| cold-gas thrusters | thrust | gas | Moog 58E142A: 16 g at 0.12 N |
+| cold-gas thrusters | thrust | none | **committed** (`cold_gas_thrusters.ron`, 5 Moog heads, the same report's Table 4-5): 0.04-3.6 N, mass nearly independent of thrust (16-115 g); a launcher's larger roll thrusters are extrapolated |
 | turbopumps | shaft power | drive | **committed** (`turbopumps.ron`, 16 units, SP-8107 Table I; section 4.5) |
 
 ## 6. The generic launcher (`data/craft_model/craft/small-launcher.ron`)
@@ -155,7 +156,7 @@ Built from the catalogue like a player would: five 90 kN gas-generator engines a
 | fairing, payload | 47, 150 kg | 47, 150 kg |
 | dry total | 878 kg | 1,289 kg |
 
-Then stiffening (2.6) and the regulators (7): the tanks gain frames and lands (first stage 290 → 299 kg with its two 1.4 kg regulators), every shell gains end frames, and the interstage on Z stringers falls from 73 to 45 kg. **Stage 1 878 kg, stage 2 208 kg, dry total 1,284 kg** (measured 2026-12-07, run).
+Then stiffening (2.6) and the regulators (7): the tanks gain frames and lands (first stage 290 → 299 kg with its two 1.4 kg regulators), every shell gains end frames, and the interstage on Z stringers falls from 73 to 45 kg. The IMU by its data set (5): 2.5 kg stated → 0.08 kg, a MEMS unit. **Stage 1 878 kg, stage 2 206 kg, dry total 1,282 kg** (measured 2026-12-07, run).
 
 A real launcher of this class is still heavier: Falcon 1, the nearest, has stages of 1,361 kg and 544 kg dry (P, [falcon1.md](../vehicles/falcon1.md) 3.3-3.4; a sanity check only, not a target for any type). What is missing, in the order it matters:
 1. **The thrust structure's beams and engine mounts** (it is still a shell), isogrid, stiffened tank skirts apart from their barrel (one `construction` covers both today).

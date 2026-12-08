@@ -100,6 +100,12 @@ mod tests {
     fn the_catalogue_loads() {
         let lib = library();
         assert!(lib.parts.len() >= 8 && lib.components.len() >= 11, "{} {}", lib.parts.len(), lib.components.len());
+        // The committed data sets fit, each over several units (D138).
+        for (set, n) in [("turbopumps", 16), ("cold_gas_thrusters", 5), ("imus", 9)] {
+            assert_eq!(lib.fits[set][&None].n, n, "{set}");
+        }
+        assert_eq!(lib.fits["imus"][&Some("mems".to_string())].n, 5);
+        assert!(!lib.fits["imus"].contains_key(&Some("fog".to_string())), "two units are too few");
         let known = [
             "tank_compartment",
             "gas_volume",

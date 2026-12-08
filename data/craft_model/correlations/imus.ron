@@ -1,0 +1,24 @@
+// Inertial measurement and reference units (part-laws 5; D138): mass by
+// gyro technology (no x: a constant per class, the geometric mean).
+// Source: NASA Ames, State-of-the-Art of Small Spacecraft Technology (2024),
+// Table 5-9 "Gyros Available for Small Spacecraft" (manufacturers' data as
+// the report prints it). Three-axis units only; IRUs (gyros without
+// accelerometers) are kept, their mass being the gyros'. The FOG and RLG
+// classes hold two units each, too few for their own fit (MIN_ROWS).
+(
+    id: "imus",
+    what: "three-axis inertial measurement and reference units",
+    y: "mass",
+    y_unit: "kg",
+    rows: [
+        (name: "Safran Sensonor STIM300 (IMU)", class: Some("mems"), y: 0.057, source: "NASA SOA 2024, Table 5-9: 0.057 kg"),
+        (name: "Safran Sensonor STIM277H (IRU)", class: Some("mems"), y: 0.052, source: "NASA SOA 2024, Table 5-9: 0.052 kg"),
+        (name: "Safran Sensonor STIM377H (IMU)", class: Some("mems"), y: 0.055, source: "NASA SOA 2024, Table 5-9: 0.055 kg"),
+        (name: "VectorNav VN-110 (IMU)", class: Some("mems"), y: 0.125, source: "NASA SOA 2024, Table 5-9: 0.125 kg"),
+        (name: "Honeywell HG4934 (IRU)", class: Some("mems"), y: 0.145, source: "NASA SOA 2024, Table 5-9: 0.145 kg"),
+        (name: "Honeywell HG1700 (IMU)", class: Some("rlg"), y: 0.9, source: "NASA SOA 2024, Table 5-9: 0.9 kg"),
+        (name: "Honeywell MIMU (IMU)", class: Some("rlg"), y: 4.0, source: "NASA SOA 2024, Table 5-9: 4 kg"),
+        (name: "Northrop Grumman LN-200S (IMU)", class: Some("fog"), y: 0.748, source: "NASA SOA 2024, Table 5-9: 0.748 kg"),
+        (name: "L3 CIRU (IRU)", class: Some("fog"), y: 15.4, source: "NASA SOA 2024, Table 5-9: 15.4 kg"),
+    ],
+)

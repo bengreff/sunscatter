@@ -1,7 +1,5 @@
 // An inertial measurement unit: rates and accelerations on the data bus.
-// Its mass is stated by the design (E) until its correlation data set is
-// collected (answer 6; part-laws 5 lists what to collect); the fit then
-// replaces the parameter, no code change (laws::Mass::Fit).
+// Its mass is the fit over correlations/imus.ron by gyro technology (E).
 (
     id: "sensor.imu",
     family: "sensor",
@@ -9,10 +7,11 @@
     make: Designed,
     params: [
         (name: "grade", class: Geometry, kind: Choice(["consumer", "industrial", "tactical", "navigation"])),
-        (name: "mass", class: Geometry, kind: Number(unit: "kg", min: Fixed(0.001), max: Fixed(200.0))),
+        // The gyros' technology: the mass's class in the data set.
+        (name: "technology", class: Geometry, kind: Choice(["mems", "fog", "rlg"])),
     ],
     envelope: Box(x: Lit(0.15), y: Lit(0.15), z: Lit(0.12)),
-    mass: Param("mass"),
+    mass: Fit(set: "imus", class: Some("technology")),
     elements: [
         (name: "out", domain: Data, role: Node, model: "sensor", terminals: ["bus"]),
         (name: "power", domain: Power, role: Node, model: "load", terminals: ["in"]),
