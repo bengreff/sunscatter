@@ -20,7 +20,9 @@
 //!   placement order), its dry mass [`Built::dry_mass`] (derived, times its
 //!   calibration factor) spread as a shell over its own primitives.
 //!   `max_load` is infinite: only the joint loads judge a build (one rule,
-//!   exterior-physics-audit.md gap 9).
+//!   exterior-physics-audit.md gap 9). Its interior's specific heat and
+//!   temperature limit are its wall's skin's (its material's, as the
+//!   catalog's parts take theirs; audit gap 7).
 //! * **Joints**: one [`JointDef`] per built joint (a joint closing a loop
 //!   is a tie: [`loops`]): its ring's radius, its
 //!   centre and normal from the parent's surface frame, its allowable line
@@ -45,8 +47,8 @@
 //! so not controllable (D083). Components have no pose or envelope in a
 //! build, so their mass is in their part's shell. The exterior constants
 //! that are still one value per craft (impact limit, contact springs,
-//! `cd0`, roughness, the interior grid) are the small rocket's ([`spec`],
-//! E; audit gap 7).
+//! `cd0`, roughness, the interior grid's size and conduction) are the small
+//! rocket's ([`spec`], E; audit gap 7).
 
 use super::assembly::{JointKind, SeparationSystem};
 use super::file::Shape;
@@ -251,16 +253,23 @@ pub fn craft_def(b: &Built, lib: &Library) -> Result<CraftDef, Vec<String>> {
         return Err(errors);
     }
     let parts: Vec<Part> = (0..n)
-        .map(|i| Part {
+        .map(|i| {
+            let primitives: Vec<u32> =
+                (0..b.primitives.len() as u32).filter(|&q| b.primitive_part[q as usize] == i as u32).collect();
+            (i, primitives)
+        })
+        .map(|(i, primitives)| Part {
             id: i as u32,
             name: b.parts[i].id.clone(),
-            primitives: (0..b.primitives.len() as u32).filter(|&q| b.primitive_part[q as usize] == i as u32).collect(),
+            // The interior's heat capacity and limit are its wall's (the
+            // skin its shape gave it), as the catalog's parts take theirs.
+            interior_specific_heat: wall_skin(b, &primitives).map(|s| s.specific_heat),
+            node_max_k: wall_skin(b, &primitives).and_then(|s| s.max_k),
+            primitives,
             parent: parent[i],
             dry_mass: b.dry_mass(i as u32),
             engine: None,
             chute: false,
-            interior_specific_heat: None,
-            node_max_k: None,
             control: false,
             crew: 0,
             max_load: f64::INFINITY,
@@ -324,6 +333,12 @@ pub fn craft_def(b: &Built, lib: &Library) -> Result<CraftDef, Vec<String>> {
     let mut spec = spec(&b.name);
     spec.dry_mass = parts.iter().map(|p| p.dry_mass).sum();
     Ok(CraftDef { spec, geometry, parts, ship: Some(Arc::new(ship)) })
+}
+
+/// The skin of the wall a part is made of: its first primitive's that has
+/// one (a part's walls are of one material; only their thickness varies).
+fn wall_skin<'a>(b: &'a Built, primitives: &[u32]) -> Option<&'a super::file::Skin> {
+    primitives.iter().find_map(|&q| b.primitives[q as usize].skin.as_ref())
 }
 
 /// The built joints that close a loop (a fairing's seam between two halves

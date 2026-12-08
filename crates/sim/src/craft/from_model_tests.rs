@@ -15,6 +15,9 @@ fn the_fixture_bridges_with_the_builds_masses_and_joint() {
         assert_eq!(p.dry_mass, b.dry_mass(i as u32), "{}", p.name);
         assert_eq!(p.primitives.len(), b.primitive_part.iter().filter(|&&q| q == i as u32).count());
         assert_eq!(p.max_load, f64::INFINITY, "only the joints judge a build");
+        // Its interior's heat capacity and limit are its wall's material's.
+        let m = crate::materials::materials().get(&ship_material(&def, i)).unwrap();
+        assert_eq!((p.interior_specific_heat, p.node_max_k), (Some(m.specific_heat), Some(m.service_k)), "{}", p.name);
     }
     assert_eq!((def.parts[0].parent, def.parts[1].parent), (None, Some(0)));
     assert_eq!(def.spec.dry_mass, b.dry_mass(0) + b.dry_mass(1));
@@ -106,4 +109,9 @@ fn a_separation_cuts_exactly_the_joints_port_links_and_load_path() {
         assert_eq!(net.elements[*e as usize].owner, NetOwner::Joint(0));
     }
     assert_eq!(piece_elements(&b, &[0, 1]).len(), all, "the whole keeps everything");
+}
+
+/// The material a bridged part's `PartInfo` names.
+fn ship_material(def: &CraftDef, part: usize) -> String {
+    def.ship.as_ref().unwrap().parts[part].material.clone()
 }
