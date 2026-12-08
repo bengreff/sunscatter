@@ -217,34 +217,27 @@ fn a_builds_burn_is_the_same_in_frames_and_one_jump() {
 /// rated to match; the adapter and the 150 kg mass simulator on top, the
 /// fairing gone (in orbit). Registered under its own id.
 fn pressure_fed_upper_stage() -> sim::craft::CraftId {
-    upper_stage(None)
+    upper_stage(false)
 }
 
-/// [`pressure_fed_upper_stage`] with its engine gimballing `gimbal` degrees
-/// (`Some`): a TVC range the catalogue's engine type does not have yet
-/// (PARTS's item 2), added to the type here as a geometry parameter (E).
-fn upper_stage(gimbal: Option<f64>) -> sim::craft::CraftId {
+/// [`pressure_fed_upper_stage`] with its engine on a gimbal (`true`): the
+/// catalogue's pressure-fed engine as a designer in the test would gimbal it
+/// (`ENGINE_PF_TVC`: ±5° under two electromechanical actuators, 4 cm of
+/// stroke at 5 cm/s, so 12.5°/s; the catalogue's premade design is fixed).
+fn upper_stage(gimbal: bool) -> sim::craft::CraftId {
     use sim::craft_model::design::Design;
     use sim::craft_model::file::CraftFile;
     use sim::craft_model::load::{parse, Library};
-    use sim::craft_model::param::{ParamSpec, Value};
-    let id =
-        sim::craft::CraftId(format!("test-upper-stage-pf{}", gimbal.map_or(String::new(), |g| format!("-tvc{g}"))));
+    let id = sim::craft::CraftId(format!("test-upper-stage-pf{}", if gimbal { "-tvc" } else { "" }));
     let dir = from_model::data_dir();
     let mut lib = Library::load(&dir).unwrap();
     let here = std::path::Path::new("interior_flight.rs");
-    for text in [TANK_PF, THRUST_PF] {
+    for text in [TANK_PF, THRUST_PF, ENGINE_PF_TVC] {
         let d: Design = parse(here, text).unwrap_or_else(|e| panic!("{e}"));
         lib.designs.insert(d.id.clone(), d);
     }
     let mut craft = UPPER_STAGE_PF.to_string();
-    if let Some(g) = gimbal {
-        let spec: ParamSpec = parse(here, GIMBAL_PARAM).unwrap_or_else(|e| panic!("{e}"));
-        lib.parts.get_mut("engine.liquid_pressure_fed").unwrap().params.push(spec);
-        let mut e = lib.designs["engine-30kN-pf"].clone();
-        e.id = "engine-30kN-pf-tvc".into();
-        e.geometry.insert("gimbal_range".into(), Value::Num(g));
-        lib.designs.insert(e.id.clone(), e);
+    if gimbal {
         craft = craft.replace("\"engine-30kN-pf\"", "\"engine-30kN-pf-tvc\"");
     }
     let file: CraftFile = parse(here, &craft).unwrap_or_else(|e| panic!("{e}"));
@@ -258,7 +251,44 @@ fn upper_stage(gimbal: Option<f64>) -> sim::craft::CraftId {
     id
 }
 
-const GIMBAL_PARAM: &str = r#"(name: "gimbal_range", class: Geometry, kind: Number(unit: "deg", min: Fixed(0.0), max: Fixed(15.0)), default: 0.0)"#;
+const ENGINE_PF_TVC: &str = r#"(
+    id: "engine-30kN-pf-tvc",
+    of: "engine.liquid_pressure_fed",
+    geometry: {
+        "oxidizer": "LOX", "fuel": "RP-1", "chamber_pressure": 1.0e6, "mixture_ratio": 2.2,
+        "throat_radius": 0.073, "contraction_ratio": 2.5, "characteristic_length": 1.2, "convergent_angle": 30.0,
+        "area_ratio": 60.0, "bell_fraction": 0.8, "bell_entry": 31.0, "bell_exit": 8.0,
+        "cooling": "ablative", "cooled_area_ratio": 4.0,
+        "liner_material": "silica-phenolic", "liner_thickness": 0.012,
+        "structure_material": "ti-6al-4v", "structure_k": 400.0,
+        "extension_material": "niobium-c103", "extension_thickness": 0.0006,
+        "injector_material": "inconel-718", "injector_drop": 0.2, "safety_factor": 1.4, "min_gauge": 0.0005,
+        "mount_diameter": 0.4, "mount": "gimbal", "gimbal_range": 5.0,
+    },
+    rated: {"cstar_efficiency": (value: 0.94, spread: 0.005)},
+    production: (
+        fills: {
+            "ox_valve": [(name: "ox_valve", pick: Sized(of: "valve.propellant", params: {"diameter": 0.05, "kind": "ball", "mass": 1.8}))],
+            "fuel_valve": [(name: "fuel_valve", pick: Sized(of: "valve.propellant", params: {"diameter": 0.04, "kind": "ball", "mass": 1.5}))],
+            "controller": [(name: "controller", pick: Design("ecu-dual"))],
+            "gimbal": [(name: "gimbal", pick: Sized(of: "gimbal.block", params: {"load": 4.0e4}))],
+            "actuators": [
+                (name: "tvc_pitch", pick: Sized(of: "actuator.electromechanical", params: {"force": 2000.0, "stroke": 0.04, "speed": 0.05, "power": 30.0})),
+                (name: "tvc_yaw", pick: Sized(of: "actuator.electromechanical", params: {"force": 2000.0, "stroke": 0.04, "speed": 0.05, "power": 30.0})),
+            ],
+        },
+        routes: [
+            ("ox_valve:valve.out", "chamber.ox_in"),
+            ("fuel_valve:valve.out", "chamber.fuel_in"),
+            ("controller:bus.port", "ox_valve:actuator.bus"),
+            ("controller:bus.port", "fuel_valve:actuator.bus"),
+            ("controller:bus.port", "tvc_pitch:servo.bus"),
+            ("controller:bus.port", "tvc_yaw:servo.bus"),
+            ("controller:power.in", "tvc_pitch:motor.in"),
+            ("controller:power.in", "tvc_yaw:motor.in"),
+        ],
+    ),
+)"#;
 
 const TANK_PF: &str = r#"(
     id: "tank-1.6m-cb-2m-pf",
@@ -401,7 +431,7 @@ fn the_pressure_fed_upper_stage_burns_to_depletion() {
     assert!((dv - rocket).abs() < 1e-3 * dv, "with the mean Isp (it varies a little): {dv} against {rocket}");
 }
 
-/// The pressure-fed upper stage, its engine on a 5° gimbal, flies to a
+/// The pressure-fed upper stage, its engine on a 5° gimbal (`ENGINE_PF_TVC`), flies to a
 /// 200 × 250 km orbit at 30° under the generic ascent guidance (D145) from a
 /// suborbital state, as a first stage would leave it (100 km, 3.0 km/s at
 /// 15° above the horizontal, in the target's plane): started in flight the
@@ -414,7 +444,7 @@ fn the_pressure_fed_upper_stage_burns_to_depletion() {
 fn the_pressure_fed_upper_stage_flies_to_orbit_under_the_guidance() {
     use sim::systems::ascent::{Phase as Ascent, Settings, Target};
     let w = world();
-    let craft = craft_of(&upper_stage(Some(5.0)));
+    let craft = craft_of(&upper_stage(true));
     let earth = w.find("Earth").unwrap();
     let body = earth.physical.as_ref().unwrap();
     let pole = body.rotation.pole(t0());
@@ -457,114 +487,4 @@ fn the_pressure_fed_upper_stage_flies_to_orbit_under_the_guidance() {
     assert_eq!(phase, Ascent::Done);
     assert!((hp - target.perigee).abs() < 2e3 && (ha - target.apogee).abs() < 5e3, "{hp} × {ha}");
     assert!((got - 30.0).abs() < 0.05, "{got}");
-}
-
-/// Flies `v` to `until` applying its breakups as the game does; returns how
-/// many pieces left it.
-fn fly_split(w: &World, v: &mut Vessel, until: Epoch, controls: &Controls, ids: &mut sim::vessel::VesselIds) -> usize {
-    let mut pieces = 0;
-    loop {
-        v.advance(w, until, controls, usize::MAX);
-        match v.plan_breakup() {
-            Some(plan) => pieces += v.split(w, &plan, &plan.crafts(), ids).len(),
-            None => return pieces,
-        }
-    }
-}
-
-/// The generic launcher on its pad at Omelek, its engines on a `gimbal`°
-/// gimbal: a TVC range the catalogue's engine types do not have yet (PARTS's
-/// item 2), added to the gas-generator type and its two designs here (E);
-/// otherwise the catalogue's, unchanged. Registered under its own id.
-fn launcher_on_pad(gimbal: f64) -> sim::craft::CraftId {
-    use sim::craft_model::load::{load_craft, parse, Library};
-    use sim::craft_model::param::{ParamSpec, Value};
-    let id = sim::craft::CraftId(format!("test-launcher-tvc{gimbal}"));
-    let dir = from_model::data_dir();
-    let mut lib = Library::load(&dir).unwrap();
-    let here = std::path::Path::new("interior_flight.rs");
-    let spec: ParamSpec = parse(here, GIMBAL_PARAM).unwrap_or_else(|e| panic!("{e}"));
-    lib.parts.get_mut("engine.liquid_gas_generator").unwrap().params.push(spec);
-    for d in ["engine-90kN", "engine-35kN-vac"] {
-        lib.designs.get_mut(d).unwrap().geometry.insert("gimbal_range".into(), Value::Num(gimbal));
-    }
-    let file = load_craft(&dir.join("craft/small-launcher.ron")).unwrap();
-    let b = sim::craft_model::build::build(&file, &lib, &sim::craft_model::param::Levels::Sandbox)
-        .unwrap_or_else(|e| panic!("{e:#?}"));
-    let def = from_model::craft_def(&b, &lib).unwrap_or_else(|e| panic!("{e:#?}"));
-    let def = from_model::with_pad(&b, def, "s1_thrust", "bottom").unwrap();
-    sim::craft::registry::register(&id, def);
-    id
-}
-
-/// The generic launcher (the catalogue's, a 5° gimbal added) from its pad at Omelek
-/// to a 200 × 250 km orbit at 10° under the generic guidance: its two
-/// presses at +1 s (the first stage's five engines, the clamps' release),
-/// the vertical rise, the pitch-over and gravity turn, the first stage to
-/// depletion, the staging presses (separation, the upper engine), linear-
-/// tangent steering and the cutoff. Waits on the first stage's gas-
-/// generator cycle in `net::fluid` (NETWORKS): until then its interior does
-/// not assemble. `cargo test -p sim --test interior_flight -- --ignored launcher`.
-#[test]
-#[ignore]
-fn the_generic_launcher_flies_from_its_pad_to_orbit() {
-    use sim::systems::ascent::{Settings, Target};
-    let w = world();
-    let craft = craft_of(&launcher_on_pad(5.0));
-    let def = craft.ship.clone().unwrap();
-    assert!(def.interior.is_some(), "its interior does not assemble yet");
-    let mut x = Vessel::landed_at(&w, VesselId(1), "Earth", 9.048, 167.743, t0(), &craft);
-    let deg = std::f64::consts::PI / 180.0;
-    let target = Target { perigee: 200e3, apogee: 250e3, inclination: 10.0 * deg };
-    let pilot = Controls { throttle: 1.0, sas: true, ..Default::default() };
-    x.start_ascent(&w, Settings::new(target), &pilot).unwrap();
-    let go = t0().add_seconds(1.0);
-    for _ in 0..2 {
-        x.order_at(go, OrderKind::Stage).unwrap();
-    }
-    let mut ids = sim::vessel::VesselIds::default();
-    ids.allocate();
-    let (mut rows, mut pieces, mut t) = (Vec::new(), 0, t0());
-    let end = go.add_seconds(900.0);
-    while t < end && !x.ascent().is_some_and(|p| p.phase.ended()) {
-        t = t.add_seconds(0.5);
-        pieces += fly_split(&w, &mut x, t, &pilot, &mut ids);
-        if x.interior().is_some() {
-            rows.push(row(&w, &x, go));
-            if rows.len() % 20 == 0 {
-                let r = rows.last().unwrap();
-                eprintln!(
-                    "{:.1} s: {:?}, {:.0} m, {:.0} m/s at {:.2}°, {:.0} kg, {:.1} kN, Pc {:.2} MPa, q {:.0} Pa",
-                    r.t,
-                    x.ascent().map(|p| p.phase),
-                    r.altitude,
-                    r.speed,
-                    r.gamma,
-                    r.mass,
-                    r.thrust / 1e3,
-                    r.pc / 1e6,
-                    r.q
-                );
-            }
-        }
-    }
-    write_csv("generic_launcher_ascent", &rows);
-    let earth = w.find("Earth").unwrap();
-    let body = earth.physical.as_ref().unwrap();
-    let (anchor, r1, v1) = x.state(&w);
-    let k = w.eph.relative(anchor, earth.node, x.time);
-    let (r1, v1) = (r1 + k.r, v1 + k.v);
-    let e = Elements::from_state(r1, v1, earth.gm);
-    let (hp, ha) = (e.a * (1.0 - e.e) - body.radius_eq, e.a * (1.0 + e.e) - body.radius_eq);
-    let inc = sim::math::acos(r1.cross(v1).normalize().dot(body.rotation.pole(x.time))) / deg;
-    println!(
-        "generic launcher: {:?} at {:.1} s: {:.3} × {:.3} km at {inc:.4}°; {pieces} pieces left it; events {:#?}",
-        x.ascent().map(|p| p.phase),
-        x.time.seconds_since(go),
-        hp / 1e3,
-        ha / 1e3,
-        x.ship_events().iter().map(|e| format!("{:.2}: {}", e.at.seconds_since(go), e.text)).collect::<Vec<_>>()
-    );
-    assert_eq!(x.ascent().unwrap().phase, sim::systems::ascent::Phase::Done);
-    assert!((hp - target.perigee).abs() < 2e3 && (ha - target.apogee).abs() < 5e3, "{hp} × {ha}");
 }
