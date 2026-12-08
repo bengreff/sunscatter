@@ -275,12 +275,7 @@ impl ShipState {
             def.surfaces.iter().position(|x| x.id == s.id).and_then(|i| run.get(i).copied()).unwrap_or(0.0)
         };
         let any_fins = !fins.is_empty() || !b.fins.is_empty();
-        // The events of both in epoch order (the history they share once).
-        let mut log: Vec<Event> = events.clone();
-        log.extend(b.events.iter().filter(|e| !events.contains(e)).cloned());
-        log.sort_by(|x, y| x.at.partial_cmp(&y.at).unwrap_or(std::cmp::Ordering::Equal));
-        let drop = log.len().saturating_sub(EVENTS_KEPT);
-        log.drain(..drop);
+        let log = merged_log(events, &b.events);
         let b_has_cabin = !b_def.seats.is_empty() && a_def.seats.is_empty();
         let units = w.life_support.iter().map(|x| x.part);
         Ok(ShipState {
@@ -328,4 +323,15 @@ impl ShipState {
             ),
         })
     }
+}
+
+/// The events of two pieces in epoch order (the history they share once),
+/// the newest [`EVENTS_KEPT`].
+fn merged_log(a: &[Event], b: &[Event]) -> Vec<Event> {
+    let mut log: Vec<Event> = a.to_vec();
+    log.extend(b.iter().filter(|e| !a.contains(e)).cloned());
+    log.sort_by(|x, y| x.at.partial_cmp(&y.at).unwrap_or(std::cmp::Ordering::Equal));
+    let drop = log.len().saturating_sub(EVENTS_KEPT);
+    log.drain(..drop);
+    log
 }
