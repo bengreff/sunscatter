@@ -276,12 +276,15 @@ pub(super) fn check(ship: &ShipDef, command: &ShipCommand) -> Result<(), String>
     fn named<'a>(s: &str, mut ids: impl Iterator<Item = &'a String>) -> bool {
         ids.any(|id| matches(s, id))
     }
+    // An engine of a build is its interior's, named by its part id.
+    let engine = |s: &str| {
+        !ship.engines_of(s).is_empty()
+            || ship.interior.as_ref().is_some_and(|i| i.engines.iter().any(|e| matches(s, &e.id)))
+    };
     match command {
-        ShipCommand::Ignite(s) | ShipCommand::Shutdown(s) | ShipCommand::Select(s) => {
-            some(!ship.engines_of(s).is_empty(), "engine")
-        }
+        ShipCommand::Ignite(s) | ShipCommand::Shutdown(s) | ShipCommand::Select(s) => some(engine(s), "engine"),
         ShipCommand::Throttle(s, x) => {
-            some(!ship.engines_of(s).is_empty() && (0.0..=1.0).contains(x), "engine (or the throttle is not in [0, 1])")
+            some(engine(s) && (0.0..=1.0).contains(x), "engine (or the throttle is not in [0, 1])")
         }
         ShipCommand::Open(s) | ShipCommand::Close(s) => some(named(s, ship.valves.iter().map(|v| &v.id)), "valve"),
         ShipCommand::Deploy(s) | ShipCommand::Retract(s) | ShipCommand::Angle(s, _) => {

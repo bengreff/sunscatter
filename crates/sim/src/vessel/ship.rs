@@ -645,9 +645,11 @@ pub(super) fn build_stage(
     state: &mut ShipState,
     at: crate::time::Epoch,
 ) -> Option<(String, Vec<Effect>)> {
-    let k = state.sequence as usize;
-    let stage = state.stages.get(k)?.clone();
-    state.sequence += 1;
+    // The next stage in this piece's view, with the commands it takes (a
+    // piece's sequence is the whole build's: `craft::program`).
+    let k = crate::craft::program::next(def, &state.stages, state.sequence)?;
+    let stage = crate::craft::program::mine(def, &state.stages[k]);
+    state.sequence = k as u32 + 1;
     state.event(at, format!("Stage {}: {}", k + 1, stage.name), false);
     let mut effects = Vec::new();
     for a in &stage.actions {

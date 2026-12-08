@@ -213,3 +213,31 @@ fn the_generic_launcher_stands_on_a_pad_at_omelek_until_its_clamps_release() {
     assert!(x.destruction().is_none() && x.breakup().is_none(), "{:?} {:?}", x.destruction(), x.breakup());
     assert!(matches!(x.phase, Phase::Landed { .. }), "at rest on its engines");
 }
+
+/// A piece of a build runs its own stages: the launcher's upper stage alone
+/// (a piece) skips the first stage's ignition and lights its own engine,
+/// naming nothing it lacks; the whole launcher's stage bar (the program's
+/// view) shows its ignitions (the interior's engines, named by part).
+#[test]
+fn a_piece_of_the_launcher_runs_its_own_stages() {
+    let w = world();
+    let earth = w.find("Earth").unwrap();
+    let (r, v) =
+        Elements { a: 6_778_137.0, e: 0.001, i: 0.9, raan: 1.0, argp: 0.5, mean_anomaly: 0.0 }.to_state(earth.gm);
+    let upper = craft_of(&sim::craft::CraftId::piece("model-small-launcher", &[8, 9, 10, 11, 14]));
+    let mut x = Vessel::coasting(&w, VesselId(1), t0(), earth.node, r, v, &upper);
+    assert_eq!(x.next_stage(&w).unwrap().0, "ignition");
+    let s = x.ship().unwrap();
+    assert!(s.events.iter().all(|e| !e.alarm), "{:?}", s.events);
+    let def = x.ship_def().unwrap();
+    let engine = def.part_named("s2_engine").unwrap();
+    assert_eq!(s.interior.as_ref().unwrap().starting.iter().map(|e| e.0).collect::<Vec<_>>(), [engine]);
+    let k = s.sequence as usize - 1;
+    assert_eq!(s.stages[k].actions, [sim::craft::command::ShipCommand::Ignite("s2_engine".into())]);
+    // The whole: every stage in its view, the first lighting five engines.
+    let whole = Vessel::coasting(&w, VesselId(2), t0(), earth.node, r, v, &craft_of(&from_model::id("small-launcher")));
+    let (def, s) = (whole.ship_def().unwrap(), whole.ship().unwrap());
+    let view = sim::craft::program::view(&def, &s.stages);
+    assert_eq!(view.len(), s.stages.len());
+    assert_eq!(view[0].actions.len(), 5);
+}
