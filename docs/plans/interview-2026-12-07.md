@@ -6,21 +6,21 @@
 
 ## A. The picture
 
-1. ★ **Is [overview.md](../overview.md) the right picture of the whole game?** Anything missing, wrong, or out of scope? *Default:* as written.
-2. **The order of what matters**, for fidelity and for planning: the physical craft model, then motion and warp, then software and guidance, then the game layer. *Default:* yes.
-3. **The vision's numbers:** the scope's at least 10,000 years, warp to 100,000-500,000x and 100 ly replace the vision's 1,000 years and 10⁶x. *Default:* yes, vision.md updated.
+1. ★ **Is [overview.md](../overview.md) the right picture of the whole game?** Anything missing, wrong, or out of scope? *Default:* as written. 
+2. **The order of what matters**, for fidelity and for planning: the physical craft model, then motion and warp, then software and guidance, then the game layer. *Default:* yes. Yes, but motion and warp is really part of the craft model, and the real second priority is the rest of the physics that the craft interfaces with: planets, radiation, space. It is a space travel game, after all. 
+3. **The vision's numbers:** the scope's at least 10,000 years, warp to 100,000-500,000x and 100 ly replace the vision's 1,000 years and 10⁶x. *Default:* yes, vision.md updated. Yes. 
 4. ★ **v0.2's definition:** scope section 6 (a small launcher from generic types, then F9 and Dragon on the same types with the composability test, one probe, the warp and scale benchmarks, minimal shipped software) replaces D117 and D123's two flights, with Falcon 1 Flight 4 as the first vehicle. *Default:* yes.
 
 ## B. Procedural parts: how far derivation goes
 
-5. ★ **The principle:** a real vehicle supplies only its designers' choices (dimensions, materials, pressures, cycle, counts) and validation targets. No type carries a real vehicle's number as a law or a default. *Default:* yes.
+5. ★ **The principle:** a real vehicle supplies only its designers' choices (dimensions, materials, pressures, cycle, counts) and validation targets. No type carries a real vehicle's number as a law or a default. *Default:* yes. I mean, when there is a range for a part class, a certain premade part chooses a point in that range, and that part could be the merlin engine. 
 6. ★ **Where physics is thin** (turbopump mass, avionics mass, valve actuators, harness): the type's law is a correlation fitted across many real examples, never one vehicle, labelled E with its data set. Alternative (b): the designer enters the value and the law only checks it. *Default:* fitted correlation.
-7. ★ **Engine performance:** thrust and Isp from CEA thermochemistry plus modelled losses (c* efficiency, nozzle divergence and boundary layer, the gas generator's dumped flow). *Default:* yes.
-8. ★ **The efficiency that closes the gap** (Merlin 1C's ideal-to-published is 0.88-0.91, Kestrel's 0.89-0.95, derived): (a) the design's own rated value, bounded by the field level (a better injector is a better design), set by calibration for real vehicles and logged; (b) a pure calibration factor. *Default:* (a).
+7. ★ **Engine performance:** thrust and Isp from CEA thermochemistry plus modelled losses (c* efficiency, nozzle divergence and boundary layer, the gas generator's dumped flow). *Default:* yes. SAVE CRUCIBLE TO MEMORY. It should be completed in a couple months. It will be THE integrated tool that the game uses to find out how a procedural engine performs. For now, any placeholder is fine. 
+8. ★ **The efficiency that closes the gap** (Merlin 1C's ideal-to-published is 0.88-0.91, Kestrel's 0.89-0.95, derived): (a) the design's own rated value, bounded by the field level (a better injector is a better design), set by calibration for real vehicles and logged; (b) a pure calibration factor. *Default:* (a). 
 9. ★ **Tank walls:** the designer picks the design pressure and safety factor; the thickness is derived (hoop stress, minimum gauge, axial buckling with pressure stabilisation). Alternative: the designer picks the thickness and the laws check it. *Default:* derived.
-10. **Mass nobody models yet** (welds, rings, brackets, fasteners): a per-type allowance fraction, labelled E, until routing (session 3) derives harness and line mass. *Default:* yes.
+10. **Mass nobody models yet** (welds, rings, brackets, fasteners): a per-type allowance fraction, labelled E, until routing (session 3) derives harness and line mass. *Default:* yes. We do not have to go that deep. The model should just have masses for each part and component, and a certain configuration of those happens to achieve the stats of a real life rocket. DECISION: we should build the parts model FIRST, only MINORLY optimizing for the falcon 1. THEN we BUILD the falcon 1 LIKE A PLAYER WOULD (in code obviously). We do this instead of breaking the falcon 1 into parts that we design. Understand? 
 11. **Materials:** `data/materials.ron` with properties against temperature is the only source; science levels move them along S-curves later. *Default:* yes.
-12. **Real vehicles in the game:** test fixtures and sandbox examples with their calibration logs; in the career, no real designs are free (ruling 32 as it stands). *Default:* yes.
+12. **Real vehicles in the game:** test fixtures and sandbox examples with their calibration logs; in the career, no real designs are free (ruling 32 as it stands). *Default:* yes. 
 13. ★ **Engine families this week:** liquid only (pressure-fed and gas generator); staged combustion, expander, electric pump (Electron) and solids later. *Default:* yes.
 14. **Dimensions are continuous** within each type's ranges, with optional predefined sizes (ruling 10). *Default:* yes.
 
@@ -62,9 +62,9 @@ From craft-data-model.md section 16 and [brief-core.md](brief-core.md). CORE bui
 From [brief-physics.md](brief-physics.md); the reasoning and the measurements are in [network-solvers.md](../technical/network-solvers.md).
 
 43. ★ **Fluid properties from offline tables** generated with CoolProp, interpolated in `sim` (measured: the same bits on arm64 and x86_64; CoolProp at runtime is not). This amends ruling 26's "properties from CoolProp". *Default:* yes.
-44. **RP-1** from published data with n-dodecane's equation of state for pressure, labelled E (CoolProp has no RP-1; dodecane alone is 6.9 % light, measured). *Default:* yes.
-45. ★ **CEA 3.3.4** (open source, Apache-2.0) generates the combustion tables, from a pinned Python script in `tools/tables/`. *Default:* yes.
-46. **The engine table holds thermochemistry only** (chamber state and expansion against chamber pressure, mixture ratio, added enthalpy and area ratio); everything else comes from the network and per-design algebra. *Default:* yes.
+44. **RP-1** from published data with n-dodecane's equation of state for pressure, labelled E (CoolProp has no RP-1; dodecane alone is 6.9 % light, measured). *Default:* yes. I would also lean towards generalization. 
+45. ★ **CEA 3.3.4** (open source, Apache-2.0) generates the combustion tables, from a pinned Python script in `tools/tables/`. *Default:* yes. Once again, this is a placeholder for this week until the later integration with CRUCIBLE. 
+46. **The engine table holds thermochemistry only** (chamber state and expansion against chamber pressure, mixture ratio, added enthalpy and area ratio); everything else comes from the network and per-design algebra. *Default:* yes. Also look in the CRUCIBLE docs and ensure the boundary conditions you are defining will be generally compatible with it. Not a hard requirement for right now. 
 47. **Equilibrium expansion**, frozen kept for checks. *Default:* yes.
 48. **The gas generator's gas:** a stand-in table from published fuel-rich LOX/kerosene data, labelled E (CEA's equilibrium predicts 43 % solid graphite at O/F 0.3, which real gas generators do not show). *Default:* yes.
 49. **One step method for every network:** backward Euler in conserved variables, Newton with deterministic stopping and a deterministic step-halving rule, events at roots. *Default:* yes.
@@ -82,8 +82,8 @@ From [brief-physics.md](brief-physics.md); the reasoning and the measurements ar
 
 From the Director's draft (`docs/design/foundation/session-2-time-warp.md`).
 
-59. **Compute short at 1x:** the clock runs slower than real time, shown; never a cheaper model. *Default:* yes.
-60. **Long burns in vacuum**, away from other craft, under a ship program: coast tier at any warp; stick input drops to 1x. *Default:* yes.
+59. **Compute short at 1x:** the clock runs slower than real time, shown; never a cheaper model. *Default:* yes. Should only be short at 1x if something crazy is going on with a bajillion parts, but yes. 
+60. **Long burns in vacuum**, away from other craft, under a ship program: coast tier at any warp; for the ship to be turned or controlled or anything that breaks the planned burn static state time warp must drop to 1x. *Default:* yes.
 61. **Thin air:** physics tier only above a dynamic-pressure threshold set by consequence; drag and heating as coast laws below it. *Default:* yes.
 62. **Rehearsals:** headless, real code, over the design's spread, never the real unit's seeds. *Default:* yes.
 63. **Revert:** sandbox keeps D114's revert; the career has none, rehearsals replace it. *Default:* yes.
@@ -91,6 +91,7 @@ From the Director's draft (`docs/design/foundation/session-2-time-warp.md`).
 65. **Leaderboards:** entries verified by replaying the input log on any machine at the save's version. *Default:* yes.
 66. ★ **The architecture A-H** (warp never reaches the physics; events at roots; one law per subsystem; quiescence certificates; one scheduler; logged inputs; compute-ahead; the audit's D1-D6 fixed) becomes decisions, and the new networks are built to it from the start. *Default:* yes.
 67. **D127's one fixed live rate** is replaced by multi-rate co-simulation on a canonical grid. *Default:* yes.
+Do we have physics warp 1-4x like ksp and a lower simulation tier beyond that? Is there something similar? Obviously the change in how the craft is simulated over warp in KSP is unacceptable. 
 
 ## F. Software and flight
 
@@ -102,7 +103,7 @@ From the Director's draft (`docs/design/foundation/session-2-time-warp.md`).
 ## G. Falcon 1 as the exam
 
 From [falcon1.md](../vehicles/falcon1.md).
-
+Must be built in the game, not the game built around it. It can be slightly off of published values. This is REALLY important. Drop excessively exact replication requirements. We might very well get them exact, but that is not the point. The point is to build a solid parts system for THIS regime of engineering: small multi stage LEO rockets. 
 72. ★ **D134 amended:** Falcon 1 Flight 4 is the first calibration vehicle, Electron later. *Default:* yes.
 73. **Stage 2 propellant:** 4,037 kg (the user's guide) over the environmental assessment's 3,594 kg (the 406 s burn favours the guide). *Default:* yes.
 74. ★ **The restart:** a full-thrust 6.8 s burn gives about 290 m/s, but the orbit change needs 90-120 m/s (derived), so the sources do not close. (a) A validation target, with its thrust history as the stated free parameter; (b) out of Friday's pass bands, the first-burn orbit is the target. *Default:* (a), and (b) if behind.
@@ -116,6 +117,7 @@ From [falcon1.md](../vehicles/falcon1.md).
 79. **Science levels move type ranges** from day one: each type's ranges carry their level dependence in the data, though the career is not built. *Default:* yes.
 80. **Units are drawn from the spread** in sandbox too, with a sandbox switch for nominal units. *Default:* yes.
 81. **Random failures stay off** until Falcon 1 flies clean (D123's rule, carried to this vehicle); physical triggers stay on. *Default:* yes.
+Plus I assume that physics outside of the interior abstracted craft model will be brought up to fidelity. Real collisions, bug-free decouplings, part destruction and heating. Like, the exterior physics including THE ENTIRE SOLAR SYSTEM as well as, you know, part collision, is probably 50%, the interior abstracted physics that is not a physical object in the simulation is the other 50%
 
 ## I. Canon
 
@@ -133,7 +135,7 @@ From [falcon1.md](../vehicles/falcon1.md).
 
 ## K. The repo and how the project runs
 
-90. **`chatGPT/` and `codex-research/`** (untracked; your parts and materials research with other models): (a) commit them under `docs/design/foundation/research/` as inputs for the type laws; (b) move them out of the repo; (c) leave them. *Default:* (a), read by TYPES as sources.
+90. **`chatGPT/` and `codex-research/`** (untracked; your parts and materials research with other models): (a) commit them under `docs/design/foundation/research/` as inputs for the type laws; (b) move them out of the repo; (c) leave them. *Default:* (a), read by TYPES as sources. If there is anything useful there, integrate, otherwise b. 
 91. **The three untracked v0.1 files** (`archive/v0.1/docs/kugelblitz_*.md`, `archive/v0.1/tools/bh_properties_table.py`): commit to the archive, or move out of the repo. *Default:* move out of the repo, to `~/sunscatter-notes/`.
 92. **The session-2 draft** is committed once tonight's rulings fill it in. *Default:* yes.
 93. **The two old stashes** (stash@{0} equals main's content; stash@{1} is from the deleted webassembly branch): drop both. *Default:* yes.
