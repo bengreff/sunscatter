@@ -1,0 +1,42 @@
+// A generic pressure-fed upper-stage engine (a premade design, not any
+// vehicle's): LOX/RP-1 at 1 MPa (its tanks above about 1.5 MPa), a
+// silica-phenolic ablative chamber and throat in a titanium case to an area
+// ratio of 4, then a radiatively cooled niobium extension to 60 (about
+// 30 kN in vacuum with a thrust coefficient near 1.8, by hand: the
+// designer's target, not a rating).
+(
+    id: "engine-30kN-pf",
+    of: "engine.liquid_pressure_fed",
+    geometry: {
+        "oxidizer": "LOX", "fuel": "RP-1", "chamber_pressure": 1.0e6, "mixture_ratio": 2.2,
+        "throat_radius": 0.073, "contraction_ratio": 2.5, "characteristic_length": 1.2, "convergent_angle": 30.0,
+        "area_ratio": 60.0, "bell_fraction": 0.8, "bell_entry": 31.0, "bell_exit": 8.0,
+        "cooling": "ablative", "cooled_area_ratio": 4.0,
+        "liner_material": "silica-phenolic", "liner_thickness": 0.012,
+        "structure_material": "ti-6al-4v", "structure_k": 400.0,
+        "extension_material": "niobium-c103", "extension_thickness": 0.0006,
+        "injector_material": "inconel-718", "injector_drop": 0.2, "safety_factor": 1.4, "min_gauge": 0.0005,
+        "mount_diameter": 0.4,
+    },
+    rated: {"cstar_efficiency": (value: 0.94, spread: 0.005)},
+    production: (
+        fills: {
+            "ox_valve": [(name: "ox_valve", pick: Sized(of: "valve.propellant", params: {"diameter": 0.05, "kind": "ball", "mass": 1.8}))],
+            "fuel_valve": [(name: "fuel_valve", pick: Sized(of: "valve.propellant", params: {"diameter": 0.04, "kind": "ball", "mass": 1.5}))],
+            "controller": [(name: "controller", pick: Design("ecu-dual"))],
+        },
+        routes: [
+            ("ox_valve:valve.out", "chamber.ox_in"),
+            ("fuel_valve:valve.out", "chamber.fuel_in"),
+            ("controller:bus.port", "ox_valve:actuator.bus"),
+            ("controller:bus.port", "fuel_valve:actuator.bus"),
+        ],
+    ),
+    labels: {
+        "cstar_efficiency": E("a low-pressure ablative chamber's typical rated c* efficiency until calibration"),
+        "bell_entry": E("Rao's chart at area ratio 60 and 80 %, read from memory"),
+        "bell_exit": E("as bell_entry"),
+        "liner_thickness": E("the ablator for a few minutes' burn: char depth plus margin, the designer's"),
+        "structure_k": E("the case behind the ablator"),
+    },
+)

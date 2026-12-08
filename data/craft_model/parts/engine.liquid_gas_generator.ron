@@ -1,0 +1,85 @@
+// A pump-fed liquid engine on the gas-generator cycle (part-laws 4; D139's
+// first families). The thrust chamber is the shape's: its contour and walls
+// by law from the designer's choices. Its turbopump and gas generator are
+// components (a fit over flown turbopumps, E; the gas generator's chamber
+// by law). Its performance is not a part law: thrust and Isp come through
+// NETWORKS' engine boundary, which reads the chamber pressure, mixture
+// ratio and contour here. Not yet: gimbal and its actuators, igniter,
+// regen manifolds, the jacket's coolant as a network element.
+(
+    id: "engine.liquid_gas_generator",
+    family: "engine",
+    version: 1,
+    nodes: ["engine.liquid.small", "engine.turbopump"],
+    shape: LiquidEngine,
+    params: [
+        (name: "oxidizer", class: Geometry, kind: Choice(["LOX", "N2O4"])),
+        (name: "fuel", class: Geometry, kind: Choice(["RP-1", "LH2", "CH4", "MMH"])),
+        (name: "cycle", class: Geometry, kind: Choice(["gas_generator"]), default: "gas_generator"),
+        // The design point the engine boundary reads (D139): its chamber
+        // pressure and mixture ratio. Thrust and Isp are not parameters:
+        // they come through the boundary.
+        (name: "chamber_pressure", class: Geometry,
+         kind: Number(unit: "Pa", min: Fixed(2.0e5), max: ByLevel(field: "F5", table: [(0.0, 8.0e6), (1.0, 1.2e7), (2.0, 1.5e7), (3.0, 1.8e7)]))),
+        (name: "mixture_ratio", class: Geometry, kind: Number(unit: "1", min: Fixed(0.5), max: Fixed(10.0))),
+        // The contour (part-laws 4.1).
+        (name: "throat_radius", class: Geometry, kind: Number(unit: "m", min: Fixed(0.005), max: Fixed(1.0))),
+        (name: "contraction_ratio", class: Geometry, kind: Number(unit: "1", min: Fixed(1.3), max: Fixed(12.0))),
+        (name: "characteristic_length", class: Geometry, kind: Number(unit: "m", min: Fixed(0.3), max: Fixed(5.0))),
+        (name: "convergent_angle", class: Geometry, kind: Number(unit: "deg", min: Fixed(10.0), max: Fixed(60.0)), default: 30.0),
+        (name: "area_ratio", class: Geometry, kind: Number(unit: "1", min: Fixed(2.0), max: ByLevel(field: "F6", table: [(0.0, 100.0), (1.0, 200.0), (2.0, 300.0), (3.0, 400.0)]))),
+        (name: "bell_fraction", class: Geometry, kind: Number(unit: "1", min: Fixed(0.5), max: Fixed(1.0)), default: 0.8),
+        // θn and θe, read off Rao's chart for the area ratio and fraction
+        // (equal angles: a straight cone).
+        (name: "bell_entry", class: Geometry, kind: Number(unit: "deg", min: Fixed(5.0), max: Fixed(50.0))),
+        (name: "bell_exit", class: Geometry, kind: Number(unit: "deg", min: Fixed(0.0), max: Fixed(30.0))),
+        // The walls (part-laws 4.2): the cooling up to `cooled_area_ratio`,
+        // a radiative extension past it.
+        (name: "cooling", class: Geometry, kind: Choice(["regenerative", "ablative", "radiative"])),
+        (name: "cooled_area_ratio", class: Geometry, kind: Number(unit: "1", min: Fixed(1.0), max: Fixed(400.0))),
+        (name: "liner_material", class: Geometry, kind: Material(["copper-narloy-z", "inconel-718", "silica-phenolic"]), default: "copper-narloy-z"),
+        (name: "liner_thickness", class: Geometry, kind: Number(unit: "m", min: Fixed(0.0), max: Fixed(0.06)), default: 0.0),
+        (name: "channel_height", class: Geometry, kind: Number(unit: "m", min: Fixed(0.0), max: Fixed(0.02)), default: 0.0),
+        (name: "land_fraction", class: Geometry, kind: Number(unit: "1", min: Fixed(0.0), max: Fixed(0.8)), default: 0.0),
+        (name: "structure_material", class: Geometry, kind: Material(["inconel-718", "stainless-301", "niobium-c103", "ti-6al-4v", "cfrp"])),
+        // The structure's design temperature: a jacket under its coolant, a
+        // case under an ablator, a radiative wall at its glow.
+        (name: "structure_k", class: Geometry, kind: Number(unit: "K", min: Fixed(20.0), max: Fixed(2000.0))),
+        // A regenerative jacket holds its coolant at this times Pc (E).
+        (name: "coolant_pressure_ratio", class: Geometry, kind: Number(unit: "1", min: Fixed(1.0), max: Fixed(3.0)), default: 1.5),
+        (name: "extension_material", class: Geometry, kind: Material(["niobium-c103", "inconel-718", "ti-6al-4v"]), default: "niobium-c103"),
+        (name: "extension_thickness", class: Geometry, kind: Number(unit: "m", min: Fixed(0.0002), max: Fixed(0.01)), default: 0.0008),
+        (name: "injector_material", class: Geometry, kind: Material(["inconel-718", "stainless-301", "ti-6al-4v"]), default: "inconel-718"),
+        // The injector's pressure drop over Pc (Sutton and Biblarz: 0.15-0.25
+        // against chugging, E); the plate and dome hold Pc times one plus it.
+        (name: "injector_drop", class: Geometry, kind: Number(unit: "1", min: Fixed(0.05), max: Fixed(0.6)), default: 0.2),
+        (name: "safety_factor", class: Geometry, kind: Number(unit: "1", min: Fixed(1.1), max: Fixed(4.0)), default: 1.4),
+        (name: "min_gauge", class: Geometry,
+         kind: Number(unit: "m", min: ByLevel(field: "F6", table: [(0.0, 0.0005), (1.0, 0.0004), (2.0, 0.0003), (3.0, 0.0002)]), max: Fixed(0.01)),
+         default: 0.0005),
+        (name: "mount_diameter", class: Geometry, kind: Number(unit: "m", min: Fixed(0.05), max: Fixed(4.0))),
+    ],
+    surfaces: [
+        (name: "mount", anchor: "mount", mount: Ring(diameter: Param("mount_diameter"), class: L2), ports: [
+            (name: "ox", kind: Fluid, medium: Param("oxidizer"), clock_deg: 0.0, offset: Lit(0.1), terminal: "turbopump:ox_pump.in"),
+            (name: "fuel", kind: Fluid, medium: Param("fuel"), clock_deg: 180.0, offset: Lit(0.1), terminal: "turbopump:fuel_pump.in"),
+            (name: "power", kind: Power, medium: Lit("28V"), clock_deg: 270.0, offset: Lit(0.15), terminal: "controller:power.in"),
+            (name: "data", kind: Data, medium: Lit("RS-422"), clock_deg: 90.0, offset: Lit(0.15), terminal: "controller:bus.port"),
+        ]),
+    ],
+    slots: [
+        (name: "turbopump", fits: ["turbopump.*"], region: Volume, min: 1, max: 1),
+        (name: "gas_generator", fits: ["gas_generator.*"], region: Volume, min: 1, max: 1),
+        (name: "ox_valve", fits: ["valve.*"], region: Volume, min: 1, max: 1),
+        (name: "fuel_valve", fits: ["valve.*"], region: Volume, min: 1, max: 1),
+        (name: "gg_ox_valve", fits: ["valve.*"], region: Volume, min: 1, max: 1),
+        (name: "gg_fuel_valve", fits: ["valve.*"], region: Volume, min: 1, max: 1),
+        (name: "exhaust", fits: ["line.*"], region: Volume, min: 0, max: 1),
+        (name: "controller", fits: ["computer.*"], region: Volume, min: 1, max: 1),
+        (name: "sensors", fits: ["sensor.*"], region: Wall, min: 0, max: 8),
+    ],
+    elements: [
+        (name: "chamber", domain: Fluids, role: Node, model: "chamber", terminals: ["ox_in", "fuel_in"]),
+    ],
+    failures: [(name: "burn-through", kind: Melt)],
+)

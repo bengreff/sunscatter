@@ -28,6 +28,7 @@
 pub mod build;
 pub mod calibration;
 pub mod catalogue;
+pub mod chamber;
 pub mod design;
 pub mod file;
 pub mod laws;

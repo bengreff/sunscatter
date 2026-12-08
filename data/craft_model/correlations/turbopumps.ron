@@ -1,0 +1,53 @@
+// Turbopump assemblies of flown liquid engines: shaft power against mass
+// (part-laws 4.5; D138: a correlation over many units, never one vehicle).
+// Source: NASA SP-8107, Turbopump Systems for Liquid Rocket Engines (1974),
+// Table I, "Chief features of operational turbopump assemblies" (the best
+// data as of mid-1973, for the operational turbopump system). The table
+// prints each assembly's weight (lbm) and specific horsepower (hp/lbm); the
+// rows here are their product in W (1 hp = 745.70 W) and the weight in kg
+// (1 lbm = 0.45359 kg). The class is the table's arrangement: "geared"
+// (a geared turbine), "direct" (pumps and turbine on one shaft, or dual
+// turbopumps). The two SSME units are staged-combustion, outside this
+// regime's cycles (D139), kept as the table prints them.
+(
+    id: "turbopumps",
+    what: "turbopump assemblies (pumps, turbine, gears), operational engines 1955-1973",
+    y: "mass",
+    y_unit: "kg",
+    x: Some("shaft_power"),
+    x_unit: "W",
+    rows: [
+        (name: "A-7 (Redstone)", class: Some("direct"), x: Some(5.4961e+05), y: 150.59,
+         source: "NASA SP-8107 (1974), Table I: 332 lbm, 2.22 hp/lbm"),
+        (name: "MB-3 (Thor)", class: Some("geared"), x: Some(2.2630e+06), y: 254.92,
+         source: "NASA SP-8107 (1974), Table I: 562 lbm, 5.4 hp/lbm"),
+        (name: "LR87-AJ-3 (Titan I first stage)", class: Some("geared"), x: Some(2.7436e+06), y: 326.59,
+         source: "NASA SP-8107 (1974), Table I: 720 lbm, 5.11 hp/lbm"),
+        (name: "LR91-AJ-3 (Titan I second stage)", class: Some("geared"), x: Some(1.1029e+06), y: 92.53,
+         source: "NASA SP-8107 (1974), Table I: 204 lbm, 7.25 hp/lbm"),
+        (name: "H-1 (Saturn IB)", class: Some("geared"), x: Some(3.0944e+06), y: 235.87,
+         source: "NASA SP-8107 (1974), Table I: 520 lbm, 7.98 hp/lbm"),
+        (name: "MA-5 sustainer (Atlas)", class: Some("geared"), x: Some(1.2415e+06), y: 103.87,
+         source: "NASA SP-8107 (1974), Table I: 229 lbm, 7.27 hp/lbm"),
+        (name: "MA-5 booster (Atlas)", class: Some("geared"), x: Some(2.3424e+06), y: 396.89,
+         source: "NASA SP-8107 (1974), Table I: 875 lbm, 3.59 hp/lbm"),
+        (name: "F-1 (Saturn IC)", class: Some("direct"), x: Some(3.8993e+07), y: 1428.82,
+         source: "NASA SP-8107 (1974), Table I: 3150 lbm, 16.6 hp/lbm"),
+        (name: "YLR81-BA-11 (Agena)", class: Some("geared"), x: Some(2.6212e+05), y: 27.44,
+         source: "NASA SP-8107 (1974), Table I: 60.5 lbm, 5.81 hp/lbm"),
+        (name: "YLR87-AJ-7 (Gemini-Titan first stage)", class: Some("geared"), x: Some(3.8618e+06), y: 219.54,
+         source: "NASA SP-8107 (1974), Table I: 484 lbm, 10.7 hp/lbm"),
+        (name: "YLR91-AJ-7 (Gemini-Titan second stage)", class: Some("geared"), x: Some(1.5845e+06), y: 116.12,
+         source: "NASA SP-8107 (1974), Table I: 256 lbm, 8.3 hp/lbm"),
+        (name: "RL10A-3-3 (Centaur)", class: Some("geared"), x: Some(5.1243e+05), y: 34.52,
+         source: "NASA SP-8107 (1974), Table I: 76.1 lbm, 9.03 hp/lbm"),
+        (name: "J-2 oxidizer (Saturn S-II and S-IVB)", class: Some("direct"), x: Some(1.7581e+06), y: 138.35,
+         source: "NASA SP-8107 (1974), Table I: 305 lbm, 7.73 hp/lbm"),
+        (name: "J-2 fuel (Saturn S-II and S-IVB)", class: Some("direct"), x: Some(5.9435e+06), y: 167.38,
+         source: "NASA SP-8107 (1974), Table I: 369 lbm, 21.6 hp/lbm"),
+        (name: "SSME high-pressure oxidizer (Space Shuttle)", class: Some("direct"), x: Some(2.0693e+07), y: 251.74,
+         source: "NASA SP-8107 (1974), Table I: 555 lbm, 50.0 hp/lbm"),
+        (name: "SSME high-pressure fuel (Space Shuttle)", class: Some("direct"), x: Some(5.6926e+07), y: 317.97,
+         source: "NASA SP-8107 (1974), Table I: 701 lbm, 108.9 hp/lbm"),
+    ],
+)

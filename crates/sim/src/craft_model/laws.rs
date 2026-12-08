@@ -159,6 +159,12 @@ pub fn spring_mass(energy: f64, m: &Material) -> f64 {
     4.0 * g * energy / (tau * tau) * m.density
 }
 
+/// A pump's shaft power (W): its hydraulic power ṁ·Δp/ρ over its
+/// efficiency.
+pub fn pump_power(mdot: f64, rise: f64, density: f64, efficiency: f64) -> f64 {
+    mdot * rise / (density * efficiency)
+}
+
 /// A static helical compression spring's allowable shear stress over its
 /// wire's ultimate tensile strength (E: Shigley's Mechanical Engineering
 /// Design, chapter 10, about 0.45 for static service).
@@ -328,6 +334,12 @@ pub enum Law {
     Battery,
     /// A helical-spring pusher by the energy it stores.
     Spring,
+    /// A turbopump's shaft power from its pumps' design flows, pressure
+    /// rises and efficiency (no mass: a fit over shaft power gives it).
+    PumpPower,
+    /// A gas generator: a thrust chamber with no nozzle, its wall uncooled
+    /// at its design temperature, and its injector (part-laws 4.4).
+    GasGenerator,
 }
 
 impl Law {
@@ -356,6 +368,30 @@ impl Law {
                 "case_material",
             ],
             Law::Spring => &["energy", "material"],
+            Law::PumpPower => &[
+                "oxidizer",
+                "fuel",
+                "ox_flow",
+                "fuel_flow",
+                "ox_rise",
+                "fuel_rise",
+                "ox_inlet_k",
+                "fuel_inlet_k",
+                "pump_efficiency",
+            ],
+            Law::GasGenerator => &[
+                "chamber_pressure",
+                "throat_radius",
+                "contraction_ratio",
+                "characteristic_length",
+                "convergent_angle",
+                "wall_material",
+                "wall_k",
+                "injector_material",
+                "injector_drop",
+                "safety_factor",
+                "min_gauge",
+            ],
         }
     }
 
@@ -366,6 +402,8 @@ impl Law {
             Law::Tube => &["wall"],
             Law::Battery => &["side", "energy"],
             Law::Spring => &[],
+            Law::PumpPower => &["shaft_power", "ox_power", "fuel_power"],
+            Law::GasGenerator => &["radius", "length", "wall"],
         }
     }
 
@@ -376,6 +414,8 @@ impl Law {
             Law::Tube => "tube wall (part-laws 3.2)",
             Law::Battery => "battery cells and case (part-laws 3.3)",
             Law::Spring => "spring energy (part-laws 3.4)",
+            Law::PumpPower => "pump power (part-laws 4.5)",
+            Law::GasGenerator => "gas generator chamber and injector (part-laws 4.4)",
         }
     }
 
@@ -433,6 +473,49 @@ impl Law {
                 c + case
             }
             Law::Spring => spring_mass(n("energy")?, mat("material")??),
+            Law::PumpPower => {
+                let liquid = |k: &str| {
+                    let id = v.get(k).and_then(Value::text).ok_or(format!("needs a fluid {k}"))?;
+                    crate::fluids::fluids().liquid(id)
+                };
+                let eta = n("pump_efficiency")?;
+                let ox = pump_power(n("ox_flow")?, n("ox_rise")?, liquid("oxidizer")?.density(n("ox_inlet_k")?), eta);
+                let fu = pump_power(n("fuel_flow")?, n("fuel_rise")?, liquid("fuel")?.density(n("fuel_inlet_k")?), eta);
+                out.insert("ox_power".into(), Value::Num(ox));
+                out.insert("fuel_power".into(), Value::Num(fu));
+                out.insert("shaft_power".into(), Value::Num(ox + fu));
+                0.0
+            }
+            Law::GasGenerator => {
+                use super::chamber::{injector, Contour, Design, Layers};
+                let c = Contour::of(&Design {
+                    throat_radius: n("throat_radius")?,
+                    contraction_ratio: n("contraction_ratio")?,
+                    l_star: n("characteristic_length")?,
+                    convergent_angle: n("convergent_angle")?.to_radians(),
+                    area_ratio: 0.0,
+                    bell_fraction: 0.0,
+                    bell_entry: 0.0,
+                    bell_exit: 0.0,
+                })?;
+                let (pc, sf, gauge) = (n("chamber_pressure")?, n("safety_factor")?, n("min_gauge")?);
+                let layers = Layers {
+                    hot: None,
+                    channel_height: 0.0,
+                    land_fraction: 0.0,
+                    structure: mat("wall_material")??,
+                    structure_k: n("wall_k")?,
+                    sf,
+                    min_gauge: gauge,
+                };
+                let (walls, w) = layers.mass(&c.bands(0.0, f64::INFINITY), |_| pc);
+                let (_, _, inj) =
+                    injector(c.chamber_radius, pc * (1.0 + n("injector_drop")?), sf, mat("injector_material")??, gauge);
+                out.insert("radius".into(), Value::Num(c.chamber_radius + w.t));
+                out.insert("length".into(), Value::Num(c.throat_x()));
+                out.insert("wall".into(), Value::Num(w.t));
+                walls + inj
+            }
         };
         Ok((mass, out))
     }
@@ -459,7 +542,9 @@ pub enum Mass {
     /// A correlation fitted over the data set `set` (E): at the parameter
     /// `x` (if the set has one), within the class the parameter `class`
     /// names (if given), times the count the parameter `count` gives (if
-    /// given: channels, units).
+    /// given: channels, units). With a `law`, the law derives x first (a
+    /// turbopump's shaft power from its flows and pressure rises); the law
+    /// adds no mass of its own.
     Fit {
         set: String,
         #[serde(default)]
@@ -468,6 +553,8 @@ pub enum Mass {
         class: Option<String>,
         #[serde(default)]
         count: Option<String>,
+        #[serde(default)]
+        law: Option<Law>,
     },
 }
 
@@ -478,14 +565,19 @@ impl Mass {
             Mass::Lit(_) => vec![],
             Mass::Param(p) => vec![p.as_str()],
             Mass::Law(l) => l.needs().to_vec(),
-            Mass::Fit { x, class, count, .. } => [x, class, count].into_iter().flatten().map(String::as_str).collect(),
+            Mass::Fit { x, class, count, law, .. } => {
+                let derived = law.map_or(&[][..], Law::outputs);
+                let x = x.as_ref().filter(|x| !derived.contains(&x.as_str()));
+                let own = [x, class.as_ref(), count.as_ref()].into_iter().flatten().map(String::as_str);
+                law.map_or(&[][..], Law::needs).iter().copied().chain(own).collect()
+            }
         }
     }
 
     /// The values it derives.
     pub fn outputs(&self) -> &'static [&'static str] {
         match self {
-            Mass::Law(l) => l.outputs(),
+            Mass::Law(l) | Mass::Fit { law: Some(l), .. } => l.outputs(),
             _ => &[],
         }
     }
@@ -496,7 +588,7 @@ impl Mass {
             Mass::Lit(x) => Ok((*x, Params::new(), "given (test data)".into())),
             Mass::Param(p) => Ok((Bind::Param(p.clone()).num(v)?, Params::new(), format!("parameter {p} (labelled)"))),
             Mass::Law(l) => l.eval(v, materials).map(|(m, d)| (m, d, l.name().to_string())),
-            Mass::Fit { set, x, class, count } => {
+            Mass::Fit { set, x, class, count, law } => {
                 let fits = fits.get(set).ok_or_else(|| format!("no data set {set:?}"))?;
                 let class = match class {
                     Some(c) => Some(v.get(c).and_then(Value::text).ok_or(format!("needs a word {c}"))?.to_string()),
@@ -504,8 +596,15 @@ impl Mass {
                 };
                 let fit =
                     fits.get(&class).ok_or_else(|| format!("data set {set:?} has too few units of class {class:?}"))?;
+                let derived = match law {
+                    Some(l) => l.eval(v, materials)?.1,
+                    None => Params::new(),
+                };
                 let at = match x {
-                    Some(x) => num(v, x)?,
+                    Some(x) => match derived.get(x) {
+                        Some(d) => d.num().ok_or(format!("{x} is not a number"))?,
+                        None => num(v, x)?,
+                    },
                     None => 1.0,
                 };
                 let times = match count {
@@ -516,7 +615,17 @@ impl Mass {
                     Some(c) => format!("fit over {set} ({c}, {} units, E)", fit.n),
                     None => format!("fit over {set} ({} units, E)", fit.n),
                 };
-                Ok((fit.at(at) * times, Params::new(), what))
+                let what = match law {
+                    Some(l) => format!("{what}, its {} by the {}", x.as_deref().unwrap_or("x"), l.name()),
+                    None => what,
+                };
+                // Outside the data's x range the law is extrapolated: said.
+                let what = if fit.b != 0.0 && (at < fit.x_min || at > fit.x_max) {
+                    format!("{what}; extrapolated: {at:.4e} outside its data's {:.4e} to {:.4e}", fit.x_min, fit.x_max)
+                } else {
+                    what
+                };
+                Ok((fit.at(at) * times, derived, what))
             }
         }
     }
@@ -643,6 +752,80 @@ mod tests {
         let box_v = 16.0 * 16.2 / 314.0e3 / (PI / 4.0);
         assert!(close(side, box_v.cbrt(), 1e-12));
         assert!(close(case, 6.0 * side * side * 0.001 * al.density, 1e-12));
+    }
+
+    /// A turbopump's shaft power is each pump's ṁ·Δp/(ρ·η), the densities
+    /// from data/fluids.ron; a fit whose x a law derives reads it from the
+    /// law and says when it extrapolates. A gas generator is its chamber's
+    /// walls and its injector (chamber.rs's laws, by hand).
+    #[test]
+    fn pumps_and_gas_generators() {
+        let f = crate::fluids::fluids();
+        let (lox, rp1) = (f.liquid("LOX").unwrap().density(90.0), f.liquid("RP-1").unwrap().density(290.0));
+        let mut v: Params = [
+            ("oxidizer", Value::Text("LOX".into())),
+            ("fuel", Value::Text("RP-1".into())),
+            ("ox_flow", Value::Num(20.0)),
+            ("fuel_flow", Value::Num(10.0)),
+            ("ox_rise", Value::Num(6.0e6)),
+            ("fuel_rise", Value::Num(8.0e6)),
+            ("ox_inlet_k", Value::Num(90.0)),
+            ("fuel_inlet_k", Value::Num(290.0)),
+            ("pump_efficiency", Value::Num(0.65)),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.to_string(), v))
+        .collect();
+        let (m, d) = Law::PumpPower.eval(&v, materials()).unwrap();
+        let want = 20.0 * 6.0e6 / (lox * 0.65) + 10.0 * 8.0e6 / (rp1 * 0.65);
+        assert!(m == 0.0 && close(d["shaft_power"].num().unwrap(), want, 1e-12), "{d:?}");
+        // A fit over shaft power: y = 2·x^0.5 through exact rows.
+        let rows: Vec<(Option<f64>, f64)> =
+            [1.0e5_f64, 1.0e6, 1.0e7].iter().map(|&x| (Some(x), 2.0 * x.sqrt())).collect();
+        let fits: Fits = [("tp".to_string(), [(None, Fit::of(&rows).unwrap())].into())].into();
+        let mass = Mass::Fit {
+            set: "tp".into(),
+            x: Some("shaft_power".into()),
+            class: None,
+            count: None,
+            law: Some(Law::PumpPower),
+        };
+        assert_eq!(mass.reads(), Law::PumpPower.needs().to_vec(), "x is derived, not read");
+        let (m, d, what) = mass.eval(&v, materials(), &fits).unwrap();
+        assert!(close(m, 2.0 * want.sqrt(), 1e-9) && d.contains_key("shaft_power"), "{m} {what}");
+        assert!(!what.contains("extrapolated"), "{what}");
+        v.insert("ox_flow".into(), Value::Num(0.1));
+        v.insert("fuel_flow".into(), Value::Num(0.05));
+        assert!(mass.eval(&v, materials(), &fits).unwrap().2.contains("extrapolated"));
+
+        let inco = materials().get("inconel-718").unwrap();
+        let g: Params = [
+            ("chamber_pressure", Value::Num(5.0e6)),
+            ("throat_radius", Value::Num(0.01)),
+            ("contraction_ratio", Value::Num(4.0)),
+            ("characteristic_length", Value::Num(2.0)),
+            ("convergent_angle", Value::Num(30.0)),
+            ("wall_material", Value::Text("inconel-718".into())),
+            ("wall_k", Value::Num(1000.0)),
+            ("injector_material", Value::Text("inconel-718".into())),
+            ("injector_drop", Value::Num(0.2)),
+            ("safety_factor", Value::Num(1.4)),
+            ("min_gauge", Value::Num(0.0008)),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.to_string(), v))
+        .collect();
+        let (m, d) = Law::GasGenerator.eval(&g, materials()).unwrap();
+        // rc = 2 cm; the wall is at gauge (the hoop needs 1.4·5 MPa·2 cm/σ(1000 K)).
+        let (rt, rc) = (0.01, 0.02);
+        let l_conv = (rc - rt) / 30f64.to_radians().tan();
+        let v_conv = PI / 3.0 * l_conv * (rc * rc + rc * rt + rt * rt);
+        let l_cyl = (2.0 * PI * rt * rt - v_conv) / (PI * rc * rc);
+        assert!(1.4 * 5.0e6 * rc / inco.strength_at(1000.0).1 < 0.0008);
+        let area = TAU * rc * l_cyl + PI * (rc + rt) * ((rc - rt).powi(2) + l_conv * l_conv).sqrt();
+        let (_, _, inj) = super::super::chamber::injector(rc, 6.0e6, 1.4, inco, 0.0008);
+        assert!(close(m, area * 0.0008 * inco.density + inj, 1e-9), "{m}");
+        assert!(close(d["length"].num().unwrap(), l_cyl + l_conv, 1e-12));
     }
 
     /// A power law is fitted exactly through exact data; a constant is the

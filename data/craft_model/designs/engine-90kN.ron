@@ -1,30 +1,58 @@
-// A generic first-stage engine on the interim engine type: a 90 kN class
-// LOX/RP-1 gas-generator engine's chamber and nozzle (throat 0.12 m, area
-// ratio 16: about 90 kN at 5 MPa with a thrust coefficient near 1.6, by
-// hand). Its mass is its shells, valves and controller only until the
-// engine type exists (part-laws 4); its thrust comes through the engine
-// boundary (NETWORKS), so it is rated here only as the designer's target.
+// A generic first-stage engine (a premade design, not any vehicle's): a
+// 90 kN class LOX/RP-1 gas-generator engine at 5 MPa, a regeneratively
+// cooled copper chamber and nozzle to an area ratio of 16 (about 85 kN at
+// sea level with a thrust coefficient near 1.5, by hand: the designer's
+// target, not a rating; thrust comes through the engine boundary).
 (
     id: "engine-90kN",
-    of: "engine.liquid_bipropellant",
+    of: "engine.liquid_gas_generator",
     geometry: {
-        "chamber_radius": 0.1, "chamber_length": 0.25, "throat_radius": 0.06, "exit_radius": 0.24,
-        "nozzle_length": 0.5, "wall": 0.003, "mount_diameter": 0.4, "oxidizer": "LOX", "fuel": "RP-1",
+        "oxidizer": "LOX", "fuel": "RP-1", "chamber_pressure": 5.0e6, "mixture_ratio": 2.3,
+        "throat_radius": 0.06, "contraction_ratio": 3.0, "characteristic_length": 1.1, "convergent_angle": 30.0,
+        "area_ratio": 16.0, "bell_fraction": 0.8, "bell_entry": 26.0, "bell_exit": 10.0,
+        "cooling": "regenerative", "cooled_area_ratio": 16.0,
+        "liner_material": "copper-narloy-z", "liner_thickness": 0.001, "channel_height": 0.003, "land_fraction": 0.4,
+        "structure_material": "inconel-718", "structure_k": 500.0, "coolant_pressure_ratio": 1.5,
+        "injector_material": "inconel-718", "injector_drop": 0.2, "safety_factor": 1.4, "min_gauge": 0.0005,
+        "mount_diameter": 0.4,
     },
-    rated: {"thrust_sl": (value: 9.0e4, spread: 0.01)},
+    rated: {"cstar_efficiency": (value: 0.95, spread: 0.005)},
     production: (
-        params: {"material": "inconel-718"},
         fills: {
+            "turbopump": [(name: "turbopump", pick: Design("tp-350kW"))],
+            "gas_generator": [(name: "gas_generator", pick: Sized(of: "gas_generator.liquid", params: {
+                "chamber_pressure": 5.0e6, "mixture_ratio": 0.35, "throat_radius": 0.008, "contraction_ratio": 9.0,
+                "characteristic_length": 2.0, "wall_k": 1000.0,
+            }))],
             "ox_valve": [(name: "ox_valve", pick: Sized(of: "valve.propellant", params: {"diameter": 0.05, "kind": "ball", "mass": 2.5}))],
             "fuel_valve": [(name: "fuel_valve", pick: Sized(of: "valve.propellant", params: {"diameter": 0.04, "kind": "ball", "mass": 2.0}))],
+            "gg_ox_valve": [(name: "gg_ox_valve", pick: Sized(of: "valve.propellant", params: {"diameter": 0.012, "kind": "poppet", "mass": 0.4}))],
+            "gg_fuel_valve": [(name: "gg_fuel_valve", pick: Sized(of: "valve.propellant", params: {"diameter": 0.012, "kind": "poppet", "mass": 0.4}))],
+            "exhaust": [(name: "exhaust", pick: Sized(of: "line.tube", params: {"diameter": 0.08, "length": 0.8, "pressure": 3.0e5, "material": "inconel-718"}))],
             "controller": [(name: "controller", pick: Design("ecu-dual"))],
         },
         routes: [
+            ("turbopump:ox_pump.out", "ox_valve:valve.in"),
             ("ox_valve:valve.out", "chamber.ox_in"),
+            ("turbopump:fuel_pump.out", "fuel_valve:valve.in"),
             ("fuel_valve:valve.out", "chamber.fuel_in"),
+            ("turbopump:ox_pump.out", "gg_ox_valve:valve.in"),
+            ("gg_ox_valve:valve.out", "gas_generator:chamber.ox_in"),
+            ("turbopump:fuel_pump.out", "gg_fuel_valve:valve.in"),
+            ("gg_fuel_valve:valve.out", "gas_generator:chamber.fuel_in"),
+            ("gas_generator:chamber.out", "turbopump:turbine.in"),
+            ("turbopump:turbine.out", "exhaust:line.a"),
             ("controller:bus.port", "ox_valve:actuator.bus"),
             ("controller:bus.port", "fuel_valve:actuator.bus"),
+            ("controller:bus.port", "gg_ox_valve:actuator.bus"),
+            ("controller:bus.port", "gg_fuel_valve:actuator.bus"),
         ],
     ),
-    labels: {"thrust_sl": E("the designer's target; performance comes through the engine boundary"), "wall": E("given until the engine type sizes it")},
+    labels: {
+        "cstar_efficiency": E("a typical rated c* efficiency (answer 8a) until calibration"),
+        "bell_entry": E("Rao's chart (Huzel and Huang fig. 4-16) at area ratio 16 and 80 %, read from memory"),
+        "bell_exit": E("as bell_entry"),
+        "coolant_pressure_ratio": E("the jacket's coolant over Pc, typical of a regenerative chamber"),
+        "structure_k": E("the jacket under its RP-1 coolant"),
+    },
 )

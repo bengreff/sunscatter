@@ -7,6 +7,7 @@
 //! The part's frame is today's (`catalog::output`): +Z its axis (up the
 //! stack), +X its roll reference.
 
+use super::chamber::{self, Contour, Layers};
 use super::laws::{self, dome_area, dome_volume, Wall};
 use super::param::{Params, Value};
 use crate::craft::file::{Primitive, Shape, Skin};
@@ -47,7 +48,40 @@ pub enum Builder {
     FairingHalf,
     /// A mass simulator (answer 77): a cylinder of a stated mass.
     MassSimulator,
+    /// A liquid engine's thrust chamber (part-laws 4): its contour from the
+    /// throat, contraction ratio, L*, convergence and bell; its walls from
+    /// the chamber pressure and each layer's temperature; a radiative
+    /// extension by its area and areal mass; the injector plate and dome.
+    LiquidEngine,
 }
+
+/// The parameters of [`Builder::LiquidEngine`].
+const LIQUID_ENGINE: &[&str] = &[
+    "chamber_pressure",
+    "throat_radius",
+    "contraction_ratio",
+    "characteristic_length",
+    "convergent_angle",
+    "area_ratio",
+    "bell_fraction",
+    "bell_entry",
+    "bell_exit",
+    "cooling",
+    "cooled_area_ratio",
+    "liner_material",
+    "liner_thickness",
+    "channel_height",
+    "land_fraction",
+    "structure_material",
+    "structure_k",
+    "coolant_pressure_ratio",
+    "extension_material",
+    "extension_thickness",
+    "injector_material",
+    "injector_drop",
+    "safety_factor",
+    "min_gauge",
+];
 
 /// One piece of a part's or component's mass and the law that gave it.
 #[derive(Clone, Debug, PartialEq)]
@@ -111,6 +145,7 @@ impl Builder {
                 "core_material",
             ],
             Builder::MassSimulator => &["diameter", "height", "mass"],
+            Builder::LiquidEngine => LIQUID_ENGINE,
         }
     }
 
@@ -121,6 +156,18 @@ impl Builder {
             Builder::PropellantTank => &["length", "barrel_wall", "dome_wall", "skirt_wall", "bulkhead_wall"],
             Builder::Shell => &["wall"],
             Builder::FairingHalf => &["length", "areal_mass"],
+            Builder::LiquidEngine => &[
+                "throat_area",
+                "chamber_radius",
+                "chamber_length",
+                "convergent_length",
+                "exit_radius",
+                "exit_area",
+                "nozzle_length",
+                "length",
+                "chamber_volume",
+                "wall",
+            ],
         }
     }
 
@@ -133,6 +180,7 @@ impl Builder {
             Builder::Shell => shell(v, materials),
             Builder::FairingHalf => fairing_half(v, materials),
             Builder::MassSimulator => mass_simulator(v),
+            Builder::LiquidEngine => liquid_engine(v, materials),
         }
     }
 }
@@ -529,6 +577,190 @@ fn mass_simulator(v: &Params) -> Result<Shaped, String> {
     })
 }
 
+/// The pieces a nozzle is drawn with.
+const NOZZLE_PRIMITIVES: usize = 6;
+
+fn text<'a>(v: &'a Params, name: &str) -> Result<&'a str, String> {
+    v.get(name).and_then(Value::text).ok_or(format!("needs a word {name}"))
+}
+
+/// The catalogue's liquid engine (part-laws 4). Frame: z = 0 at the mount
+/// and the injector face, the chamber, convergent cone and nozzle below it
+/// along −Z; the injector's manifold dome sits inside the mount's ring.
+/// A liquid engine's drawn primitives: the chamber, the convergent cone,
+/// the nozzle in frustums (the extension's past `x_c` in its own skin).
+fn engine_primitives(c: &Contour, layers: &Layers, p: f64, x_c: f64, extension: Skin) -> Vec<Primitive> {
+    let (rt, rc, x_t) = (c.throat_radius, c.chamber_radius, c.throat_x());
+    let x_e = c.points[c.points.len() - 1].0;
+    let structure_skin = |r: f64| {
+        let (areal, w) = layers.areal_mass(r, p);
+        Skin { areal_mass: areal, ..skin(layers.structure, w.t) }
+    };
+    let mut primitives = Vec::new();
+    if c.chamber_length > 0.0 {
+        primitives.push(Primitive {
+            name: "chamber".into(),
+            shape: Shape::Cylinder {
+                base: -DVec3::Z * c.chamber_length,
+                axis: DVec3::Z * c.chamber_length,
+                radius: rc,
+            },
+            foot: false,
+            skin: Some(structure_skin(rc)),
+            nozzle: false,
+        });
+    }
+    primitives.push(Primitive {
+        name: "convergent".into(),
+        shape: Shape::Frustum { base: -DVec3::Z * x_t, axis: DVec3::Z * c.convergent_length, r_base: rt, r_top: rc },
+        foot: false,
+        skin: Some(structure_skin(rt)),
+        nozzle: false,
+    });
+    for i in 0..NOZZLE_PRIMITIVES {
+        let x0 = x_t + (x_e - x_t) * i as f64 / NOZZLE_PRIMITIVES as f64;
+        let x1 = x_t + (x_e - x_t) * (i + 1) as f64 / NOZZLE_PRIMITIVES as f64;
+        let (r0, r1) = (c.radius_at(x0), c.radius_at(x1));
+        primitives.push(Primitive {
+            name: format!("nozzle.{i}"),
+            shape: Shape::Frustum { base: -DVec3::Z * x1, axis: DVec3::Z * (x1 - x0), r_base: r1, r_top: r0 },
+            foot: false,
+            skin: Some(if x0 >= x_c { extension } else { structure_skin(r1) }),
+            nozzle: true,
+        });
+    }
+    primitives
+}
+
+/// A liquid engine's wall layers (part-laws 4.2), whether its structure
+/// holds a coolant (and at what multiple of Pc), and the law's words.
+fn engine_layers<'a>(v: &Params, materials: &'a Materials) -> Result<(Layers<'a>, Option<f64>, String), String> {
+    let liner = material_of(v, "liner_material", materials)?;
+    let t_liner = nonneg(v, "liner_thickness")?;
+    let (h, f) = (nonneg(v, "channel_height")?, nonneg(v, "land_fraction")?);
+    let (hot, h, f, coolant, what) = match text(v, "cooling")? {
+        "regenerative" if t_liner > 0.0 && h > 0.0 && f > 0.0 => {
+            let k = num(v, "coolant_pressure_ratio")?;
+            (Some((liner, t_liner)), h, f, Some(k), format!("regenerative: liner, lands, jacket hoop at {k:.2} Pc"))
+        }
+        "ablative" if t_liner > 0.0 => {
+            (Some((liner, t_liner)), 0.0, 0.0, None, "ablator and its case, hoop at the gas pressure".into())
+        }
+        "radiative" => (None, 0.0, 0.0, None, "radiative wall, hoop at the gas pressure".into()),
+        "regenerative" => return Err("a regenerative wall needs a liner, channels and lands".into()),
+        "ablative" => return Err("an ablative wall needs a liner_thickness of ablator".into()),
+        other => return Err(format!("cooling {other:?} is not regenerative, ablative or radiative")),
+    };
+    let layers = Layers {
+        hot,
+        channel_height: h,
+        land_fraction: f,
+        structure: material_of(v, "structure_material", materials)?,
+        structure_k: num(v, "structure_k")?,
+        sf: num(v, "safety_factor")?,
+        min_gauge: num(v, "min_gauge")?,
+    };
+    let what = format!("{what}, {:.0} K", layers.structure_k);
+    Ok((layers, coolant, what))
+}
+
+/// The catalogue's liquid engine (part-laws 4). Frame: z = 0 at the mount
+/// and the injector face, the chamber, convergent cone and nozzle below it
+/// along −Z; the injector's manifold dome sits inside the mount's ring.
+fn liquid_engine(v: &Params, materials: &Materials) -> Result<Shaped, String> {
+    let deg = |k: &str| nonneg(v, k).map(f64::to_radians);
+    let d = chamber::Design {
+        throat_radius: num(v, "throat_radius")?,
+        contraction_ratio: num(v, "contraction_ratio")?,
+        l_star: num(v, "characteristic_length")?,
+        convergent_angle: deg("convergent_angle")?,
+        area_ratio: num(v, "area_ratio")?,
+        bell_fraction: num(v, "bell_fraction")?,
+        bell_entry: deg("bell_entry")?,
+        bell_exit: deg("bell_exit")?,
+    };
+    let c = Contour::of(&d)?;
+    let (pc, sf, gauge) = (num(v, "chamber_pressure")?, num(v, "safety_factor")?, num(v, "min_gauge")?);
+    let eps_c = num(v, "cooled_area_ratio")?;
+    if eps_c > d.area_ratio {
+        return Err(format!("cooled_area_ratio {eps_c} is past the exit's {}", d.area_ratio));
+    }
+    let (layers, coolant, what) = engine_layers(v, materials)?;
+    let (rt, rc) = (c.throat_radius, c.chamber_radius);
+    let (x_t, x_c) = (c.throat_x(), c.x_at_area_ratio(eps_c));
+    let x_e = c.points[c.points.len() - 1].0;
+    // What the structure holds: a regenerative jacket its coolant at
+    // `ratio`·Pc all along; otherwise the gas (part-laws 4.2).
+    let held = |x: f64| match coolant {
+        Some(k) => k * pc,
+        None => {
+            let r = c.radius_at(x);
+            chamber::wall_pressure(pc, if x <= x_t { 1.0 } else { r * r / (rt * rt) })
+        }
+    };
+    let mut lines = Vec::new();
+    let mut wall = Wall { t: 0.0, governs: laws::Governs::MinGauge };
+    for (piece, from, to) in
+        [("chamber", 0.0, c.chamber_length), ("convergent", c.chamber_length, x_t), ("nozzle", x_t, x_c)]
+    {
+        let bands = c.bands(from, to);
+        if bands.is_empty() {
+            continue;
+        }
+        let (m, w) = layers.mass(&bands, held);
+        if piece == "chamber" || wall.t == 0.0 {
+            wall = w;
+        }
+        lines.push(sized(piece, m, w, &what));
+    }
+    let ext = material_of(v, "extension_material", materials)?;
+    let t_ext = num(v, "extension_thickness")?;
+    let ext_area: f64 = c.bands(x_c, x_e).iter().map(|&b| chamber::band_area(b)).sum();
+    if ext_area > 0.0 {
+        let law = format!("radiative extension: area × {:.2} kg/m² ({:.2} mm)", t_ext * ext.density, t_ext * 1e3);
+        lines.push(MassLine { what: "nozzle extension".into(), mass: ext_area * t_ext * ext.density, law });
+    }
+    let inj = material_of(v, "injector_material", materials)?;
+    let p_manifold = pc * (1.0 + num(v, "injector_drop")?);
+    let (plate, dome, m_inj) = chamber::injector(rc, p_manifold, sf, inj, gauge);
+    lines.push(MassLine {
+        what: "injector".into(),
+        mass: m_inj,
+        law: format!(
+            "clamped plate {:.2} mm and dome {:.2} mm at the manifold's {:.2} MPa (part-laws 4.3)",
+            plate.t * 1e3,
+            dome.t * 1e3,
+            p_manifold * 1e-6
+        ),
+    });
+    let primitives = engine_primitives(&c, &layers, held(0.0), x_c, skin(ext, t_ext));
+    let mut derived = derived(&[
+        ("throat_area", PI * rt * rt),
+        ("chamber_radius", rc),
+        ("chamber_length", c.chamber_length),
+        ("convergent_length", c.convergent_length),
+        ("exit_radius", c.exit_radius),
+        ("exit_area", PI * c.exit_radius * c.exit_radius),
+        ("nozzle_length", c.nozzle_length),
+        ("length", x_e),
+        ("chamber_volume", c.volume),
+        ("wall", wall.t),
+    ]);
+    derived.insert("chamber_governs".into(), Value::Text(wall.governs.name().into()));
+    Ok(Shaped {
+        primitives,
+        anchors: [
+            ("mount".to_string(), frame(DVec3::ZERO, DVec3::Z)),
+            ("exit".to_string(), frame(-DVec3::Z * x_e, -DVec3::Z)),
+        ]
+        .into(),
+        shell_mass: lines.iter().map(|l| l.mass).sum(),
+        volumes: BTreeMap::new(),
+        lines,
+        derived,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -629,6 +861,90 @@ mod tests {
         assert!((tb - closed).abs() < 1e-9 * closed);
         assert!(Builder::PropellantTank.build(&catalogue_tank(Some(0.05), 0.0, 0.0), mats).is_err(), "no room");
         assert!(Builder::PropellantTank.build(&catalogue_tank(None, 0.0, 5.0e5), mats).is_err());
+    }
+
+    fn engine_values(cooling: &str) -> Params {
+        let (n, t) = (Value::Num, |s: &str| Value::Text(s.into()));
+        values(&[
+            ("chamber_pressure", n(5.0e6)),
+            ("throat_radius", n(0.06)),
+            ("contraction_ratio", n(3.0)),
+            ("characteristic_length", n(1.1)),
+            ("convergent_angle", n(30.0)),
+            ("area_ratio", n(16.0)),
+            ("bell_fraction", n(0.8)),
+            ("bell_entry", n(26.0)),
+            ("bell_exit", n(10.0)),
+            ("cooling", t(cooling)),
+            ("cooled_area_ratio", n(4.0)),
+            ("liner_material", t("copper-narloy-z")),
+            ("liner_thickness", n(0.001)),
+            ("channel_height", n(0.003)),
+            ("land_fraction", n(0.4)),
+            ("structure_material", t("inconel-718")),
+            ("structure_k", n(500.0)),
+            ("coolant_pressure_ratio", n(1.5)),
+            ("extension_material", t("niobium-c103")),
+            ("extension_thickness", n(0.0008)),
+            ("injector_material", t("inconel-718")),
+            ("injector_drop", n(0.2)),
+            ("safety_factor", n(1.4)),
+            ("min_gauge", n(0.0005)),
+        ])
+    }
+
+    /// The liquid engine by hand (part-laws 4): the chamber barrel's
+    /// regenerative wall (liner, lands, a jacket holding 1.5 Pc at 500 K),
+    /// the extension by area and areal mass, the injector; what the engine
+    /// boundary reads is derived; a radiative wall holds only the gas.
+    #[test]
+    fn liquid_engine_by_hand() {
+        let mats = crate::materials::materials();
+        let (cu, inco, nb) =
+            (mats.get("copper-narloy-z").unwrap(), mats.get("inconel-718").unwrap(), mats.get("niobium-c103").unwrap());
+        let s = Builder::LiquidEngine.build(&engine_values("regenerative"), mats).unwrap();
+        let c = chamber::Contour::of(&chamber::Design {
+            throat_radius: 0.06,
+            contraction_ratio: 3.0,
+            l_star: 1.1,
+            convergent_angle: 30f64.to_radians(),
+            area_ratio: 16.0,
+            bell_fraction: 0.8,
+            bell_entry: 26f64.to_radians(),
+            bell_exit: 10f64.to_radians(),
+        })
+        .unwrap();
+        let rc = 0.06 * 3f64.sqrt();
+        let jacket = 1.4 * 1.5 * 5.0e6 * (rc + 0.004) / inco.strength_at(500.0).1;
+        let areal = cu.density * (0.001 + 0.4 * 0.003) + jacket * inco.density;
+        let line = |what: &str| s.lines.iter().find(|l| l.what == what).unwrap().mass;
+        let barrel = TAU * rc * c.chamber_length * areal;
+        assert!((line("chamber") - barrel).abs() < 1e-9 * barrel, "{} vs {barrel}", line("chamber"));
+        assert_eq!(s.derived["wall"], Value::Num(jacket));
+        // Past area ratio 4: niobium at 0.8 mm over the rest of the bell.
+        let x4 = c.x_at_area_ratio(4.0);
+        let ext: f64 = c.bands(x4, f64::INFINITY).iter().map(|&b| chamber::band_area(b)).sum();
+        assert!((line("nozzle extension") - ext * 0.0008 * nb.density).abs() < 1e-9);
+        let (_, _, inj) = chamber::injector(rc, 6.0e6, 1.4, inco, 0.0005);
+        assert!((line("injector") - inj).abs() < 1e-12);
+        assert!((s.shell_mass - s.lines.iter().map(|l| l.mass).sum::<f64>()).abs() < 1e-12);
+        // What the boundary reads.
+        let d = |k: &str| s.derived[k].num().unwrap();
+        assert!((d("exit_radius") - 0.24).abs() < 1e-12 && (d("throat_area") - PI * 0.0036).abs() < 1e-15);
+        assert_eq!((d("nozzle_length"), d("chamber_length")), (c.nozzle_length, c.chamber_length));
+        assert_eq!(s.anchors["exit"].pos, -DVec3::Z * d("length"));
+        assert!(s.primitives.iter().filter(|p| p.nozzle).count() == NOZZLE_PRIMITIVES);
+        // Radiative: one wall holding the gas, Pc to the throat and at most
+        // Pc/ε past it: the nozzle is far lighter than the jacket's.
+        let r = Builder::LiquidEngine.build(&engine_values("radiative"), mats).unwrap();
+        let rl = |what: &str| r.lines.iter().find(|l| l.what == what).unwrap().mass;
+        assert!(rl("nozzle") < line("nozzle") / 3.0, "{} vs {}", rl("nozzle"), line("nozzle"));
+        let mut bad = engine_values("regenerative");
+        bad.insert("land_fraction".into(), Value::Num(0.0));
+        assert!(Builder::LiquidEngine.build(&bad, mats).unwrap_err().contains("lands"));
+        bad = engine_values("ablative");
+        bad.insert("cooled_area_ratio".into(), Value::Num(20.0));
+        assert!(Builder::LiquidEngine.build(&bad, mats).unwrap_err().contains("past the exit"));
     }
 
     /// Shells by hand, the engine pattern, the fairing half and the mass

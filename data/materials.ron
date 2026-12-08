@@ -269,6 +269,22 @@
             verify: ["modulus", "strength", "conductivity", "specific_heat", "emissivity", "absorptivity", "service_k", "destruction_k", "ablation", "cost_per_kg"],
         ),
         (
+            // PARTS (2026-12-07): the ablative liner of small engines' chambers
+            // and throats (part-laws 4.2). Every value from memory, to check.
+            id: "silica-phenolic", name: "Silica-phenolic tape-wrapped ablator (MX-2600 class), engine chamber and throat liners", kind: Ablator,
+            density: 1750.0, modulus: 20.0e9,
+            strength: [(k: 295.0, yield_pa: 100.0e6, ultimate_pa: 100.0e6), (k: 600.0, yield_pa: 50.0e6, ultimate_pa: 50.0e6)],
+            conductivity: 0.55, specific_heat: 1050.0, emissivity: 0.85, absorptivity: 0.85,
+            service_k: 600.0, destruction_k: 1980.0,
+            ablation: Some((
+                virgin_density: 1750.0, char_density: 1450.0, pyrolysis_k: 650.0,
+                effective_heat: 1.2e7, char_conductivity: 1.0,
+            )),
+            cost_per_kg: 100.0, era: 1960,
+            sources: ["NASA SP-8115, Solid Rocket Motor Nozzles (1975): silica-phenolic liner properties", "Sutton and Biblarz, Rocket Propulsion Elements, ablative thrust chambers"],
+            verify: ["density", "modulus", "strength", "conductivity", "specific_heat", "emissivity", "absorptivity", "service_k", "destruction_k", "ablation", "cost_per_kg", "era"],
+        ),
+        (
             id: "fused-silica", name: "Fused silica (windows)", kind: Glass,
             density: 2200.0, modulus: 72.0e9,
             strength: [(k: 295.0, yield_pa: 50.0e6, ultimate_pa: 50.0e6)],

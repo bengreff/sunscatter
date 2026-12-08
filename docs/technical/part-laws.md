@@ -48,9 +48,9 @@ A cylinder under a tangent ogive (radius ρ = (R² + L²)/(2R); y(z) = √(ρ² 
 
 A cylinder whose mass is its design value (answer 77): the one part whose mass is chosen, not derived.
 
-### 2.5 The interim engine (`Builder::Engine`; type `engine.liquid_bipropellant`)
+### 2.5 The liquid engine
 
-CORE's fixture builder: a cylindrical chamber and a conical nozzle whose wall is given, mass = area × wall × ρ. No turbomachinery, injector, gas generator or gimbal, so it is far below a real engine's mass (section 6). Section 4's engine type replaces it.
+Section 4: the engine is a part type whose thrust chamber is its shape. CORE's fixture keeps its own interim engine (`Builder::Engine`, walls given); the catalogue no longer uses it.
 
 ## 3. Component laws (`laws::Law`, named by a component type's `mass: Law(..)`)
 
@@ -74,15 +74,55 @@ A helical spring's wire is in torsion: a solid round wire stores τ²·V/(4G) at
 
 `valve.propellant`, `computer.flight`, `sensor.pressure`, `sensor.imu`, `release.pyro_bolt`, `release.clamp_band`, `thruster.cold_gas`: physics is thin, so D138 wants a correlation over a data set of many real units (section 5). Until each set is collected, the design states the mass with an E label and its reason. When a set lands, the type's `mass: Param("mass")` becomes `mass: Fit(set: …, x: …)` and the designs drop their mass: no code change.
 
-## 4. The engine type (not built)
+## 4. The liquid engine (`Builder::LiquidEngine`; types `engine.liquid_gas_generator`, `engine.liquid_pressure_fed`; `craft_model::chamber`)
 
-Planned (brief-parts step 6): chamber and nozzle geometry from throat area, area ratio, contraction ratio and characteristic length (L*); chamber wall from pressure and temperature; the nozzle extension from its area and an areal density; the turbopump and gas generator as components whose masses are fitted correlations (E) over a data set of real turbopumps (power, shaft speed, mass). Performance is not a part law: thrust and Isp come through NETWORKS' engine boundary (D139).
+The engine is its thrust chamber (the part's shape) plus components: a turbopump and a gas generator on the gas-generator cycle, the main and gas-generator valves, a controller, a turbine exhaust duct. **Its performance is not a part law:** thrust, Isp and c* come through NETWORKS' engine boundary (`sim::net::engine`, D139), which reads the design point below. No design states a thrust.
+
+**What the boundary reads.** Parameters: `chamber_pressure`, `mixture_ratio`, `throat_radius`, `area_ratio`, `contraction_ratio`, `characteristic_length`, `cycle` (`gas_generator` or `pressure_fed`, one per type), `oxidizer`, `fuel`, and the design's rated `cstar_efficiency` (answer 8a, E). Derived (`Shaped.derived`, also read by `BuiltPart::value`): `throat_area`, `chamber_radius`, `chamber_length`, `convergent_length`, `exit_radius`, `exit_area`, `nozzle_length`, `length`, `chamber_volume`, `wall`. The whole contour r(x): `chamber::Contour::of`. The design mass flow for sizing an injector is Pc·A_t/(η_c*·c*_CEA(Pc, O/F)), from the table, not from a rating.
+
+### 4.1 Contour (`chamber::Contour`)
+
+- r_c = r_t·√CR, r_e = r_t·√ε. The chamber volume to the throat is V_c = L*·π·r_t². The convergent cone of half-angle θc (default 30°) is L_conv = (r_c − r_t)/tan θc long and holds π/3·L_conv·(r_c² + r_c·r_t + r_t²); the cylinder takes the rest, L_cyl = (V_c − V_conv)/(π·r_c²), refused below zero (L* too short for the cone).
+- The throat: a downstream arc of radius 0.382·r_t from 0 to θn. The upstream blend arc is not drawn (the cone meets the throat).
+- The bell: L_n = f·(r_e − r_t + 0.382·r_t·(sec 15° − 1))/tan 15° (f the fraction of the 15° cone, default 0.8), and a quadratic Bézier from the arc's end to the exit, tangent to θn there and θe at the exit (Rao's thrust-optimised parabola). θn and θe are the designer's, read off Rao's chart (E). Equal angles give a straight cone.
+- Source: Huzel and Huang, *Modern Engineering for Design of Liquid-Propellant Rocket Engines*, ch. 4; Rao, Jet Propulsion 28 (1958). D. Areas are summed over frustum bands of the contour (8 points on the arc, 48 on the bell).
+- Test: `chamber::tests::contour_by_hand`.
+
+### 4.2 Walls (`chamber::Layers`)
+
+A wall has a hot layer (a regenerative liner or an ablator, the designer's thickness: its thermal sizing belongs to the jacket's model, NETWORKS and thermal), the lands between coolant channels (land fraction × channel height of the liner's material) and a structural shell. The shell is the hoop wall SF·p·r/σu(T) at the outer radius r (inside radius plus hot layer plus channels), the material's ultimate strength **at its design temperature** (`materials.ron`'s table), never below the minimum gauge. What it holds:
+
+| Cooling | Hot layer | Pressure on the structure |
+|---|---|---|
+| regenerative | copper or Inconel liner, channels, lands | the coolant, k·Pc along the cooled length (k default 1.5, E) |
+| ablative | silica-phenolic (`materials.ron`, all `verify`) | the gas: Pc to the throat, Pc/ε past it |
+| radiative | none | the gas, as ablative, at the wall's glowing temperature |
+
+Pc/ε bounds the isentropic wall pressure from above past ε ≈ 1.1 for any γ > 1 (at γ = 1.2 and ε = 2 the real p/Pc is 0.09 against 0.5), so the wall is on the safe side without a γ. Past `cooled_area_ratio` the **radiative extension** is its area times its thickness times its density (its gas pressure is a few kPa: no sizing check). Holds for thin walls; not modelled: hat bands, tube-wall bundles, flanges, the coolant manifolds. D (E for k and the design temperatures). Test: `chamber::tests::walls_by_hand`, `shape::tests::liquid_engine_by_hand`.
+
+### 4.3 Injector (`chamber::injector`)
+
+A flat plate clamped at the chamber radius a under the manifold pressure Pc·(1 + Δ) with the chamber empty (a start or a shutdown): σ = 3·p·a²/(4·t²) at the edge, so t = a·√(3·SF·p/(4·σu)) (Roark, *Formulas for Stress and Strain*, table 11.2, case 10b), plus a hemispherical manifold dome of radius a at the same pressure. Δ is the injector's drop over Pc (default 0.2: Sutton and Biblarz's 0.15-0.25 against chugging, E). No posts, rings or element bores: the plate is conservative, the manifold rings are missing. D. Test: `chamber::tests::walls_by_hand`.
+
+### 4.4 Gas generator (`Law::GasGenerator`; type `gas_generator.liquid`)
+
+The chamber of 4.1 with no nozzle, an uncooled wall holding its chamber pressure at its design temperature (fuel-rich LOX/RP-1 runs about 900-1,000 K, E), and its injector (4.3). Physics rather than the fit the plan named: no data set of gas-generator masses could be sourced, and D138 puts physics first. A 1 kg/s generator at 5 MPa is 0.28 kg (gauge-bound walls); its flanges, igniter and the turbine's inlet manifold are missing. Test: `laws::tests::pumps_and_gas_generators`.
+
+### 4.5 Turbopump (`Law::PumpPower` and `Mass::Fit` over `turbopumps`; type `turbopump.liquid`)
+
+The design point is geometry: each pump's flow and pressure rise, the inlet temperatures, the pumps' efficiency, the shaft speed, the drive. The shaft power is P = Σ ṁ·Δp/(ρ·η), ρ from `data/fluids.ron` at the inlet temperature. The mass is the fit over `correlations/turbopumps.ron`: NASA SP-8107 (1974) Table I, the 16 turbopump assemblies of flown engines, 1955-1973 (weight and specific horsepower, so power = their product). Least squares on the logarithms (measured 2026-12-07): **m = 0.1218·P^0.4896** (kg, W), scatter 0.56 (about ±75 %), data from 262 kW to 57 MW; outside that range the build says "extrapolated". By class (not used: the direct-drive units are all large): geared, 10 units, m ∝ P^1.01, scatter 0.30; direct, 6 units, m ∝ P^0.33, scatter 0.57. The data are 1960s machines; the field level should move the fit (specific power rose fivefold from Redstone to the F-1) once the career sets the scale. E. Test: `catalogue::tests::engines_by_their_laws`, `laws::tests::pumps_and_gas_generators`.
+
+The pumps and turbine are network elements (`pump`, `turbine`; the gas generator's chamber `gas_generator`), names NETWORKS has reserved until its gas-generator cycle runs them.
+
+### 4.6 Not yet
+
+The gimbal and its actuators, the igniter, the regenerative manifolds and the coolant as a network element (`jacket`, reserved), pump-inlet ducting, the turbine's manifold. Each is a law or a component to add, not a factor.
 
 ## 5. Correlations (`laws::DataSet`, `laws::Fit`, `Mass::Fit`)
 
 A data set is a RON file in `data/craft_model/correlations/<id>.ron`: what it holds, y and its unit, optionally x and its unit, and rows (a unit's name, its class if any, x, y, its source, and `verify` when a value was given from memory, as `materials.ron`). At load, the set is fitted by least squares on the logarithms: y = a·x^b, or y = a (the geometric mean) without x, overall and per class with at least three units (`laws::MIN_ROWS`: never one vehicle). The fit records its scatter (the RMS of the ln residuals) and its x range. A type names a fit with `mass: Fit(set, x, class, count)`; the build reports the set and the number of units. Test: `laws::tests::fits`.
 
-**No data set is committed yet** (2026-12-07): the sets below are the next job, in this order. The seed values are what the owner's research intake (`chatGPT/task-one/intake/`) holds with sources:
+**Committed:** `turbopumps` (section 4.5). The others below are the next job, in this order. The seed values are what the owner's research intake (`chatGPT/task-one/intake/`) holds with sources:
 
 | Set | x | Classes | Seed rows (P, intake) |
 |---|---|---|---|
@@ -91,15 +131,24 @@ A data set is a RON file in `data/craft_model/correlations/<id>.ron`: what it ho
 | sensors | none | pressure, IMU | none |
 | release devices | diameter (clamp bands), count (bolts) | clamp band, pyro bolt | RUAG PAS 381S clamp band: 3.7 kg at 381 mm |
 | cold-gas thrusters | thrust | gas | Moog 58E142A: 16 g at 0.12 N |
-| turbopumps and gas generators | shaft power | cycle | the intake's RL10A-3-3A turbopump flows (no mass) |
+| turbopumps | shaft power | drive | **committed** (`turbopumps.ron`, 16 units, SP-8107 Table I; section 4.5) |
 
 ## 6. The generic launcher (`data/craft_model/craft/small-launcher.ron`)
 
-Built from the catalogue like a player would: five 90 kN engines and one 35 kN vacuum engine (interim engine type), LOX/RP-1, 1.6 m both stages, a 150 kg mass simulator. `cargo run -p sim --example parts_report` prints the breakdown (measured 2026-12-07, run): stage 1 511 kg dry (tank 290, thrust structure 26, engines 5 × 24.5, interstage 73), stage 2 170 kg, fairing 47 kg, payload 150 kg, 878 kg in all.
+Built from the catalogue like a player would: five 90 kN gas-generator engines and one 35 kN vacuum gas-generator engine (section 4), LOX/RP-1, 1.6 m both stages, a 150 kg mass simulator. `cargo run -p sim --example parts_report` prints the breakdown (measured 2026-12-07, run):
 
-That is far lighter than a real launcher of this class: Falcon 1, the nearest, has stages of 1,361 kg and 544 kg dry (P, [falcon1.md](../vehicles/falcon1.md) 3.3-3.4; a sanity check only, not a target for any type). Its own budget there puts about 470 kg of the first stage in the engine. What is missing, in the order it matters:
-1. **The engine**: turbomachinery, injector, gas generator, gimbal and TVC actuators (section 4). The interim engine is its chamber and nozzle walls only.
-2. **Stiffening**: ring frames at the head joints and the skirts, stringers or isogrid, weld lands (thicker metal at every weld), the thrust structure's beams and engine mounts. The walls here are unstiffened monocoque at minimum gauge or buckling thickness.
+| | Before the engine type | With it |
+|---|---|---|
+| first-stage engine | 24.5 kg (walls only) | 101.2 kg: thrust chamber 28.7 (chamber 5.8, convergent 1.3, regenerative nozzle 19.3, injector 2.3), turbopump 62.8 (fit, 347 kW), gas generator 0.3, valves 5.3 (stated), controller 3.0 (stated), exhaust duct 1.2 |
+| upper-stage engine | (walls only) | 60.6 kg: thrust chamber 18.7 (of it the niobium extension 12.6), turbopump 35.4 (fit, 99 kW: extrapolated below the data), valves 2.8, controller 3.0, the rest 0.7 |
+| stage 1 dry | 511 kg | 895 kg (tank 290, thrust structure 26, engines 5 × 101, interstage 73) |
+| stage 2 dry | 170 kg | 197 kg |
+| fairing, payload | 47, 150 kg | 47, 150 kg |
+| dry total | 878 kg | 1,289 kg |
+
+A real launcher of this class is still heavier: Falcon 1, the nearest, has stages of 1,361 kg and 544 kg dry (P, [falcon1.md](../vehicles/falcon1.md) 3.3-3.4; a sanity check only, not a target for any type). What is missing, in the order it matters:
+1. **Stiffening**: ring frames at the head joints and the skirts, stringers or isogrid, weld lands (thicker metal at every weld), the thrust structure's beams and engine mounts. The walls here are unstiffened monocoque at minimum gauge or buckling thickness.
+2. **The engine's remaining pieces** (4.6): gimbal and TVC actuators, igniter, manifolds.
 3. **The harness and avionics** beyond one computer, one IMU and one battery per stage; insulation; pressurisation plumbing (regulators, valves, lines from the bottles).
 4. **Fairing sizing** against max-q pressure and acoustics (2.3).
 

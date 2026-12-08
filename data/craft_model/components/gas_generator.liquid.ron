@@ -1,0 +1,36 @@
+// A gas generator: a small chamber burning a fuel-rich mixture to drive
+// the turbine (part-laws 4.4). Its mass is physics, the main chamber's own
+// laws (chamber.rs): a cylinder and convergent cone from its throat,
+// contraction ratio and L*, an uncooled wall holding its chamber pressure at
+// its design temperature, and an injector plate and dome. No data set of
+// gas generator masses could be sourced, and the physics exists (D138:
+// physics first). The gas it makes is NETWORKS' (answer 48).
+(
+    id: "gas_generator.liquid",
+    family: "gas_generator",
+    version: 1,
+    nodes: ["engine.turbopump"],
+    make: Parametric,
+    params: [
+        (name: "chamber_pressure", class: Geometry, kind: Number(unit: "Pa", min: Fixed(5.0e5), max: ByLevel(field: "F5", table: [(0.0, 8.0e6), (1.0, 2.1e7), (2.0, 2.5e7), (3.0, 3.0e7)]))),
+        (name: "mixture_ratio", class: Geometry, kind: Number(unit: "1", min: Fixed(0.1), max: Fixed(1.0))),
+        (name: "throat_radius", class: Geometry, kind: Number(unit: "m", min: Fixed(0.002), max: Fixed(0.2))),
+        (name: "contraction_ratio", class: Geometry, kind: Number(unit: "1", min: Fixed(1.5), max: Fixed(20.0))),
+        (name: "characteristic_length", class: Geometry, kind: Number(unit: "m", min: Fixed(0.3), max: Fixed(6.0))),
+        (name: "convergent_angle", class: Geometry, kind: Number(unit: "deg", min: Fixed(10.0), max: Fixed(60.0)), default: 30.0),
+        (name: "wall_material", class: Geometry, kind: Material(["inconel-718", "stainless-301"]), default: "inconel-718"),
+        // Uncooled: the wall runs near the gas temperature (fuel-rich LOX/RP-1
+        // gas generators run about 900-1,000 K, E).
+        (name: "wall_k", class: Geometry, kind: Number(unit: "K", min: Fixed(200.0), max: Fixed(1300.0))),
+        (name: "injector_material", class: Geometry, kind: Material(["inconel-718", "stainless-301"]), default: "inconel-718"),
+        (name: "injector_drop", class: Geometry, kind: Number(unit: "1", min: Fixed(0.05), max: Fixed(0.6)), default: 0.2),
+        (name: "safety_factor", class: Geometry, kind: Number(unit: "1", min: Fixed(1.1), max: Fixed(4.0)), default: 1.4),
+        (name: "min_gauge", class: Geometry, kind: Number(unit: "m", min: ByLevel(field: "F6", table: [(0.0, 0.0008), (1.0, 0.0006), (2.0, 0.0005), (3.0, 0.0004)]), max: Fixed(0.01)), default: 0.0008),
+    ],
+    envelope: Cylinder(radius: Param("radius"), length: Param("length")),
+    mass: Law(GasGenerator),
+    elements: [
+        (name: "chamber", domain: Fluids, role: Node, model: "gas_generator", terminals: ["ox_in", "fuel_in", "out"]),
+    ],
+    failures: [(name: "burn-through", kind: Melt)],
+)

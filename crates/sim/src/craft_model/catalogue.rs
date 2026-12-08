@@ -113,6 +113,9 @@ mod tests {
             "battery",
             "cold_gas_thruster",
             "chamber",
+            "pump",
+            "turbine",
+            "gas_generator",
         ];
         let models = (lib.parts.values().flat_map(|t| &t.elements))
             .chain(lib.components.values().flat_map(|t| &t.elements))
@@ -213,6 +216,40 @@ mod tests {
         let parts: f64 = b.parts.iter().map(|p| p.derived_mass).sum();
         assert!(close(total, parts), "{total} vs {parts}");
         assert!(report(&b, &craft("small-launcher")).contains("dry total"));
+    }
+
+    /// The turbopump data set (SP-8107 Table I) fits to the least-squares
+    /// line computed independently (Python over the same 16 rows: a 0.12182,
+    /// b 0.48957, scatter 0.5639); the first-stage engine's turbopump is
+    /// that fit at its shaft power, its pumps' ṁ·Δp/(ρ·η) by hand.
+    #[test]
+    fn engines_by_their_laws() {
+        let lib = library();
+        let fit = lib.fits["turbopumps"][&None];
+        assert_eq!(fit.n, 16);
+        assert!((fit.a - 0.12182).abs() < 5e-5 && (fit.b - 0.48957).abs() < 5e-5, "{fit:?}");
+        assert!((fit.scatter - 0.5639).abs() < 5e-4, "{fit:?}");
+        let b = launcher();
+        let e = &b.parts[b.part("s1_engine_0").unwrap() as usize];
+        // What the engine boundary reads: parameters and derived values.
+        let num = |k: &str| e.value(k).and_then(Value::num).unwrap();
+        assert!(close(num("exit_radius"), 0.24) && num("chamber_pressure") == 5.0e6 && num("mixture_ratio") == 2.3);
+        let tp = e.components.iter().find(|c| c.name == "turbopump").unwrap();
+        let f = crate::fluids::fluids();
+        let (lox, rp1) = (f.liquid("LOX").unwrap().density(90.0), f.liquid("RP-1").unwrap().density(290.0));
+        let power = 23.2 * 6.2e6 / (lox * 0.65) + 10.7 * 7.5e6 / (rp1 * 0.65);
+        assert!(close(tp.derived["shaft_power"].num().unwrap(), power));
+        assert!(close(tp.mass, fit.a * power.powf(fit.b)), "{} vs {}", tp.mass, fit.a * power.powf(fit.b));
+        // Every engine piece is a law's: no stated mass but the valves' and
+        // the controller's (their data sets are next, part-laws 5).
+        for c in &e.components {
+            let stated = c.law.contains("parameter");
+            assert_eq!(stated, c.type_id == "valve.propellant" || c.type_id == "computer.flight", "{}", c.name);
+        }
+        // The upper engine's niobium extension is most of its nozzle's mass.
+        let s2 = &b.parts[b.part("s2_engine").unwrap() as usize];
+        let line = |w: &str| s2.shape.lines.iter().find(|l| l.what == w).unwrap().mass;
+        assert!(line("nozzle extension") > line("nozzle"));
     }
 
     /// The composability test (brief-parts step 5; spec section 12): a

@@ -64,6 +64,14 @@ pub struct BuiltPart {
     pub derived_mass: f64,
 }
 
+impl BuiltPart {
+    /// A parameter's value, or else one its shape derived (an engine's exit
+    /// radius and nozzle length, a tank's walls): what a solver reads.
+    pub fn value(&self, key: &str) -> Option<&super::param::Value> {
+        self.values.get(key).or_else(|| self.shape.derived.get(key))
+    }
+}
+
 /// Two joined surfaces: (part, surface) each, and their port pairs.
 #[derive(Clone, Debug, PartialEq)]
 pub struct BuiltJoint {

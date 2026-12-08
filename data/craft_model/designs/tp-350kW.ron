@@ -1,0 +1,22 @@
+// A generic turbopump (a premade design): sized by its designer for a 5 MPa
+// LOX/RP-1 gas-generator engine of about 33 kg/s. Flows: the chamber's
+// Pc·A_t/c* (c* about 1,720 m/s: CEA at 5 MPa and O/F 2.3 times 0.95, E)
+// split at O/F 2.3, plus the gas generator's about 1 kg/s at O/F 0.35.
+// Rises: the oxidizer to Pc plus the injector's 20 % and about 0.5 MPa of
+// valve and line losses, less a 0.35 MPa inlet; the fuel to the jacket's
+// 1.5 Pc. About 350 kW of shaft power by the law.
+(
+    id: "tp-350kW",
+    of: "turbopump.liquid",
+    geometry: {
+        "oxidizer": "LOX", "fuel": "RP-1", "ox_flow": 23.2, "fuel_flow": 10.7, "ox_rise": 6.2e6, "fuel_rise": 7.5e6,
+        "ox_inlet_k": 90.0, "fuel_inlet_k": 290.0, "pump_efficiency": 0.65, "shaft_speed": 3770.0, "drive": "direct",
+        "radius": 0.18, "length": 0.5,
+    },
+    labels: {
+        "pump_efficiency": E("a typical centrifugal rocket pump's (SP-8107's turbopumps run 0.6-0.75)"),
+        "shaft_speed": E("36,000 rpm, a single-shaft small turbopump"),
+        "radius": E("the envelope, until the pump's own geometry"),
+        "length": E("as the radius"),
+    },
+)

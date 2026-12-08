@@ -1,0 +1,41 @@
+// A turbopump: an oxidizer pump and a fuel pump driven by one turbine
+// (part-laws 4.5). Its design point is geometry: each pump's flow and
+// pressure rise, the inlet temperatures, the pumps' efficiency and the
+// shaft speed. The law derives the shaft power from them (ṁ·Δp/(ρ·η) per
+// pump, the densities from data/fluids.ron), and the mass is the fit of
+// shaft power against mass over the flown turbopumps of NASA SP-8107
+// (correlations/turbopumps.ron, E). Its pump and turbine maps (NETWORKS,
+// D139: similarity-scaled, E) read the same design point.
+(
+    id: "turbopump.liquid",
+    family: "turbopump",
+    version: 1,
+    nodes: ["engine.turbopump"],
+    make: Designed,
+    params: [
+        (name: "oxidizer", class: Geometry, kind: Choice(["LOX", "NTO"])),
+        (name: "fuel", class: Geometry, kind: Choice(["RP-1", "MMH"])),
+        (name: "ox_flow", class: Geometry, kind: Number(unit: "kg/s", min: Fixed(0.1), max: Fixed(3000.0))),
+        (name: "fuel_flow", class: Geometry, kind: Number(unit: "kg/s", min: Fixed(0.05), max: Fixed(1500.0))),
+        (name: "ox_rise", class: Geometry, kind: Number(unit: "Pa", min: Fixed(2.0e5), max: ByLevel(field: "F5", table: [(0.0, 1.2e7), (1.0, 3.0e7), (2.0, 4.0e7), (3.0, 5.0e7)]))),
+        (name: "fuel_rise", class: Geometry, kind: Number(unit: "Pa", min: Fixed(2.0e5), max: ByLevel(field: "F5", table: [(0.0, 1.2e7), (1.0, 3.0e7), (2.0, 4.0e7), (3.0, 5.0e7)]))),
+        (name: "ox_inlet_k", class: Geometry, kind: Number(unit: "K", min: Fixed(55.0), max: Fixed(350.0)), default: 90.0),
+        (name: "fuel_inlet_k", class: Geometry, kind: Number(unit: "K", min: Fixed(200.0), max: Fixed(350.0)), default: 290.0),
+        (name: "pump_efficiency", class: Geometry, kind: Number(unit: "1", min: Fixed(0.3), max: ByLevel(field: "F6", table: [(0.0, 0.75), (1.0, 0.8), (2.0, 0.83), (3.0, 0.85)]))),
+        (name: "shaft_speed", class: Geometry, kind: Number(unit: "rad/s", min: Fixed(500.0), max: Fixed(1.2e4))),
+        // The table's arrangement: a geared turbine, or pumps and turbine on
+        // one shaft (kept for the maps and a class fit when small units are
+        // in the set; the mass reads the fit over every unit).
+        (name: "drive", class: Geometry, kind: Choice(["direct", "geared"])),
+        (name: "radius", class: Geometry, kind: Number(unit: "m", min: Fixed(0.03), max: Fixed(1.0))),
+        (name: "length", class: Geometry, kind: Number(unit: "m", min: Fixed(0.05), max: Fixed(3.0))),
+    ],
+    envelope: Cylinder(radius: Param("radius"), length: Param("length")),
+    mass: Fit(set: "turbopumps", x: Some("shaft_power"), law: Some(PumpPower)),
+    elements: [
+        (name: "ox_pump", domain: Fluids, role: Link, model: "pump", terminals: ["in", "out"]),
+        (name: "fuel_pump", domain: Fluids, role: Link, model: "pump", terminals: ["in", "out"]),
+        (name: "turbine", domain: Fluids, role: Link, model: "turbine", terminals: ["in", "out"]),
+    ],
+    failures: [(name: "overspeed", kind: Fatigue)],
+)

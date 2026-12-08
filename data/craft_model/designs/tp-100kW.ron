@@ -1,0 +1,19 @@
+// A generic small turbopump (a premade design): sized by its designer for a
+// 4 MPa LOX/RP-1 upper-stage gas-generator engine of about 12 kg/s
+// (Pc·A_t/c* at c* about 1,720 m/s, E, split at O/F 2.3, plus the gas
+// generator's about 0.35 kg/s). About 100 kW of shaft power by the law.
+(
+    id: "tp-100kW",
+    of: "turbopump.liquid",
+    geometry: {
+        "oxidizer": "LOX", "fuel": "RP-1", "ox_flow": 8.25, "fuel_flow": 3.8, "ox_rise": 5.0e6, "fuel_rise": 6.0e6,
+        "ox_inlet_k": 90.0, "fuel_inlet_k": 290.0, "pump_efficiency": 0.6, "shaft_speed": 4200.0, "drive": "direct",
+        "radius": 0.12, "length": 0.35,
+    },
+    labels: {
+        "pump_efficiency": E("a small centrifugal rocket pump's"),
+        "shaft_speed": E("40,000 rpm, a single-shaft small turbopump"),
+        "radius": E("the envelope, until the pump's own geometry"),
+        "length": E("as the radius"),
+    },
+)
