@@ -41,3 +41,8 @@ Not yours: the networks (NETWORKS), the bridge and the flight (FLIGHT), the cata
 
 - **The warp_course tests on Dragon's consumables** (`crew_dragon_on_layer_1_stops_warp_…`, the 90-day uncrewed Dragon) prove a generic property (warp stops on consumables at their epochs, at every warp), so under D147 they move rather than go; but no catalogue type has a cabin or life support yet. Taken: they stay on `falcon9-crew` until a catalogue craft with batteries and life support exists (step D), and `falcon9-crew` goes after them (step F).
 - **Old saves:** a backward-compatible field added to a saved type (`Helm::superseded`, serde default) did not bump `SAVE_VERSION`, as `Helm::taken` did not (431155d). Taken: no bump, so the playtest save still loads.
+
+**Lead's answers, 2026-12-07 21:40** (to FOUNDATION's questions):
+1. Yes: falcon9-crew is deleted last. Its consumables warp-stop tests move to a catalogue craft once one has batteries and life support.
+2. Yes: a backward-compatible save field needs no bump (the owner accepted the same for FLIGHT-2's field).
+3. D6: rotation input at rails warp drops the warp to 1x. That is neither of the two options asked: it follows D143 (answer 60, "for the ship to be turned or controlled ... time warp must drop to 1x").
