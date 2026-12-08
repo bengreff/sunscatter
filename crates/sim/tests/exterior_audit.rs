@@ -43,14 +43,14 @@ fn falcon9_staged(w: &World) -> (Vessel, Vessel) {
     (v, booster)
 }
 
-/// Gap E1 (audit, contact): pieces of one split that overlap at the split
-/// (the second stage's bell inside the interstage) are exempt from contact
-/// until they are clear, so a booster that closes on the second stage after
-/// separation (a late shutdown, its tail-off: Falcon 1 Flight 3) passes
-/// through it instead of hitting it. Here the booster closes at 3.5 m/s,
-/// under the 8 m/s impact limit: it should touch and stay behind.
+/// Gap E1 (audit, contact; fixed): pieces of one split that overlap at the
+/// split (the second stage's bell inside the interstage) were exempt from
+/// all contact until clear, so a booster closing on the second stage after
+/// separation (a late shutdown, its tail-off: Falcon 1 Flight 3) passed
+/// through it. Now only the part pairs that overlapped at the split are
+/// exempt. Here the booster closes at 3.5 m/s, under the 8 m/s impact
+/// limit: it touches and stays behind.
 #[test]
-#[ignore = "audit E1: split pieces pass through each other while parting (exterior-physics-audit.md)"]
 fn a_booster_closing_after_separation_hits_the_upper_stage() {
     let w = world();
     let (upper, mut booster) = falcon9_staged(&w);

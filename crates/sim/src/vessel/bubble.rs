@@ -538,7 +538,9 @@ fn together(
     // The points that can touch this tick, pair by pair (a, b ascending).
     // Pieces of one split overlapping at its start (an engine inside the
     // interstage it leaves) do not touch until they are clear.
-    let mut near: Vec<(usize, usize, Near)> = Vec::new();
+    // Pieces of one split that touch while parting skip only the part
+    // pairs that overlapped at the split (audit E1): the rest collide.
+    let mut near: Vec<(usize, usize, Near, Option<Exempt>)> = Vec::new();
     let mut cleared: Vec<(usize, usize)> = Vec::new();
     let mut origin = (subs[0].r, subs[0].lo());
     let parting = |a: usize, b: usize| {
@@ -551,26 +553,32 @@ fn together(
             let margin = tick_margin(&ba, &bb);
             let close = proximity::sphere_gap(&ba, &bb) < margin;
             let points = close.then(|| proximity::near_points(&ba, &bb, margin));
+            let mut exempt = None;
             if parting(a, b) {
                 match &points {
-                    Some(p) if !proximity::contact::touches_near(&ba, &bb, p).is_empty() => continue,
+                    Some(p) if !proximity::contact::touches_near(&ba, &bb, p).is_empty() => {
+                        exempt = Some(proximity::overlap_of(&shared[idx[a]].craft.id, &shared[idx[b]].craft.id));
+                    }
                     _ => cleared.push((a, b)),
                 }
             }
             if let Some(p) = points {
-                near.push((a, b, p));
+                near.push((a, b, p, exempt));
             }
         }
     }
     'substeps: for k in 0..contact::SUBSTEPS {
         origin = (subs[0].r, subs[0].lo());
         let mut kicks = vec![(DVec3::ZERO, DVec3::ZERO); n];
-        for (a, b, near) in &near {
+        for (a, b, near, exempt) in &near {
             let (a, b) = (*a, *b);
             let (ba, bb) = (body(a, &subs, origin, k), body(b, &subs, origin, k));
             let mu = (friction[a].0 * friction[b].0).sqrt();
             let stick = friction[a].1.max(friction[b].1);
-            let f = proximity::pair_forces_near(&ba, &bb, near, mu, stick, subs[a].h());
+            let f = match exempt {
+                Some(x) => proximity::pair_forces_parting(&ba, &bb, near, x, mu, stick, subs[a].h()),
+                None => proximity::pair_forces_near(&ba, &bb, near, mu, stick, subs[a].h()),
+            };
             if f.count == 0 {
                 continue;
             }
@@ -627,6 +635,10 @@ fn together(
     }
     true
 }
+
+/// The part pairs two parting pieces do not push between
+/// ([`proximity::overlap_of`]).
+type Exempt = Arc<Vec<(u32, u32)>>;
 
 #[cfg(test)]
 #[path = "bubble_tests.rs"]

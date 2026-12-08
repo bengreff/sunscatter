@@ -221,6 +221,26 @@ pub fn pair_forces_near(a: &Body, b: &Body, near: &Near, mu: f64, stick: f64, dt
     forces_of(a, b, &touches_near(a, b, near), mu, stick, dt)
 }
 
+/// [`pair_forces_near`] without the touching points of the part pairs in
+/// `exempt` ((A's part, B's part), ascending): two pieces of one split as
+/// they part, whose parts that overlapped at the split (an engine's bell
+/// inside the interstage it leaves: the hulls are solid) do not push each
+/// other, while every other pair of their parts collides
+/// ([`super::overlapping_parts`]).
+pub fn pair_forces_parting(
+    a: &Body,
+    b: &Body,
+    near: &Near,
+    exempt: &[(u32, u32)],
+    mu: f64,
+    stick: f64,
+    dt: f64,
+) -> PairForces {
+    let mut touching = touches_near(a, b, near);
+    touching.retain(|t| exempt.binary_search(&(t.part_a, t.part_b)).is_err());
+    forces_of(a, b, &touching, mu, stick, dt)
+}
+
 /// The forces of the points `touching` (see the module).
 fn forces_of(a: &Body, b: &Body, touching: &[Touch], mu: f64, stick: f64, dt: f64) -> PairForces {
     let mut out = PairForces::default();
