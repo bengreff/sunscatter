@@ -1,0 +1,8 @@
+// RatSat, Falcon 1 Flight 4's payload: a 165 kg mass simulator (answer 77;
+// P: falcon1.md 3.1), 1.5 m long (P) on a 1 m footprint (E: hexagonal).
+(
+    id: "ratsat-165kg",
+    of: "payload.mass_simulator",
+    geometry: {"diameter": 1.0, "height": 1.5, "mass": 165.0},
+    labels: {"mass": P("falcon1.md 3.1: 364 lb"), "height": P("falcon1.md 2.3"), "diameter": E("its hexagon's width")},
+)

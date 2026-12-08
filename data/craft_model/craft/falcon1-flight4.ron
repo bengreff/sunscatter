@@ -1,0 +1,56 @@
+// Falcon 1 Flight 4 (RatSat, 28 September 2008), built from the catalogue
+// like a player would (D137): every part a design that picks a catalogue
+// type and sets its designers' choices (docs/vehicles/falcon1.md), every
+// mass from the types' laws. The published masses are compared, not forced
+// (D134, D137): each group's target names its free parameter "unmodelled
+// mass", so the residual stands in the calibration log and the build keeps
+// its own masses. The comparison and its reasons: falcon1.md 10.2.
+//
+// The stack from the first stage's engine bay (the root) up. The tanks carry
+// RP-1 below their bulkheads (LOX forward), so their bottom rings meet the
+// bays' propellant ports turned half a turn.
+(
+    name: "Falcon 1 Flight 4 (catalogue)",
+    parts: [
+        (id: "s1_thrust", design: "f1-s1-thrust"),
+        (id: "s1_engine", design: "f1-merlin-1c"),
+        (id: "s1_tank", design: "f1-s1-tank", operational: {"lower_fill": 0.94, "upper_fill": 0.975}),
+        (id: "interstage", design: "f1-interstage"),
+        (id: "s2_thrust", design: "f1-s2-thrust"),
+        (id: "s2_engine", design: "f1-kestrel-2"),
+        (id: "s2_tank", design: "f1-s2-tank", operational: {"lower_fill": 0.97, "upper_fill": 0.97}),
+        (id: "adapter", design: "f1-adapter"),
+        (id: "fairing_a", design: "f1-fairing", production: (fills: {
+            "release": [(name: "seam_bolts", pick: Sized(of: "release.pyro_bolt", params: {"count": 6, "mass": 1.8}))],
+        })),
+        (id: "fairing_b", design: "f1-fairing"),
+        (id: "payload", design: "ratsat-165kg"),
+    ],
+    joints: [
+        (a: ("s1_thrust", "engine.0"), b: ("s1_engine", "mount")),
+        (a: ("s1_thrust", "top"), b: ("s1_tank", "bottom"), roll_deg: 180.0),
+        (a: ("s1_tank", "top"), b: ("interstage", "bottom")),
+        (a: ("interstage", "top"), b: ("s2_thrust", "bottom")),
+        (a: ("s2_thrust", "engine.0"), b: ("s2_engine", "mount")),
+        (a: ("s2_thrust", "top"), b: ("s2_tank", "bottom"), roll_deg: 180.0),
+        (a: ("s2_tank", "top"), b: ("adapter", "bottom")),
+        (a: ("adapter", "top"), b: ("payload", "bottom")),
+        (a: ("adapter", "fairing.0"), b: ("fairing_a", "base")),
+        (a: ("adapter", "fairing.1"), b: ("fairing_b", "base")),
+        (a: ("fairing_a", "seam"), b: ("fairing_b", "seam")),
+    ],
+    groups: {
+        "stage 1": (parts: ["s1_thrust", "s1_engine", "s1_tank", "interstage"], targets: [
+            (quantity: "dry_mass", value: 1360.8, source: "Falcon 1 PUG Rev 7, Table 2-1: 3,000 lb", free: "unmodelled mass"),
+        ]),
+        "stage 2": (parts: ["s2_thrust", "s2_engine", "s2_tank", "adapter"], targets: [
+            (quantity: "dry_mass", value: 544.3, source: "Falcon 1 PUG Rev 7, Table 2-1: 1,200 lb", free: "unmodelled mass"),
+        ]),
+        "fairing": (parts: ["fairing_a", "fairing_b"], targets: [
+            (quantity: "dry_mass", value: 145.1, source: "Falcon 1 PUG Rev 7, Table 2-1: 320 lb", free: "unmodelled mass"),
+        ]),
+        "payload": (parts: ["payload"], targets: [
+            (quantity: "dry_mass", value: 165.0, source: "falcon1.md 3.1: RatSat, 364 lb"),
+        ]),
+    },
+)

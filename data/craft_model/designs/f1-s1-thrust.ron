@@ -1,0 +1,30 @@
+// Falcon 1's first-stage engine bay (falcon1.md 2.1): the tank's aft ring
+// (station about 135) down to the Merlin's gimbal (station 100), 0.89 m.
+// The real one is a four-leg open truss; the catalogue's thrust structure is
+// a shell (part-laws 2.2), here of 7075 sized for the engine's thrust. The
+// stage's engine computer and battery sit here (P: a separate first-stage
+// engine computer; its battery U), with a distribution unit and a harness.
+(
+    id: "f1-s1-thrust",
+    of: "shell.thrust_structure",
+    geometry: {
+        "bottom_diameter": 1.68, "top_diameter": 1.68, "length": 0.89, "material": "al-7075",
+        "design_load": 4.5e5, "safety_factor": 1.4, "min_gauge": 0.0012,
+        "engine_count": 1, "centre_engines": 1, "engine_mount_diameter": 0.6,
+        "oxidizer": "LOX", "fuel": "RP-1", "engine_mounts": "gimbal", "gimbal_range": 5.0, "power_bus": "harness",
+    },
+    production: (
+        fills: {
+            "ox_feed": [(name: "lox_feed", pick: Sized(of: "line.tube", params: {"diameter": 0.145, "length": 1.0, "pressure": 3.0e5}))],
+            "fuel_feed": [(name: "rp1_feed", pick: Sized(of: "line.tube", params: {"diameter": 0.13, "length": 1.0, "pressure": 3.0e5}))],
+            "batteries": [(name: "battery", pick: Design("battery-ves16-8s2p"))],
+            "power": [(name: "pdu", pick: Design("pdu-300W"))],
+            "harness": [(name: "harness", pick: Sized(of: "harness.wire", params: {"length": 1.5, "pairs": 2}))],
+        },
+        routes: [
+            ("battery:battery.out", "pdu:bus.in"),
+            ("pdu:bus.in", "harness:wire.a"),
+        ],
+    ),
+    labels: {"length": D("falcon1.md 1.2: stations 100 to 135"), "design_load": E("the designer's: the Merlin's 405 kN in vacuum with margin")},
+)

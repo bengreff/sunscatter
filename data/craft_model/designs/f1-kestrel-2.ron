@@ -1,0 +1,57 @@
+// Falcon 1 Flight 4's upper-stage engine as its designers chose it, on the
+// generic pressure-fed type (falcon1.md 4.2): LOX/RP-1, helium-pressurised
+// tanks, pintle injector, an ablative chamber and throat, a radiatively
+// cooled niobium extension, electromechanical TVC, restartable (P). Pc
+// 0.93 MPa (E), throat 0.151 m (D), area ratio about 53 (E, from the
+// drawing's 1.1 m exit), mixture ratio 2.32 (P/D: the loaded split).
+// Estimated by the designer: the contraction ratio, L*, where the ablator
+// ends, the walls, valves and actuators.
+(
+    id: "f1-kestrel-2",
+    of: "engine.liquid_pressure_fed",
+    geometry: {
+        "oxidizer": "LOX", "fuel": "RP-1", "chamber_pressure": 9.3e5, "mixture_ratio": 2.32,
+        "throat_radius": 0.0755, "contraction_ratio": 2.5, "characteristic_length": 1.2, "convergent_angle": 30.0,
+        "area_ratio": 53.0, "bell_fraction": 0.8, "bell_entry": 31.0, "bell_exit": 8.0,
+        "cooling": "ablative", "cooled_area_ratio": 5.0,
+        "liner_material": "silica-phenolic", "liner_thickness": 0.012,
+        "structure_material": "ti-6al-4v", "structure_k": 400.0,
+        "extension_material": "niobium-c103", "extension_thickness": 0.0006,
+        "injector_material": "inconel-718", "injector_drop": 0.2, "safety_factor": 1.4, "min_gauge": 0.0005,
+        "mount_diameter": 0.4, "mount": "gimbal", "gimbal_range": 5.0,
+    },
+    rated: {"cstar_efficiency": (value: 0.95, spread: 0.005)},
+    production: (
+        fills: {
+            "ox_valve": [(name: "ox_valve", pick: Sized(of: "valve.propellant", params: {"diameter": 0.05, "kind": "ball", "mass": 1.8}))],
+            "fuel_valve": [(name: "fuel_valve", pick: Sized(of: "valve.propellant", params: {"diameter": 0.04, "kind": "ball", "mass": 1.5}))],
+            "controller": [(name: "controller", pick: Design("ecu-dual"))],
+            "gimbal": [(name: "gimbal", pick: Sized(of: "gimbal.block", params: {"load": 4.0e4}))],
+            "actuators": [
+                (name: "tvc_pitch", pick: Sized(of: "actuator.electromechanical", params: {"force": 2000.0, "stroke": 0.04, "speed": 0.05, "power": 30.0})),
+                (name: "tvc_yaw", pick: Sized(of: "actuator.electromechanical", params: {"force": 2000.0, "stroke": 0.04, "speed": 0.05, "power": 30.0})),
+            ],
+            "igniters": [(name: "igniter", pick: Sized(of: "igniter.pyrophoric", params: {"starts": 3, "volume": 6.0e-5, "pressure": 3.0e6}))],
+        },
+        routes: [
+            ("ox_valve:valve.out", "chamber.ox_in"),
+            ("fuel_valve:valve.out", "chamber.fuel_in"),
+            ("controller:bus.port", "ox_valve:actuator.bus"),
+            ("controller:bus.port", "fuel_valve:actuator.bus"),
+            ("controller:bus.port", "tvc_pitch:servo.bus"),
+            ("controller:bus.port", "tvc_yaw:servo.bus"),
+            ("controller:bus.port", "igniter:valve.bus"),
+            ("controller:power.in", "tvc_pitch:motor.in"),
+            ("controller:power.in", "tvc_yaw:motor.in"),
+        ],
+    ),
+    labels: {
+        "chamber_pressure": E("falcon1.md 4.2: 9.3 bar (Wikipedia)"),
+        "throat_radius": D("falcon1.md 4.2: A_t = F/(C_F·Pc)"),
+        "area_ratio": E("falcon1.md 4.2: the drawing's 1.1 m exit"),
+        "mixture_ratio": D("falcon1.md 3.2: the EA's loaded split"),
+        "cooled_area_ratio": E("the designer's: where the ablator meets the niobium"),
+        "contraction_ratio": E("the designer's"),
+        "characteristic_length": E("the designer's"),
+    },
+)

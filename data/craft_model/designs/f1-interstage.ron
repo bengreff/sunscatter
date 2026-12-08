@@ -1,0 +1,28 @@
+// Falcon 1's interstage (falcon1.md 1.2, 2.1, 7.1): 1.68 m, 3.2 m from the
+// first-stage tank to the separation plane, the Kestrel and its nozzle
+// inside; it stays with the first stage. Aluminium skin and stringer (E:
+// the fairing's construction). Dual-initiated separation bolts and a
+// pneumatic pusher system (P): eight bolts (U: E), four pushers of 150 J
+// as springs of that stored energy (E: about 1 m/s between the stages,
+// ½·μ·v² with μ = 1.1 t).
+(
+    id: "f1-interstage",
+    of: "shell.interstage",
+    geometry: {
+        "bottom_diameter": 1.68, "top_diameter": 1.68, "length": 3.2, "material": "al-2219",
+        "design_load": 4.0e5, "safety_factor": 1.4, "min_gauge": 0.0012,
+        "construction": "stringer", "ring_spacing": 0.6,
+    },
+    production: (
+        fills: {
+            "release": [(name: "bolts", pick: Sized(of: "release.pyro_bolt", params: {"count": 8, "mass": 2.4}))],
+            "pushers": [
+                (name: "pusher_1", pick: Sized(of: "pusher.spring", params: {"energy": 150.0, "stroke": 0.08})),
+                (name: "pusher_2", pick: Sized(of: "pusher.spring", params: {"energy": 150.0, "stroke": 0.08})),
+                (name: "pusher_3", pick: Sized(of: "pusher.spring", params: {"energy": 150.0, "stroke": 0.08})),
+                (name: "pusher_4", pick: Sized(of: "pusher.spring", params: {"energy": 150.0, "stroke": 0.08})),
+            ],
+        },
+    ),
+    labels: {"length": D("falcon1.md 1.2: stations 526 to 653"), "construction": E("falcon1.md 2.1: skin and stringer, as the fairing")},
+)

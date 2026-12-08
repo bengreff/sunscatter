@@ -1,0 +1,12 @@
+// A helium bottle for Falcon 1 (falcon1.md 5.2): composite overwrapped,
+// Inconel-lined (P: the guide, Arde, the Delta IV model), 0.2 m³ at 31 MPa
+// (E: the volume and pressure are not published).
+(
+    id: "f1-copv-0.2",
+    of: "bottle.pressurant",
+    geometry: {
+        "volume": 0.2, "pressure": 3.1e7, "safety_factor": 1.5, "construction": "overwrapped",
+        "shell": "cfrp", "liner": "inconel-718", "liner_thickness": 0.0008, "gas": "He",
+    },
+    labels: {"volume": E("falcon1.md 3.3: 0.35-0.4 m³ in all for 16.5 kg"), "pressure": E("falcon1.md 3.3: 31 MPa assumed")},
+)

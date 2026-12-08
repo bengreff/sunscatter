@@ -1,0 +1,80 @@
+// Falcon 1's avionics bay and payload adapter as a player builds them
+// (falcon1.md 2.4, 5.4, 6): a cone from the 1.68 m stage to the 38 in
+// (0.965 m) payload interface, 0.6 m (D), the fairing's halves on hinges
+// at 1.524 m. Inside: the flight computer (P: a ruggedized PC/104), an IMU
+// (P exists; a MEMS unit here, E: the data set's FOG and RLG classes are
+// too small), a GPS receiver (P), two S-band transmitters (P: telemetry and
+// video; the C-band transponder is not in the catalogue), a battery for at
+// least 2.5 h (D: about 120 W of loads, the 520 Wh pack), a distribution
+// unit and harness. Cold-gas attitude control (P: heated helium, thrusters
+// tilted forward 20°; count and thrust U): eight 10 N thrusters as the
+// generic set, on their own helium bottle (E: the real stage shares its
+// pressurant; the catalogue has no gas line across the tank yet). RatSat
+// stayed bolted on (P): no payload release.
+(
+    id: "f1-adapter",
+    of: "adapter.payload",
+    geometry: {
+        "bottom_diameter": 1.68, "top_diameter": 0.9652, "length": 0.6, "material": "al-7075",
+        "design_load": 3.0e4, "safety_factor": 1.4, "min_gauge": 0.0012, "fairing_diameter": 1.524,
+    },
+    production: (
+        fills: {
+            "avionics": [(name: "computer", pick: Design("fc-pc104"))],
+            "batteries": [(name: "battery", pick: Design("battery-ves16-8s4p"))],
+            "sensors": [(name: "imu", pick: Design("imu-tactical")), (name: "gnss", pick: Design("gnss-unit"))],
+            "radios": [(name: "radio", pick: Design("radio-s-transmitter")), (name: "video", pick: Design("radio-s-transmitter"))],
+            "power": [(name: "pdu", pick: Design("pdu-300W"))],
+            // One harness from the distribution unit to the avionics (2 m,
+            // the designer's until routing gives it).
+            "harness": [(name: "avionics_harness", pick: Sized(of: "harness.wire", params: {"length": 2.0, "pairs": 2}))],
+            "pressurant": [(name: "he_rcs", pick: Design("he-bottle-0.05"))],
+            "regulators": [
+                (name: "rcs_iso", pick: Sized(of: "valve.propellant", params: {"diameter": 0.006, "kind": "poppet", "mass": 0.3})),
+                (name: "rcs_reg", pick: Sized(of: "regulator.gas", params: {"set_pressure": 1.0e6, "inlet_pressure": 3.0e7, "cda": 2.0e-5, "mass": 0.8})),
+            ],
+            "thrusters": [
+                (name: "rcs_1", pick: Sized(of: "thruster.cold_gas", params: {"thrust": 10.0}), at: (pos: (0.82, 0.0, 0.1), dir: (0.0, 0.0, 1.0))),
+                (name: "rcs_2", pick: Sized(of: "thruster.cold_gas", params: {"thrust": 10.0}), at: (pos: (0.0, 0.82, 0.1), dir: (0.0, 0.0, 1.0))),
+                (name: "rcs_3", pick: Sized(of: "thruster.cold_gas", params: {"thrust": 10.0}), at: (pos: (-0.82, 0.0, 0.1), dir: (0.0, 0.0, 1.0))),
+                (name: "rcs_4", pick: Sized(of: "thruster.cold_gas", params: {"thrust": 10.0}), at: (pos: (0.0, -0.82, 0.1), dir: (0.0, 0.0, 1.0))),
+                (name: "rcs_5", pick: Sized(of: "thruster.cold_gas", params: {"thrust": 10.0}), at: (pos: (0.82, 0.0, 0.1), dir: (0.0, 1.0, 0.0))),
+                (name: "rcs_6", pick: Sized(of: "thruster.cold_gas", params: {"thrust": 10.0}), at: (pos: (-0.82, 0.0, 0.1), dir: (0.0, -1.0, 0.0))),
+                (name: "rcs_7", pick: Sized(of: "thruster.cold_gas", params: {"thrust": 10.0}), at: (pos: (0.82, 0.0, 0.1), dir: (0.0, -1.0, 0.0))),
+                (name: "rcs_8", pick: Sized(of: "thruster.cold_gas", params: {"thrust": 10.0}), at: (pos: (-0.82, 0.0, 0.1), dir: (0.0, 1.0, 0.0))),
+            ],
+        },
+        routes: [
+            ("battery:battery.out", "pdu:bus.in"),
+            ("pdu:bus.in", "avionics_harness:wire.a"),
+            ("avionics_harness:wire.b", "computer:power.in"),
+            ("avionics_harness:wire.b", "imu:power.in"),
+            ("avionics_harness:wire.b", "gnss:power.in"),
+            ("avionics_harness:wire.b", "radio:power.in"),
+            ("avionics_harness:wire.b", "video:power.in"),
+            ("computer:bus.port", "imu:out.bus"),
+            ("computer:bus.port", "gnss:out.bus"),
+            ("computer:bus.port", "radio:link.bus"),
+            ("computer:bus.port", "video:link.bus"),
+            ("he_rcs:bottle.port", "rcs_iso:valve.in"),
+            ("rcs_iso:valve.out", "rcs_reg:regulator.in"),
+            ("computer:bus.port", "rcs_iso:actuator.bus"),
+            ("rcs_reg:regulator.out", "rcs_1:thruster.in"),
+            ("computer:bus.port", "rcs_1:valve.bus"),
+            ("rcs_reg:regulator.out", "rcs_2:thruster.in"),
+            ("computer:bus.port", "rcs_2:valve.bus"),
+            ("rcs_reg:regulator.out", "rcs_3:thruster.in"),
+            ("computer:bus.port", "rcs_3:valve.bus"),
+            ("rcs_reg:regulator.out", "rcs_4:thruster.in"),
+            ("computer:bus.port", "rcs_4:valve.bus"),
+            ("rcs_reg:regulator.out", "rcs_5:thruster.in"),
+            ("computer:bus.port", "rcs_5:valve.bus"),
+            ("rcs_reg:regulator.out", "rcs_6:thruster.in"),
+            ("computer:bus.port", "rcs_6:valve.bus"),
+            ("rcs_reg:regulator.out", "rcs_7:thruster.in"),
+            ("computer:bus.port", "rcs_7:valve.bus"),
+            ("rcs_reg:regulator.out", "rcs_8:thruster.in"),
+            ("computer:bus.port", "rcs_8:valve.bus"),
+        ],
+    ),
+)

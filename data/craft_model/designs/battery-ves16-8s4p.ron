@@ -1,0 +1,18 @@
+// A 28.8 V battery of 32 Saft VES16 cells, 8 in series by 4 in parallel
+// (about 520 Wh): the VES16 cell's datasheet numbers (P) as in
+// battery-ves16-8s2p.
+(
+    id: "battery-ves16-8s4p",
+    of: "battery.cells",
+    geometry: {
+        "series": 8, "parallel": 4, "cell_capacity": 4.5, "cell_voltage": 3.6,
+        "cell_specific_energy": 140.0, "cell_energy_density": 314.0, "case_wall": 0.001, "case_material": "al-6061",
+    },
+    labels: {
+        "cell_capacity": P("Saft VES16 datasheet (nominal capacity)"),
+        "cell_specific_energy": P("Saft VES16 datasheet (minimum specific energy)"),
+        "cell_energy_density": P("Saft VES16 datasheet (energy density)"),
+        "cell_voltage": D("datasheet capacity, mass and specific energy"),
+        "case_wall": E("a 1 mm aluminium case"),
+    },
+)

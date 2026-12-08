@@ -1,0 +1,10 @@
+// A single-channel ruggedized PC/104 flight computer (a premade design; the
+// class Falcon 1 flew, falcon1.md 6). Its mass is E until the avionics data
+// set is collected (part-laws 5).
+(
+    id: "fc-pc104",
+    of: "computer.flight",
+    geometry: {"channels": 1, "mass": 3.0},
+    rated: {"power": (value: 25.0, spread: 0.05)},
+    labels: {"mass": E("a PC/104 stack in a ruggedized chassis, until the data set"), "power": E("a Geode-class board and I/O")},
+)

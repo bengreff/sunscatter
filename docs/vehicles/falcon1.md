@@ -604,6 +604,44 @@ The reasons are in the right column. Times are T+ seconds after the hold-down re
 
 ---
 
+### 10.2 The build from the catalogue: derived against published (PARTS-3, 2026-12-07)
+
+**Status: skeleton (it builds; it does not fly yet).** `data/craft_model/craft/falcon1-flight4.ron` builds Flight 4 from the generic catalogue like a player (D137): eleven parts, each a design (`data/craft_model/designs/f1-*.ron`, `ratsat-165kg`, `fc-pc104`, `battery-ves16-8s4p`) that sets the designers' choices from this sheet on a generic type; every mass is the types' law (`cargo run -p sim --example parts_report -- falcon1-flight4`). The groups carry the guide's masses as calibration targets whose free parameter is "unmodelled mass": the residual stands in the log and the build keeps its own masses (not forced, D137). Test: `craft_model::catalogue::tests::falcon1_flight4_from_the_catalogue`. All numbers below measured 2026-12-07 from that build.
+
+| Group | Derived (kg) | Published (kg, P) | Residual |
+|---|---|---|---|
+| Stage 1 dry (with interstage) | 901.7 | 1,360.8 | 459.1 (34 %) |
+| Stage 2 dry (with adapter) | 304.1 | 544.3 | 240.2 (44 %) |
+| Fairing | 45.9 | 145.1 | 99.2 (68 %) |
+| RatSat | 165.0 | 165.0 | 0 |
+| Propellant held at the fills | 21,534 + 4,062 | 21,491 + 4,037 (usable) | the tanks hold the loads at 97.5 / 94 % and 97 % |
+| Lift-off | 27,013 | 27,743 (D) | 730 (2.6 %) |
+| Nozzle exit to fairing tip | 21.60 m | 22.0 m (D, drawing) | 0.4 m: the fairing stands on the adapter's base, 0.3 m below the real separation plane |
+
+**Why, item by item** (derived; this sheet's budget of 3.3-3.4, E; the reason):
+
+| Item | Derived | Budget (E) | Why they differ |
+|---|---|---|---|
+| Merlin 1C | 299.3 | 468 (D) | Turbopump 134.7 by the 1955-1973 fit at 1.6 MW (twice Wikipedia's 68 kg, E: the fit's machines are older; the field level should move it). Thrust chamber 138.3, of it the regenerative nozzle 101.7 (jacket hoop at 1.5 Pc). Missing, not hidden: the regenerative manifolds, the pump-to-chamber ducts, the hydraulic supply, brackets. The TVC actuators (0.2 kg each) and the gimbal block (1.5 kg) are static-strength floors (part-laws 4.7-4.8). |
+| Tank walls, domes, bulkhead, frames | 374.8 | 430 | The barrel sits at the designer's 2 mm handling gauge everywhere; the real "graduated" skin thickens aft where the bending is (2.1). One design load for the whole barrel. |
+| Helium bottles, stage 1 | 95.2 | 40 | 0.4 m³ at 31 MPa with `materials.ron`'s quasi-isotropic carbon as the overwrap (part-laws 3.1: conservative against a filament-wound overwrap, by about 2-3 times). |
+| Lines, stage 1 | 16.2 | 40 | Line walls only: no fill, drain, vent, bleed or pressurisation lines. |
+| Interstage | 72.6 | 85 | Close: Z stringers at the gauge, seven frames. |
+| Thrust structure | 37.3 | 65 | A shell (and its two frames) for the real four-leg truss; no launch-mount ring or engine fittings. The part's 45.3 kg also holds the bay's battery, distribution unit and feed lines (counted in their rows). |
+| Avionics and power, stage 1 | 6.2 | 50 | The data sets are 2024 small-spacecraft units (GNSS, radios, power units), not 2008 launcher boxes; only the power harness to the engine; no signal, sensor or pyro harness; no flight termination. |
+| Recovery kit | 0 | 80 (U whether flown) | No parachute type in the catalogue yet. |
+| Separation, stage joint | 6.7 | 20 | The bolts' stated 2.4 kg and four springs standing in for the pneumatic pushers (no pusher gas or bottle). |
+| Kestrel 2 | 37.8 | 50 | Niobium extension 17.2, ablative chamber and case 12.2, injector 1.7; missing the helium heat exchanger and manifolds; actuators and gimbal as floors. |
+| Tank, stage 2 | 144.8 | 185 | Pressure governs at 2.81 mm (1.4 MPa, 1.4); the machined integral flanges and ports (2.2) are not modelled. |
+| Helium bottles, stage 2 | 68.2 | 30 | As stage 1. |
+| Cold-gas RCS | 12.1 | 12 | Close (its own 50 L helium bottle: the real stage shares its pressurant, which the catalogue cannot route across the tank yet). |
+| Avionics bay contents | 12.0 | 70 | As stage 1 (one more battery in the engine bay for the Kestrel's actuators and controller); no C-band transponder (no type), cameras or signal harness. |
+| Adapter and bay structure | 11.7 | 55 | A 1.2 mm cone at the gauge; the drawing's avionics bay, isogrid cone, equipment plates and brackets are not modelled. |
+| Stage 2 aft skirt | 12.8 | (in the 55) | A buckling-sized cylinder. |
+| Fairing | 45.9 | 145 (P) | The catalogue has only the sandwich ogive (2.95 kg/m²); the real one is aluminium skin and stringer (13.9 kg/m² all in, 2.3), with a 5 cm acoustic blanket (P) not modelled and its separation system (pneumatic) not counted. |
+
+**What would close it, in order of mass** (each a law, a type or a data set, never an allowance, D138): launcher-era avionics data (both stages, about 100 kg) and the signal harness by routing; the fairing's skin-and-stringer construction and the acoustic blanket (about 90 kg); the engine's manifolds and ducts and a flown TVC actuator data set (about 150 kg on the Merlin, offset by the turbopump fit's 65 kg excess, which the field level should cut); equipment bays and the thrust truss (about 70 kg); the recovery kit if it flew (80 kg, U); the overwrap's fibre-direction strength (minus about 70 kg on the bottles).
+
 ## 11. Gaps, ranked by how much they would move the flight
 
 1. **Usable vs residual propellant at each cutoff** (U). It sets MECO and SECO times and the orbit directly: 1 % of stage 2 propellant is 40 kg and 3 s of burn, or 40 to 50 m/s. The PUG says "usable", the NASA EA gives different stage 2 loads (3,594 vs 4,037 kg: 12 %, about 0.7 km/s on stage 2's mass ratio), and the flight's 406 to 414 s burn favours the PUG's figure. A pre-flight propellant load figure for Flight 4 itself is not public.

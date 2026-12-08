@@ -1,0 +1,78 @@
+// Falcon 1 Flight 4's first-stage engine as its designers chose it, on the
+// generic gas-generator type (D137: a design is a point in the type's
+// ranges; docs/vehicles/falcon1.md section 4.1 gives the choices). Thrust
+// and Isp are not stated: they come through the engine boundary.
+// Published or derived there: one engine, LOX/RP-1, a single-shaft
+// turbopump, a fuel-rich gas generator whose exhaust duct is gimballed for
+// roll, a regeneratively cooled chamber and nozzle (kerosene coolant),
+// pintle injector, hydraulic TVC on RP-1 from the pump's discharge, a 0.224 m
+// throat (D). Estimated: Pc 5.9 MPa (the F9 rating's 6.77 MPa scaled by
+// flow), area ratio 14.5, chamber mixture ratio 2.3 (the stage's loaded
+// 2.15 with the gas generator's fuel-rich share), TEA-TEB ignition. The
+// contraction ratio, L*, walls, valves and actuators are the designer's
+// (E, below): nothing published fixes them.
+(
+    id: "f1-merlin-1c",
+    of: "engine.liquid_gas_generator",
+    geometry: {
+        "oxidizer": "LOX", "fuel": "RP-1", "chamber_pressure": 5.9e6, "mixture_ratio": 2.3,
+        "throat_radius": 0.112, "contraction_ratio": 3.0, "characteristic_length": 1.0, "convergent_angle": 30.0,
+        "area_ratio": 14.5, "bell_fraction": 0.8, "bell_entry": 26.0, "bell_exit": 10.0,
+        "cooling": "regenerative", "cooled_area_ratio": 14.5,
+        "liner_material": "copper-narloy-z", "liner_thickness": 0.0015, "channel_height": 0.004, "land_fraction": 0.4,
+        "structure_material": "inconel-718", "structure_k": 500.0, "coolant_pressure_ratio": 1.5,
+        "injector_material": "inconel-718", "injector_drop": 0.2, "safety_factor": 1.4, "min_gauge": 0.0005,
+        "mount_diameter": 0.6, "mount": "gimbal", "gimbal_range": 5.0,
+    },
+    rated: {"cstar_efficiency": (value: 0.95, spread: 0.005)},
+    production: (
+        fills: {
+            "turbopump": [(name: "turbopump", pick: Design("f1-merlin-tp"))],
+            "gas_generator": [(name: "gas_generator", pick: Sized(of: "gas_generator.liquid", params: {
+                "chamber_pressure": 5.5e6, "mixture_ratio": 0.35, "throat_radius": 0.0155, "contraction_ratio": 9.0,
+                "characteristic_length": 2.0, "wall_k": 1000.0,
+            }))],
+            "ox_valve": [(name: "ox_valve", pick: Sized(of: "valve.propellant", params: {"diameter": 0.145, "kind": "ball", "mass": 8.0}))],
+            "fuel_valve": [(name: "fuel_valve", pick: Sized(of: "valve.propellant", params: {"diameter": 0.13, "kind": "ball", "mass": 7.0}))],
+            "gg_ox_valve": [(name: "gg_ox_valve", pick: Sized(of: "valve.propellant", params: {"diameter": 0.02, "kind": "poppet", "mass": 0.5}))],
+            "gg_fuel_valve": [(name: "gg_fuel_valve", pick: Sized(of: "valve.propellant", params: {"diameter": 0.025, "kind": "poppet", "mass": 0.6}))],
+            "exhaust": [(name: "exhaust", pick: Sized(of: "line.tube", params: {"diameter": 0.2, "length": 1.2, "pressure": 3.0e5, "material": "inconel-718"}))],
+            "controller": [(name: "controller", pick: Design("ecu-dual"))],
+            "gimbal": [(name: "gimbal", pick: Sized(of: "gimbal.block", params: {"load": 4.5e5}))],
+            "actuators": [
+                (name: "tvc_pitch", pick: Sized(of: "actuator.hydraulic", params: {"force": 1.5e4, "stroke": 0.1, "supply_pressure": 9.0e6})),
+                (name: "tvc_yaw", pick: Sized(of: "actuator.hydraulic", params: {"force": 1.5e4, "stroke": 0.1, "supply_pressure": 9.0e6})),
+            ],
+            "igniters": [(name: "igniter", pick: Sized(of: "igniter.pyrophoric", params: {"starts": 2, "volume": 3.0e-4, "pressure": 3.0e6}))],
+        },
+        routes: [
+            ("turbopump:ox_pump.out", "ox_valve:valve.in"),
+            ("ox_valve:valve.out", "chamber.ox_in"),
+            ("turbopump:fuel_pump.out", "fuel_valve:valve.in"),
+            ("fuel_valve:valve.out", "chamber.fuel_in"),
+            ("turbopump:ox_pump.out", "gg_ox_valve:valve.in"),
+            ("gg_ox_valve:valve.out", "gas_generator:chamber.ox_in"),
+            ("turbopump:fuel_pump.out", "gg_fuel_valve:valve.in"),
+            ("gg_fuel_valve:valve.out", "gas_generator:chamber.fuel_in"),
+            ("gas_generator:chamber.out", "turbopump:turbine.in"),
+            ("turbopump:turbine.out", "exhaust:line.a"),
+            ("controller:bus.port", "ox_valve:actuator.bus"),
+            ("controller:bus.port", "fuel_valve:actuator.bus"),
+            ("controller:bus.port", "gg_ox_valve:actuator.bus"),
+            ("controller:bus.port", "gg_fuel_valve:actuator.bus"),
+            ("controller:bus.port", "tvc_pitch:servo.bus"),
+            ("controller:bus.port", "tvc_yaw:servo.bus"),
+            ("controller:bus.port", "igniter:valve.bus"),
+        ],
+    ),
+    labels: {
+        "throat_radius": D("falcon1.md 4.1: Ae from the F9 rating's vacuum step, over area ratio 14.5"),
+        "chamber_pressure": E("falcon1.md 4.1: the F9 rating's 6.77 MPa scaled by mass flow"),
+        "area_ratio": E("falcon1.md 4.1, Astronautix"),
+        "mixture_ratio": E("falcon1.md 4.1: chamber 2.25-2.35"),
+        "contraction_ratio": E("the designer's: not published"),
+        "characteristic_length": E("the designer's: a LOX/RP-1 chamber's 1.0-1.3 m"),
+        "cstar_efficiency": E("falcon1.md 4.1: c* 94-96 % of ideal at the F9 rating"),
+        "gimbal_range": E("falcon1.md 4.1: later Merlins' 5 degrees"),
+    },
+)

@@ -1,0 +1,54 @@
+// Falcon 1's first-stage tank as its designers chose it (falcon1.md 1.2,
+// 2.1, 3.2, 5.2): 1.68 m, a common bulkhead with LOX forward and RP-1 aft,
+// 2:1-class domes 0.42 m deep (dome ratio 0.5), 10.3 m with domes so a
+// 9.46 m barrel, the bulkhead's rim 43 % up the barrel (D: the drawing's
+// stations 151 to 311 of 151 to 524 in), 2219 aluminium (E: the guide says
+// "space grade aluminum"), friction-stir welded (E) in about 12 seams along
+// the barrel (D: the drawing), flight pressure stabilised at 2-3 bar
+// absolute (E). The design pressure, load case and handling gauge are the
+// designer's (E, below). The LOX line runs from the bulkhead down through
+// the RP-1 (D: the drawing). Helium: 16.5 kg (P) in two Inconel-lined
+// composite bottles at 31 MPa (E: 0.4 m³ in all).
+(
+    id: "f1-s1-tank",
+    of: "tank.common_bulkhead",
+    geometry: {
+        "diameter": 1.68, "barrel_length": 9.46, "dome_ratio": 0.5, "bulkhead_station": 0.43,
+        "material": "al-2219", "design_pressure": 3.0e5, "safety_factor": 1.4, "min_gauge": 0.002,
+        "design_load": 4.0e5, "stabilising_pressure": 1.5e5, "lower_fluid": "RP-1", "upper_fluid": "LOX",
+        "weld_efficiency": 0.75, "panel_length": 0.8, "panel_width": 2.64,
+    },
+    production: (
+        fills: {
+            "feed_line": [(name: "lox_line", pick: Sized(of: "line.tube", params: {"diameter": 0.145, "length": 4.5, "pressure": 3.0e5}))],
+            "pressurant": [(name: "he_1", pick: Design("f1-copv-0.2")), (name: "he_2", pick: Design("f1-copv-0.2"))],
+            "regulators": [(name: "reg_1", pick: Sized(of: "regulator.gas", params: {"set_pressure": 2.5e5, "inlet_pressure": 3.1e7, "cda": 3.0e-5, "mass": 1.4})), (name: "reg_2", pick: Sized(of: "regulator.gas", params: {"set_pressure": 2.5e5, "inlet_pressure": 3.1e7, "cda": 3.0e-5, "mass": 1.4}))],
+            "sensors": [
+                (name: "p_lox", pick: Sized(of: "sensor.pressure", params: {"range": 1.0e6, "mass": 0.15})),
+                (name: "p_rp1", pick: Sized(of: "sensor.pressure", params: {"range": 1.0e6, "mass": 0.15})),
+            ],
+        },
+        routes: [
+            ("upper.outlet", "lox_line:line.a"),
+            ("he_1:bottle.port", "reg_1:regulator.in"),
+            ("reg_1:regulator.out", "lower.pressurant"),
+            ("he_2:bottle.port", "reg_2:regulator.in"),
+            ("reg_2:regulator.out", "upper.pressurant"),
+            ("lower.sense", "p_rp1:tap.port"),
+            ("upper.sense", "p_lox:tap.port"),
+        ],
+    ),
+    labels: {
+        "diameter": P("Falcon 1 PUG Rev 7, Fig 2-5: 66.16 in"),
+        "barrel_length": D("falcon1.md 1.2: stations 135 to 540 less two 0.42 m domes"),
+        "dome_ratio": D("falcon1.md 2.1: domes about 0.42 m deep on 0.84 m"),
+        "bulkhead_station": D("falcon1.md 1.2: the bulkhead's rim at station 311"),
+        "material": E("falcon1.md 2.1: 2219 friction-stir welded (secondary)"),
+        "design_pressure": E("the designer's: a pump-fed stage's 2-3 bar absolute with margin"),
+        "min_gauge": E("the designer's handling gauge: falcon1.md 2.1's 2 mm, the thinnest that holds unpressurised"),
+        "design_load": E("the designer's: 6.5 g on about 5 t above at burnout (falcon1.md 2.1: 0.3 MN) with bending margin"),
+        "stabilising_pressure": E("falcon1.md 5.2: 2-3 bar absolute in flight"),
+        "weld_efficiency": E("friction-stir welds"),
+        "panel_length": D("falcon1.md 2.1: about 12 seams along the barrel"),
+    },
+)

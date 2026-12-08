@@ -1,0 +1,30 @@
+// Falcon 1's second-stage aft skirt and engine mount (falcon1.md 1.3): the
+// Kestrel on the axis. It carries the upper composite on the interstage
+// through the first stage's burn: about 4.9 t at 6.5 g, 0.31 MN (D), with
+// margin. Its engine's actuators and controller draw from a battery here
+// (E: the real stage's one battery sits in the avionics bay; the catalogue
+// has no harness along a tank yet).
+(
+    id: "f1-s2-thrust",
+    of: "shell.thrust_structure",
+    geometry: {
+        "bottom_diameter": 1.68, "top_diameter": 1.68, "length": 0.3, "material": "al-7075",
+        "design_load": 3.5e5, "safety_factor": 1.4, "min_gauge": 0.0012,
+        "engine_count": 1, "centre_engines": 1, "engine_mount_diameter": 0.4,
+        "oxidizer": "LOX", "fuel": "RP-1", "engine_mounts": "gimbal", "gimbal_range": 5.0, "power_bus": "harness",
+    },
+    production: (
+        fills: {
+            "ox_feed": [(name: "lox_feed", pick: Sized(of: "line.tube", params: {"diameter": 0.05, "length": 0.4, "pressure": 1.4e6}))],
+            "fuel_feed": [(name: "rp1_feed", pick: Sized(of: "line.tube", params: {"diameter": 0.04, "length": 0.4, "pressure": 1.4e6}))],
+            "batteries": [(name: "battery", pick: Design("battery-ves16-8s2p"))],
+            "power": [(name: "pdu", pick: Design("pdu-300W"))],
+            "harness": [(name: "harness", pick: Sized(of: "harness.wire", params: {"length": 1.0, "pairs": 2}))],
+        },
+        routes: [
+            ("battery:battery.out", "pdu:bus.in"),
+            ("pdu:bus.in", "harness:wire.a"),
+        ],
+    ),
+    labels: {"design_load": D("falcon1.md 3.5: 4,891 kg at 6.5 g, with margin")},
+)

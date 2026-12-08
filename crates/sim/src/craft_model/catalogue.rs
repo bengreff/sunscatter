@@ -456,6 +456,50 @@ mod tests {
         assert!(power.connected(("s2_thrust:battery/battery", "out"), ("s2_engine:controller/power", "in")));
     }
 
+    /// Falcon 1 Flight 4 built from the catalogue like a player would (D137;
+    /// falcon1.md 10.2): it builds; its tanks hold the guide's propellant
+    /// (21,491 kg and 4,037 kg at the loaded splits) at their fills; its
+    /// stack from the Merlin's nozzle exit to the fairing's tip is the
+    /// drawing's 22.0 m within the drawing's tolerance; the calibration log
+    /// holds each group's published mass beside the derived one with its
+    /// residual, not absorbed (the build keeps its own masses: free parameter
+    /// "unmodelled mass"), and RatSat's 165 kg exactly.
+    #[test]
+    fn falcon1_flight4_from_the_catalogue() {
+        use crate::craft_model::calibration::Scope;
+        let file = craft("falcon1-flight4");
+        let b = build(&file, &library(), &Levels::Sandbox).unwrap_or_else(|e| panic!("{e:#?}"));
+        let f = crate::fluids::fluids();
+        let (lox, rp1) = (f.liquid("LOX").unwrap().density(90.0), f.liquid("RP-1").unwrap().density(290.0));
+        let held = |tank: &str| {
+            let p = &b.parts[b.part(tank).unwrap() as usize];
+            let fill = |k: &str| p.values[k].num().unwrap();
+            (p.shape.volumes["upper"] * fill("upper_fill") * lox, p.shape.volumes["lower"] * fill("lower_fill") * rp1)
+        };
+        let ((o1, f1), (o2, f2)) = (held("s1_tank"), held("s2_tank"));
+        println!("stage 1 holds {o1:.0} kg LOX and {f1:.0} kg RP-1; stage 2 {o2:.0} and {f2:.0}");
+        assert!((o1 + f1) > 21_491.0 && (o1 + f1) < 1.08 * 21_491.0 && (o1 / f1 - 2.15).abs() < 0.15);
+        assert!((o2 + f2) > 4_037.0 && (o2 + f2) < 1.08 * 4_037.0 && (o2 / f2 - 2.32).abs() < 0.15);
+        // The stack: the nozzle exit (below the gimbal by the nozzle) to the tip.
+        let e = &b.parts[b.part("s1_engine").unwrap() as usize];
+        let exit = e.pose.pos.z - e.value("length").and_then(Value::num).unwrap();
+        let fa = &b.parts[b.part("fairing_a").unwrap() as usize];
+        let tip = fa.pose.pos.z + fa.shape.derived["length"].num().unwrap();
+        println!("stack {:.2} m from the nozzle exit to the tip", tip - exit);
+        assert!(((tip - exit) - 22.0).abs() < 0.6, "{}", tip - exit);
+        // The log: published beside derived, residuals standing.
+        for (group, published) in [("stage 1", 1360.8), ("stage 2", 544.3), ("fairing", 145.1)] {
+            let r = b.calibration.records.iter().find(|r| r.scope == Scope::Group(group.into())).unwrap();
+            let derived: f64 = r.parts.iter().map(|&p| b.parts[p as usize].derived_mass).sum();
+            println!("{group}: derived {derived:.1} kg, published {published} kg, residual {:.1} kg", r.residual);
+            assert!(r.factor == 1.0 && close(r.derived, derived) && close(r.residual, published - derived));
+            assert!(r.parts.iter().all(|&p| b.dry_mass(p) == b.parts[p as usize].derived_mass), "not forced");
+        }
+        let payload = b.calibration.records.iter().find(|r| r.scope == Scope::Group("payload".into())).unwrap();
+        assert!(close(payload.derived, 165.0) && payload.residual.abs() < 1e-9);
+        assert!(b.warnings.is_empty(), "{:?}", b.warnings);
+    }
+
     /// The composability test (brief-parts step 5; spec section 12): a
     /// stretched tank and another engine count are data alone; the build
     /// succeeds with no code change and the masses move as the laws say.

@@ -1,0 +1,29 @@
+// Falcon 1's fairing half as a player picks it from the catalogue: 1.524 m
+// (P), a 1.545 m cylinder and 1.896 m of nose (P: the biconic's cone and
+// nose cone together), a clamshell on hinges at its base. The real fairing
+// is an aluminium skin-and-stringer biconic (P); the catalogue has only the
+// sandwich ogive (part-laws 2.3), sized here for a 25 kPa crush at max-q
+// (E). Two springs of 100 J at the seam (E: the pushers are U).
+(
+    id: "f1-fairing",
+    of: "fairing.ogive_half",
+    geometry: {
+        "diameter": 1.524, "cylinder_length": 1.545, "nose_length": 1.896, "face_thickness": 0.0006,
+        "core_thickness": 0.01, "face_material": "cfrp", "core_material": "al-honeycomb",
+        "design_pressure": 2.5e4, "base": "hinge",
+    },
+    production: (
+        fills: {
+            "pushers": [
+                (name: "spring_1", pick: Sized(of: "pusher.spring", params: {"energy": 100.0, "stroke": 0.1})),
+                (name: "spring_2", pick: Sized(of: "pusher.spring", params: {"energy": 100.0, "stroke": 0.1})),
+            ],
+        },
+    ),
+    labels: {
+        "diameter": P("Falcon 1 PUG Rev 7, Fig 2-5: 60.00 in"),
+        "cylinder_length": P("falcon1.md 1.2: stations 756.36 to 817.20"),
+        "nose_length": P("falcon1.md 1.2: stations 817.20 to 891.83"),
+        "design_pressure": E("the designer's load case at max-q"),
+    },
+)

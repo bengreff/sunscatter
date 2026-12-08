@@ -1,0 +1,24 @@
+// Falcon 1's Merlin 1C turbopump as its designers sized it (falcon1.md
+// 4.1): one shaft for both pumps, about 22,000 rpm (E). Flows: the stage's
+// 137.6 kg/s (D) split into the chamber at O/F 2.3 and a 5 kg/s gas
+// generator at O/F 0.35 (E: 3-5 % of the flow). Rises: falcon1.md's 7.1 MPa
+// LOX and 9 MPa RP-1 (the fuel through the regenerative jacket, E). About
+// 1.6 MW of shaft power by the law (falcon1.md: about 1.7 MW, E).
+(
+    id: "f1-merlin-tp",
+    of: "turbopump.liquid",
+    geometry: {
+        "oxidizer": "LOX", "fuel": "RP-1", "ox_flow": 93.7, "fuel_flow": 43.9, "ox_rise": 7.1e6, "fuel_rise": 9.0e6,
+        "ox_inlet_k": 90.0, "fuel_inlet_k": 290.0, "pump_efficiency": 0.65, "shaft_speed": 2300.0, "drive": "direct",
+        "radius": 0.3, "length": 0.8,
+    },
+    labels: {
+        "ox_flow": D("falcon1.md 4.1: 137.6 kg/s at O/F 2.15 overall, with the gas generator's share"),
+        "ox_rise": E("falcon1.md 4.1: 7.1 MPa"),
+        "fuel_rise": E("falcon1.md 4.1: 9 MPa through the jacket"),
+        "pump_efficiency": E("falcon1.md 4.1 uses 0.60-0.65"),
+        "shaft_speed": E("falcon1.md 4.1: about 22,000 rpm"),
+        "radius": E("the envelope"),
+        "length": E("the envelope"),
+    },
+)
