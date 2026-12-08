@@ -144,3 +144,74 @@ fn an_off_centre_push_adds_exactly_the_springs_energy() {
     }
     assert!(excess.abs() < 1e-6);
 }
+
+/// **Fails today (finding F2, physics-verification.md):** after staging in
+/// orbit, the first stage is sent back at the second (closing at 3 m/s
+/// along the axis, as a late tail-off's would: Falcon 1 Flight 3) and both
+/// fly in the bubble for 10 s: they touch, the first stage stays behind,
+/// and the kinetic energy of their motion relative to each other (and
+/// their spin) never rises (beyond the tides' ~2 J over 10 s at 20 m apart,
+/// derived). Measured: the first stage passes through and ends 20.6 m
+/// ahead: neither piece is controllable (a build has no control part) and
+/// both coast, so no bubble forms (D082: craft collide only near a live,
+/// controllable leader; audit gap 15). E1's fix (only overlapping part
+/// pairs exempt) never runs for a build's pieces.
+#[test]
+#[ignore]
+fn a_recontact_after_staging_never_creates_energy() {
+    use sim::vessel::{Controls, Phase};
+    let w = world();
+    let craft = craft_of(&from_model::id("small-launcher"));
+    let mut pieces = fire(&w, in_orbit(&w, &craft), &["interstage|s2_thrust"]);
+    let axis = pieces[0].attitude.q * DVec3::Z;
+    let (upper, lower) = if (pieces[1].state(&w).1 - pieces[0].state(&w).1).dot(axis) < 0.0 { (0, 1) } else { (1, 0) };
+    let parting = (pieces[upper].state(&w).2 - pieces[lower].state(&w).2).dot(axis);
+    // The first stage again, its velocity turned back at the second.
+    let (anchor, r, v) = pieces[lower].state(&w);
+    let att = pieces[lower].attitude;
+    let mut back = Vessel::coasting(
+        &w,
+        pieces[lower].id(),
+        pieces[lower].time,
+        anchor,
+        r,
+        v + axis * (parting + 3.0),
+        &craft_of(&pieces[lower].craft.id),
+    );
+    back.set_attitude(att);
+    pieces[lower] = back;
+    let _ = matches!(pieces[lower].phase, Phase::Powered { .. });
+    let closing = (pieces[lower].state(&w).2 - pieces[upper].state(&w).2).dot(axis);
+    let refs: Vec<&Vessel> = pieces.iter().collect();
+    let (p0, _, e0) = totals(&w, &refs);
+    println!(
+        "closing at {closing:.3} m/s; relative kinetic energy {e0:.3} J; controllable {:?}; live {:?}",
+        pieces.iter().map(|p| p.controllable()).collect::<Vec<_>>(),
+        pieces.iter().map(|p| matches!(p.phase, Phase::Powered { .. })).collect::<Vec<_>>()
+    );
+    let idle = |_: usize| Controls::idle();
+    let start = pieces[0].time;
+    let (mut worst, mut touched) = (f64::MIN, false);
+    for k in 1..=500 {
+        let target = start.add_seconds(0.02 * f64::from(k));
+        sim::vessel::bubble::advance(&w, &mut pieces, &idle, target);
+        for x in pieces.iter_mut() {
+            x.advance(&w, target, &Controls::idle(), usize::MAX);
+        }
+        let refs: Vec<&Vessel> = pieces.iter().collect();
+        let (_, _, e) = totals(&w, &refs);
+        worst = worst.max(e - e0);
+        let rel = (pieces[lower].state(&w).2 - pieces[upper].state(&w).2).dot(axis);
+        touched |= rel < closing - 0.5;
+    }
+    let refs: Vec<&Vessel> = pieces.iter().collect();
+    let (p1, _, e1) = totals(&w, &refs);
+    let ahead = (pieces[lower].state(&w).1 - pieces[upper].state(&w).1).dot(axis);
+    println!(
+        "touched {touched}; after 10 s the first stage's CoM {ahead:.2} m along the axis from the second's; energy {:+.3} J (most {worst:+.4} J)",
+        e1 - e0
+    );
+    let _ = (p0, p1);
+    assert!(touched, "the stages passed through each other");
+    assert!(worst < 1e-3 * e0);
+}

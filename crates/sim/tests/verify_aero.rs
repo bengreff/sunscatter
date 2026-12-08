@@ -38,6 +38,18 @@ fn flow(mach: f64, alpha: f64, q: f64) -> Flow {
     Flow { dir, q, mach, knudsen: 1e-7, gamma: 1.4, temperature: 250.0, speed: mach * 317.0, ..Flow::default() }
 }
 
+/// Writes rows to `$VERIFY_CSV/<name>.csv` when that directory is set (a
+/// hand run for the owner's plots; CI writes nothing).
+fn write_csv(name: &str, header: &str, rows: &[Vec<f64>]) {
+    let Ok(dir) = std::env::var("VERIFY_CSV") else { return };
+    let mut text = format!("{header}\n");
+    for r in rows {
+        text += &r.iter().map(|v| format!("{v}")).collect::<Vec<_>>().join(",");
+        text += "\n";
+    }
+    std::fs::write(format!("{dir}/{name}.csv"), text).unwrap();
+}
+
 /// The craft's outline r(z) (m) from its surface: the largest distance from
 /// the Z axis of the vertices at each station, by station from the nose.
 fn outline(craft: &sim::craft::Craft) -> Vec<(f64, f64)> {
@@ -191,7 +203,7 @@ fn the_launcher_holds_its_attitude_through_max_q() {
     }
     let mut ids = sim::vessel::VesselIds::default();
     ids.allocate();
-    let (mut t, mut worst, mut at_worst) = (t0(), 0.0f64, (0.0, 0.0));
+    let (mut t, mut worst, mut at_worst, mut rows) = (t0(), 0.0f64, (0.0, 0.0), Vec::new());
     while t < go.add_seconds(60.0) {
         t = t.add_seconds(0.1);
         loop {
@@ -209,10 +221,190 @@ fn the_launcher_holds_its_attitude_through_max_q() {
             continue;
         }
         let aoa = x.attitude.nose().dot(-air.wind.normalize()).clamp(-1.0, 1.0).acos() / DEG;
+        // The aerodynamic negative stiffness about the live centre of mass
+        // per unit pitch inertia (from the bake at 1°), against the hold's
+        // stiffness per inertia, ω² = 1 s⁻².
+        let props = x.mass_props();
+        let mach = air.wind.length() / air.speed_of_sound;
+        let (f1, m1) = aero_forces(&craft.design().bake, &flow(mach, DEG, air.q()), craft.design().cd0);
+        let pitch = props.inertia.x_axis.x.max(props.inertia.y_axis.y);
+        let m_alpha = (m1 - props.com.cross(f1)).length() / DEG / pitch;
+        rows.push(vec![x.time.seconds_since(go), mach, air.q(), aoa, m_alpha, 1.0]);
         if aoa > worst {
             (worst, at_worst) = (aoa, (x.time.seconds_since(go), air.q()));
         }
     }
     println!("largest angle of attack {worst:.2}° at +{:.1} s, q {:.0} Pa", at_worst.0, at_worst.1);
+    write_csv(
+        "verify_max_q",
+        "t_s,mach,q_pa,aoa_deg,aero_stiffness_per_inertia_s2,hold_stiffness_per_inertia_s2",
+        &rows,
+    );
     assert!(worst < 3.0);
+}
+
+/// Flies `x` to `end` in frames of `frame` seconds, splitting off whatever
+/// leaves it (the clamps' release).
+fn fly_frames(w: &World, x: &mut Vessel, end: Epoch, frame: f64, pilot: &sim::vessel::Controls) {
+    let mut ids = sim::vessel::VesselIds::default();
+    ids.allocate();
+    let start = x.time;
+    let n = (end.seconds_since(start) / frame).round() as usize;
+    for k in 1..=n {
+        let t = if k == n { end } else { start.add_seconds(frame * k as f64) };
+        loop {
+            x.advance(w, t, pilot, usize::MAX);
+            match x.plan_breakup() {
+                Some(plan) => {
+                    x.split(w, &plan, &plan.crafts(), &mut ids);
+                }
+                None => break,
+            }
+        }
+    }
+}
+
+/// The bug hunt's frame check (rule 4): the generic launcher (5° TVC) lit
+/// on its pad at Omelek, released, and climbing under the generic guidance
+/// for 12 s (contact, clamps, the fluid network, aero, the attitude hold
+/// all live) ends with the same bits flown in 1/60 s frames, in 0.25 s
+/// frames and in one jump (measured 2026-12-07: identical, climbing at
+/// 56 m/s). About 100 s: `cargo test -p sim --test verify_aero -- --ignored
+/// any_frames`.
+#[test]
+#[ignore]
+fn the_launcher_lifts_off_the_same_in_any_frames() {
+    use sim::craft::state::OrderKind;
+    use sim::systems::ascent::{Settings, Target};
+    use sim::vessel::Controls;
+    let w = world();
+    let craft = craft_of(&launcher_with_tvc(5.0));
+    let pilot = Controls { throttle: 1.0, sas: true, ..Default::default() };
+    let go = t0().add_seconds(1.0);
+    let end = go.add_seconds(12.0);
+    let mut bits = Vec::new();
+    for frame in [1.0 / 60.0, 0.25, 13.0] {
+        let mut x = Vessel::landed_at(&w, VesselId(1), "Earth", 9.048, 167.743, t0(), &craft);
+        let target = Target { perigee: 200e3, apogee: 250e3, inclination: 10.0 * DEG };
+        x.start_ascent(&w, Settings::new(target), &pilot).unwrap();
+        for _ in 0..2 {
+            x.order_at(go, OrderKind::Stage).unwrap();
+        }
+        let t = std::time::Instant::now();
+        fly_frames(&w, &mut x, end, frame, &pilot);
+        let (_, r, v) = x.state(&w);
+        println!("frames of {frame:.4} s: r {r:?} v {v:?} ({:?})", t.elapsed());
+        bits.push((r, v, x.attitude.q, x.attitude.omega, x.mass()));
+    }
+    let (r, v) = (bits[0].0, bits[0].1);
+    let climb = v.dot(r.normalize());
+    println!("climbing at {climb:.2} m/s");
+    assert!(climb > 20.0, "it climbs");
+    assert_eq!(bits[0], bits[1], "1/60 s and 0.25 s frames");
+    assert_eq!(bits[0], bits[2], "1/60 s frames and one jump");
+}
+
+/// Taylor-Maccoll's exact inviscid surface pressure coefficient on a sharp
+/// cone of half-angle `cone` (rad) at Mach `mach` (γ 1.4): the shock angle
+/// found by bisection so the conical flow behind it, integrated inward
+/// from the oblique shock by RK4, meets the cone where V_θ = 0
+/// (Anderson, *Modern Compressible Flow*, §10.4).
+fn taylor_maccoll_cp(mach: f64, cone: f64) -> f64 {
+    let g = 1.4;
+    let k = 0.5 * (g - 1.0);
+    // The cone angle and surface pressure ratio for shock angle `beta`.
+    let solve = |beta: f64| -> (f64, f64) {
+        let mn1 = mach * beta.sin();
+        let delta = (2.0 / beta.tan() * (mn1 * mn1 - 1.0) / (mach * mach * (g + (2.0 * beta).cos()) + 2.0)).atan();
+        let mn2 = ((1.0 + k * mn1 * mn1) / (g * mn1 * mn1 - k)).sqrt();
+        let m2 = mn2 / (beta - delta).sin();
+        let p2 = 1.0 + 2.0 * g / (g + 1.0) * (mn1 * mn1 - 1.0);
+        let v = (2.0 / ((g - 1.0) * m2 * m2) + 1.0).powf(-0.5);
+        let (mut vr, mut vt) = (v * (beta - delta).cos(), -v * (beta - delta).sin());
+        let accel = |th: f64, vr: f64, vt: f64| {
+            let a = k * (1.0 - vr * vr - vt * vt);
+            (vt * vt * vr - a * (2.0 * vr + vt / th.tan())) / (a - vt * vt)
+        };
+        let (mut th, h) = (beta, -1e-5);
+        while vt < 0.0 && th > 1e-3 {
+            let (k1r, k1t) = (vt, accel(th, vr, vt));
+            let (k2r, k2t) = (vt + 0.5 * h * k1t, accel(th + 0.5 * h, vr + 0.5 * h * k1r, vt + 0.5 * h * k1t));
+            let (k3r, k3t) = (vt + 0.5 * h * k2t, accel(th + 0.5 * h, vr + 0.5 * h * k2r, vt + 0.5 * h * k2t));
+            let (k4r, k4t) = (vt + h * k3t, accel(th + h, vr + h * k3r, vt + h * k3t));
+            vr += h / 6.0 * (k1r + 2.0 * k2r + 2.0 * k3r + k4r);
+            vt += h / 6.0 * (k1t + 2.0 * k2t + 2.0 * k3t + k4t);
+            th += h;
+        }
+        let mc2 = 2.0 / (g - 1.0) * vr * vr / (1.0 - vr * vr);
+        let pc = p2 * ((1.0 + k * m2 * m2) / (1.0 + k * mc2)).powf(g / (g - 1.0));
+        (th, pc)
+    };
+    let (mut lo, mut hi) = ((1.0 / mach).asin() + 1e-6, cone + 0.6);
+    for _ in 0..60 {
+        let mid = 0.5 * (lo + hi);
+        if solve(mid).0 < cone {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    (solve(0.5 * (lo + hi)).1 - 1.0) / (0.5 * g * mach * mach)
+}
+
+/// **Fails today (finding A1, physics-verification.md):** a sharp cone's
+/// supersonic forebody drag (its axial force less the base's, `aero::base`)
+/// matches Taylor-Maccoll's exact surface pressure within 25 % at Mach 1.5
+/// to 4. Measured (2026-12-07, Cd₀ 0.4 as the bridge gives every build): a
+/// 10° cone 0.78, 0.68, 0.47, 0.26 against 0.124, 0.105, 0.088, 0.079;
+/// a 15° cone 0.84, 0.74, 0.53, 0.33 against 0.240, 0.202, 0.173, 0.161;
+/// at Mach 6 (Newtonian) 0.056 and 0.124 against 0.072 and 0.150. The
+/// subsonic Cd₀ drag is kept through the supersonic range and the force
+/// from Mach 1.2 to 5 is a straight line from Mach 1.2's to Newtonian's,
+/// not the wave drag at the Mach flown (slender-body theory alone gives
+/// 0.111 for the 10° cone at Mach 1.5, derived).
+#[test]
+#[ignore]
+fn a_sharp_cones_supersonic_drag_matches_taylor_maccoll() {
+    use sim::aero::{bake, BakeOptions};
+    use sim::craft::cells::build_cells;
+    use sim::craft::mesh::union_surface;
+    use sim::craft::{CellOptions, Primitive, Resolution, Shape, Skin};
+    let skin = Skin {
+        areal_mass: 8.1,
+        specific_heat: 900.0,
+        emissivity: 0.8,
+        conductivity: 150.0,
+        thickness: 0.003,
+        max_k: None,
+        coupling: None,
+    };
+    let mut worst = 0.0f64;
+    for half_deg in [10.0f64, 15.0] {
+        let h = 1.0 / (half_deg * DEG).tan();
+        let prims = vec![Primitive {
+            name: "cone".into(),
+            shape: Shape::Frustum { base: DVec3::ZERO, axis: DVec3::Z * h, r_base: 1.0, r_top: 0.002 },
+            foot: false,
+            skin: None,
+            nozzle: false,
+        }];
+        let s = union_surface(&prims, &Resolution::default());
+        let cells = build_cells(&s, &prims, &skin, &CellOptions::default());
+        let b = bake(&s, &cells, &BakeOptions::default());
+        for mach in [1.5, 2.0, 3.0, 4.0, 6.0] {
+            let (force, _) = aero_forces(&b, &flow(mach, 0.0, 1000.0), 0.4);
+            let cd = -force.z / (1000.0 * std::f64::consts::PI);
+            let base = sim::aero::base::correction(mach);
+            let exact = taylor_maccoll_cp(mach, half_deg * DEG);
+            println!(
+                "cone {half_deg}° M {mach}: C_D {cd:.4}, base {base:.4}, forebody {:.4}; Taylor-Maccoll {exact:.4}",
+                cd - base
+            );
+            if mach <= 4.0 {
+                worst = worst.max(((cd - base) / exact - 1.0).abs());
+            }
+        }
+    }
+    println!("worst forebody drag against Taylor-Maccoll: {:+.0} %", worst * 100.0);
+    assert!(worst < 0.25);
 }
