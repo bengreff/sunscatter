@@ -186,3 +186,26 @@ fn the_generic_launcher_stages_by_its_components() {
     println!("{ma:.0} kg and {mb:.0} kg part at {got:.4} m/s ({energy} J; want {want:.4})");
     assert!((got - want).abs() < 1e-9 * want);
 }
+
+/// The launcher on a launch mount at Omelek (audit gap 4; answer 78: a pad
+/// entry from its coordinates on today's terrain, where the solid surface
+/// is the sea's): it stands held by its clamps; released, the mount stays
+/// with the ground, and the launcher, unpowered, drops onto its engines
+/// without breaking.
+#[test]
+fn the_generic_launcher_stands_on_a_pad_at_omelek_until_its_clamps_release() {
+    let w = world();
+    let craft = craft_of(&from_model::pad_id("small-launcher", "s1_thrust", "bottom"));
+    let mut x = Vessel::landed_at(&w, VesselId(1), "Earth", 9.048, 167.743, t0(), &craft);
+    assert!(matches!(x.phase, Phase::Landed { .. }), "it stands on its pad");
+    x.advance(&w, t0().add_seconds(5.0), &Controls::idle(), usize::MAX);
+    assert!(matches!(x.phase, Phase::Landed { .. }) && x.destruction().is_none());
+    x.command(&w, &sim::craft::command::ShipCommand::ReleaseClamps).unwrap();
+    let plan = x.plan_breakup().unwrap();
+    let pieces = x.split(&w, &plan, &plan.crafts(), &mut VesselIds::default());
+    assert!(pieces.is_empty(), "the mount stays with the ground");
+    assert!(x.ship_def().unwrap().parts.iter().all(|p| !p.ground));
+    x.advance(&w, t0().add_seconds(15.0), &Controls::idle(), usize::MAX);
+    assert!(x.destruction().is_none() && x.breakup().is_none(), "{:?} {:?}", x.destruction(), x.breakup());
+    assert!(matches!(x.phase, Phase::Landed { .. }), "at rest on its engines");
+}

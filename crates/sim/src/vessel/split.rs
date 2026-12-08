@@ -139,7 +139,8 @@ impl Vessel {
 
     /// The pieces after cutting the parts in `cut` from their parents and
     /// destroying those in `destroyed`: the intact groups (the vessel's
-    /// first: its lowest control part's, else the heaviest), then each
+    /// first: never the pad's mount while vehicle is left; its lowest
+    /// control part's, else the heaviest), then each
     /// destroyed part alone. With no intact group left, the vessel keeps
     /// the first wreck.
     fn pieces_of(&self, cut: &[u32], destroyed: &[(u32, Destruction)]) -> SplitPlan {
@@ -149,14 +150,21 @@ impl Vessel {
         let mut intact = components(parts, cut, &removed);
         let mass = |g: &[u32]| g.iter().map(|&p| parts[p as usize].dry_mass).sum::<f64>();
         let control = |g: &[u32]| g.iter().copied().find(|&p| parts[p as usize].control);
+        // The pad's mount (ground, not vehicle) is never the vessel's piece
+        // while a piece of vehicle is left, however heavy it is.
+        let ground = |g: &[u32]| {
+            let info = |p: u32| design.ship.as_ref()?.parts.iter().find(|x| x.part == parts[p as usize].id);
+            g.iter().all(|&p| info(p).is_some_and(|x| x.ground))
+        };
         let keep = (0..intact.len()).min_by(|&a, &b| {
             let (ca, cb) = (control(&intact[a]), control(&intact[b]));
-            match (ca, cb) {
+            let by_ground = ground(&intact[a]).cmp(&ground(&intact[b]));
+            by_ground.then_with(|| match (ca, cb) {
                 (Some(x), Some(y)) => x.cmp(&y),
                 (Some(_), None) => std::cmp::Ordering::Less,
                 (None, Some(_)) => std::cmp::Ordering::Greater,
                 (None, None) => mass(&intact[b]).total_cmp(&mass(&intact[a])).then(intact[a][0].cmp(&intact[b][0])),
-            }
+            })
         });
         if let Some(k) = keep {
             intact.swap(0, k);

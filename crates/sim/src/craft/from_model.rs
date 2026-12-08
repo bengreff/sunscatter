@@ -8,7 +8,9 @@
 //!
 //! * **Ids** ([`PREFIX`]): `model-small` is CORE's fixture
 //!   (`craft_model::small`); `model-<name>` is `data/craft_model/craft/<name>.ron`
-//!   on the library `data/craft_model/`. Built at [`Levels::Sandbox`]. A
+//!   on the library `data/craft_model/`; `model-<name>+pad=<part>/<surface>`
+//!   the same standing on a launch mount ([`with_pad`]). Built at
+//!   [`Levels::Sandbox`]. A
 //!   piece `model-<name>#parts` is a subset like every craft's
 //!   ([`super::registry`]).
 //! * **Geometry**: the build's primitives in craft axes, each with the skin
@@ -48,7 +50,9 @@
 
 use super::assembly::{JointKind, SeparationSystem};
 use super::file::Shape;
-use super::file::{AeroFile, AntennaFile, ContactFile, CraftFile, GeometryFile, ImpactLimits, Spring, ThermalLimits};
+use super::file::{
+    AeroFile, AntennaFile, ContactFile, CraftFile, GeometryFile, ImpactLimits, Primitive, Spring, ThermalLimits,
+};
 use super::parts::{combine_engines, CraftDef, Part};
 use super::place::Pose;
 use super::ship::{ComponentDef, JointDef, PartInfo, ShipDef};
@@ -82,7 +86,134 @@ pub fn data_dir() -> PathBuf {
 /// `model-` id), or why it does not build.
 pub fn definition(base: &str) -> Option<Result<CraftDef, String>> {
     let name = base.strip_prefix(PREFIX)?;
-    Some(built(name).and_then(|(b, lib)| craft_def(&b, &lib).map_err(|e| e.join("\n"))))
+    let (name, pad) = match name.split_once(PAD) {
+        Some((name, at)) => (name, Some(at)),
+        None => (name, None),
+    };
+    Some(built(name).and_then(|(b, lib)| {
+        let def = craft_def(&b, &lib).map_err(|e| e.join("\n"))?;
+        let Some(at) = pad else { return Ok(def) };
+        let (part, surface) =
+            at.split_once('/').ok_or_else(|| format!("{base:?}: a pad is `{PAD}<part>/<surface>`"))?;
+        with_pad(&b, def, part, surface)
+    }))
+}
+
+/// The id of the build `name` standing on a launch mount held at `part`'s
+/// ring `surface` ([`with_pad`]): `model-<name>+pad=<part>/<surface>`.
+pub fn pad_id(name: &str, part: &str, surface: &str) -> CraftId {
+    CraftId(format!("{PREFIX}{name}{PAD}{part}/{surface}"))
+}
+
+/// What marks a build on a pad in its id.
+pub const PAD: &str = "+pad=";
+
+/// The launch mount's anchored share (kg), E: ground, not vehicle (it
+/// stays when the clamps release; today's pads, `catalog::PadParams`).
+pub const PAD_MASS: f64 = 5_000.0;
+
+/// How far the mount's posts reach past the lowest point of the craft
+/// below the held ring (m), E: the engines' clearance.
+pub const PAD_CLEARANCE: f64 = 0.3;
+
+/// The build's definition `def` standing on a launch mount (audit gap 4;
+/// ruling 24's procedural pad, the simplest): four steel posts on a circle
+/// of 0.9 × the held ring's radius, from the ring plane to
+/// [`PAD_CLEARANCE`] past the lowest point of the craft beyond it, as a
+/// ground part ([`PAD_MASS`]) on a `HoldDown` joint to `part` at its ring
+/// `surface`. The clamps hold the craft until `ReleaseClamps`; the mount
+/// then stays with the ground (`vessel::split`).
+pub fn with_pad(b: &Built, mut def: CraftDef, part: &str, surface: &str) -> Result<CraftDef, String> {
+    let p = b.part(part).ok_or_else(|| format!("pad: no part {part:?}"))?;
+    let bp = &b.parts[p as usize];
+    let s =
+        bp.surfaces.iter().find(|x| x.name == surface).ok_or_else(|| format!("pad: {part:?} has no {surface:?}"))?;
+    let radius = match s.mount {
+        Mount::Ring { diameter, .. } | Mount::PartialRing { diameter, .. } => diameter / 2.0,
+        _ => return Err(format!("pad: {part:?}.{surface:?} is not a ring")),
+    };
+    let (c, n) = (bp.pose.point(s.frame.pos), bp.pose.dir(s.frame.normal).normalize());
+    let depth = b.primitives.iter().map(|q| reach(&q.shape, c, n)).fold(0.0, f64::max);
+    let h = (depth + PAD_CLEARANCE).max(0.5);
+    let (u, w) = n.any_orthonormal_pair();
+    let material = "stainless-301";
+    let skin = Wall::Solid { material: material.into(), thickness: 0.02 }.skin(crate::materials::materials(), None)?;
+    let post = (0.08 * radius).clamp(0.03, 0.25);
+    let first = def.geometry.primitives.len() as u32;
+    for (x, y) in [(1.0, 0.0), (0.0, 1.0), (-1.0, 0.0), (0.0, -1.0)] {
+        def.geometry.primitives.push(Primitive {
+            name: "hold-down post".into(),
+            shape: Shape::Cylinder { base: c + (u * x + w * y) * (0.9 * radius), axis: n * h, radius: post },
+            foot: false,
+            skin: Some(skin),
+            nozzle: false,
+        });
+    }
+    let id = def.parts.len() as u32;
+    def.parts.push(Part {
+        id,
+        name: "pad".into(),
+        primitives: (first..first + 4).collect(),
+        parent: Some(p),
+        dry_mass: PAD_MASS,
+        engine: None,
+        chute: false,
+        interior_specific_heat: None,
+        node_max_k: None,
+        control: false,
+        crew: 0,
+        max_load: f64::INFINITY,
+    });
+    let mut ship = def.ship.as_deref().cloned().unwrap_or_default();
+    ship.parts.push(PartInfo {
+        id: "pad".into(),
+        entry: "launch mount".into(),
+        part: id,
+        pose: Pose::IDENTITY,
+        mass: PAD_MASS,
+        derived: PAD_MASS,
+        unmodelled: None,
+        material: material.into(),
+        finish: None,
+        ground: true,
+        ratings: Default::default(),
+        failures: Vec::new(),
+    });
+    ship.joints.push(JointDef {
+        name: "hold-down clamps".into(),
+        parent: p,
+        child: id,
+        kind: JointKind::HoldDown,
+        radius,
+        allowable: 0.0,
+        buckling: 0.0,
+        normal: n,
+        pos: c,
+        energy: 0.0,
+        releases: Vec::new(),
+    });
+    def.ship = Some(Arc::new(ship));
+    Ok(def)
+}
+
+/// The farthest a shape reaches past the plane through `c` along unit `n`
+/// (m; a bound for caps and boxes).
+fn reach(shape: &Shape, c: DVec3, n: DVec3) -> f64 {
+    let rim = |axis: DVec3, r: f64| {
+        let a = axis.normalize_or_zero().dot(n);
+        r * (1.0 - a * a).max(0.0).sqrt()
+    };
+    let ends = |p0: DVec3, p1: DVec3, r0: f64, r1: f64| {
+        let ax = p1 - p0;
+        ((p0 - c).dot(n) + rim(ax, r0)).max((p1 - c).dot(n) + rim(ax, r1))
+    };
+    match *shape {
+        Shape::Cylinder { base, axis, radius } => ends(base, base + axis, radius, radius),
+        Shape::Frustum { base, axis, r_base, r_top } => ends(base, base + axis, r_base, r_top),
+        Shape::Strut { from, to, radius } => ends(from, to, radius, radius),
+        Shape::SphereCap { center, radius, .. } => (center - c).dot(n) + radius,
+        Shape::Box { center, half } => (center - c).dot(n) + (half * n).abs().dot(DVec3::ONE),
+    }
 }
 
 /// The build `model-<name>` names and its library, or every error found.
