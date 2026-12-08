@@ -365,8 +365,9 @@ impl SimState {
     /// Advances every vessel towards `target` (the end of the ephemeris at
     /// most), each on its own controls (D112): an uncrewed one's as they
     /// reach it with one-way delay `delay_of(id)` from its operator (D034;
-    /// `None`: no signal), a crewed one's at once. Rotation inputs count
-    /// only at physics warp. The 10 km bubble (D082) first flies craft near
+    /// `None`: no signal), a crewed one's at once. Rotation inputs act as
+    /// at 1x: the pilot's drop a rails warp before the frame is sized
+    /// ([`warp_after_rotation`], D143). The 10 km bubble (D082) first flies craft near
     /// a live controllable craft tick for tick; the fleet then moves the
     /// rest, in parallel, until `deadline`. Returns the clock reached (held
     /// back when compute runs out) and sets it.
@@ -380,11 +381,7 @@ impl SimState {
         // No craft passes an epoch where a craft near it may go live before
         // the bubble is judged there (D129).
         let target = sim::vessel::bubble::frame_target(&self.world, &self.fleet, target);
-        let rails = self.effective_warp() > MAX_PHYSICS_WARP;
-        let mut acting = sim::vessel::fleet_controls(&mut self.fleet, self.clock, delay_of);
-        if rails {
-            acting.iter_mut().for_each(|c| c.rotate = DVec3::ZERO);
-        }
+        let acting = sim::vessel::fleet_controls(&mut self.fleet, self.clock, delay_of);
         let controls = |i: usize| acting[i];
         sim::vessel::bubble::advance(&self.world, &mut self.fleet, &controls, target);
         let adv = crate::fleet::advance_fleet(&self.world, &mut self.fleet, &controls, target, deadline);
@@ -439,6 +436,20 @@ impl SimState {
     }
 }
 
+/// The warp level a frame flies at with the pilot's rotation input
+/// `rotate` held at the effective level `level` (D143: "for the ship to be
+/// turned or controlled ... time warp must drop to 1x";
+/// warp-invariance.md D6): a rails warp drops to 1x, so a turn acts the
+/// same at every warp; physics warp keeps its level (its ticks fly the
+/// input).
+pub fn warp_after_rotation(level: usize, rotate: DVec3) -> usize {
+    if level > MAX_PHYSICS_WARP && rotate != DVec3::ZERO {
+        0
+    } else {
+        level
+    }
+}
+
 /// Throttle ramp rates (per second): normal, and fine while Alt is held.
 pub const THROTTLE_RATE: f64 = 0.6;
 pub const THROTTLE_RATE_FINE: f64 = 0.05;
@@ -472,7 +483,13 @@ pub fn advance(
     if pause.0 || menu.open || sim.paused {
         return;
     }
-    let warp = WARP_LEVELS[sim.effective_warp()];
+    // Turning the ship drops a rails warp to 1x before the frame is sized
+    // (D143; warp-invariance.md D6).
+    let level = warp_after_rotation(sim.effective_warp(), sim.controls().rotate);
+    if level != sim.effective_warp() {
+        sim.warp = level;
+    }
+    let warp = WARP_LEVELS[level];
     let dt = time.delta_secs_f64().min(0.1);
     let span = crate::fleet::frame_span(dt * warp, sim.compute_limited, sim.last_advance);
     // An agent's step or run ends exactly at its stop (D044).

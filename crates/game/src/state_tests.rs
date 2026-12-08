@@ -336,3 +336,23 @@ fn a_warp_stop_drops_the_warp_holds_the_clock_and_is_counted() {
     assert!(stop.at.seconds_since(from) <= 60.0, "the next lattice check");
     assert_eq!(sim.warp_stops.len(), 1, "for the toast");
 }
+
+/// D143 (warp-invariance.md D6): the pilot's rotation input drops a rails
+/// warp to 1x before the frame is sized; physics warp and no input keep
+/// their level.
+#[test]
+fn rotation_input_drops_rails_warp_to_1x() {
+    let turn = DVec3::new(0.0, 0.3, 0.0);
+    // (level, rotate, level flown)
+    let cases = [
+        (0, turn, 0),
+        (MAX_PHYSICS_WARP, turn, MAX_PHYSICS_WARP),
+        (MAX_PHYSICS_WARP + 1, turn, 0),
+        (WARP_LEVELS.len() - 1, -DVec3::X, 0),
+        (WARP_LEVELS.len() - 1, DVec3::ZERO, WARP_LEVELS.len() - 1),
+        (MAX_PHYSICS_WARP + 1, DVec3::ZERO, MAX_PHYSICS_WARP + 1),
+    ];
+    for (level, rotate, want) in cases {
+        assert_eq!(warp_after_rotation(level, rotate), want, "level {level}, rotate {rotate}");
+    }
+}
