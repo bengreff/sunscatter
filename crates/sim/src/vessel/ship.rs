@@ -16,6 +16,7 @@ use super::split::{Breakup, LOST_CHUTE};
 use super::{Controls, Vessel, TICK};
 use crate::craft::command::{ShipCommand, Stage};
 use crate::craft::engine::ShipThrust;
+use crate::craft::interior::{Interior, InteriorState};
 use crate::craft::ship::ShipDef;
 use crate::craft::state::{Effect, ShipState};
 use crate::craft::{EngineOutput, MassProps};
@@ -130,20 +131,21 @@ impl Vessel {
     /// of catalog parts): from each engine's state and level (the pilot's
     /// throttle acts through the engines' next step, `systems::propulsion`).
     pub(super) fn ship_thrust(&self, _throttle: f64, p: f64) -> Option<ShipThrust> {
-        let (def, state) = self.ship_parts()?;
-        Some(propulsion::output(def, state, p, TICK, self.debug))
+        self.engines_output(p, TICK)
     }
 
     /// Whether a craft of parts has an engine starting, running or in its
     /// tail-off (`None`: not a craft of parts).
     pub(super) fn ship_engines_on(&self) -> Option<bool> {
-        self.ship_parts().map(|(_, s)| propulsion::active(s))
+        let interior = |s: &ShipState| s.interior.as_ref().is_some_and(InteriorState::lit);
+        self.ship_parts().map(|(_, s)| propulsion::active(s) || interior(s))
     }
 
     /// Whether the ship's systems need live ticks now (an engine active, a
     /// mechanism moving, the clamps' release armed).
     pub(super) fn ship_needs_ticks(&self) -> bool {
-        self.ship.as_ref().is_some_and(crate::systems::ship::busy)
+        let interior = |s: &ShipState| s.interior.as_ref().is_some_and(InteriorState::busy);
+        self.ship.as_ref().is_some_and(|s| crate::systems::ship::busy(s) || interior(s))
     }
 
     /// Whether a craft of parts needs live ticks with `controls`: its
@@ -276,7 +278,7 @@ impl Vessel {
             let none = Actuators { torque: DVec3::ZERO, gimbal: None, limits: None };
             return (EngineOutput { thrust: 0.0, mdot: 0.0 }, none, None);
         };
-        let t = propulsion::output(def, state, p, dt, self.debug);
+        let t = self.engines_output(p, dt).expect("a craft of parts");
         let gimbal = Gimbal { lever: t.pos - props.com, dir: t.dir, thrust: t.thrust, max_angle: t.gimbal };
         // The thrusters turn the craft unless the pilot's RCS mode keeps
         // them from it (`systems::rcs::thrusters_turn`).
@@ -337,6 +339,9 @@ impl Vessel {
         self.law_to_now();
         let at = self.time;
         let state = self.ship.as_mut().ok_or("no ship state")?;
+        if interior_command(&def, state, cmd) {
+            return Ok(Vec::new());
+        }
         let effects = command::apply(&def, state, cmd, command::Context { at, sequence: false })?;
         self.after_command(world, &effects);
         Ok(effects)
@@ -532,5 +537,61 @@ fn check_stages(def: &ShipDef, stages: &[Stage], carried: &[Stage]) -> Result<()
         Ok(())
     } else {
         Err(errors)
+    }
+}
+
+/// A build's interior (`craft::interior`): its engines, fluids and contents
+/// on the new networks, wired here (the vessel's side; not through the old
+/// `systems` modules, so they can go without it).
+impl Vessel {
+    /// The interior and its state (a build whose networks assemble).
+    pub fn interior(&self) -> Option<(&Interior, &InteriorState)> {
+        let (def, state) = self.ship_parts()?;
+        def.interior.as_deref().zip(state.interior.as_ref())
+    }
+
+    /// The engines' output for a tick of `dt` at ambient pressure `p`: a
+    /// build's interior's, else the old model's (`systems::propulsion`).
+    pub(super) fn engines_output(&self, p: f64, dt: f64) -> Option<ShipThrust> {
+        let (def, state) = self.ship_parts()?;
+        let Some((i, s)) = self.interior() else { return Some(propulsion::output(def, state, p, dt, self.debug)) };
+        let t = i.output(s, p);
+        Some(ShipThrust {
+            thrust: t.thrust,
+            mdot: t.mdot,
+            pos: t.pos,
+            dir: t.dir,
+            gimbal: t.gimbal,
+            heat: 0.0,
+            draws: vec![0.0; def.tanks.len()],
+            per_engine: vec![0.0; def.engines.len()],
+        })
+    }
+}
+
+/// A build's engine command for its interior (`Ignite` or `Shutdown` of its
+/// engines by part id): whether it took it (else the old model's).
+pub(super) fn interior_command(def: &ShipDef, state: &mut ShipState, cmd: &ShipCommand) -> bool {
+    let (Some(i), Some(s)) = (def.interior.as_deref(), state.interior.as_mut()) else { return false };
+    match cmd {
+        ShipCommand::Ignite(sel) => i.command(s, sel, true) > 0,
+        ShipCommand::Shutdown(sel) => i.command(s, sel, false) > 0,
+        _ => false,
+    }
+}
+
+/// Steps a build's interior over a tick of `dt` from `at` under the proper
+/// acceleration `accel` (body axes) at ambient pressure `p`, logging what
+/// happened in the ship's events.
+pub(super) fn step_interior(
+    def: &ShipDef,
+    state: &mut ShipState,
+    (at, dt): (crate::time::Epoch, f64),
+    accel: DVec3,
+    p: f64,
+) {
+    let (Some(i), Some(s)) = (def.interior.as_deref(), state.interior.as_mut()) else { return };
+    for (text, alarm) in i.step(s, dt, accel, p) {
+        state.event(at, text, alarm);
     }
 }

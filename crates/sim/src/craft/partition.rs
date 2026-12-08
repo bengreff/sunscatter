@@ -130,6 +130,7 @@ impl ShipState {
             ambient,
             stepped,
             events,
+            interior,
         } = self;
         let clamps = holds(piece);
         let has_cabin = whole.seats.first().map_or(own, |s| kept.contains(&s.part));
@@ -176,6 +177,11 @@ impl ShipState {
             ambient: *ambient,
             stepped: *stepped,
             events: events.clone(),
+            // Each island with the piece holding its home (`craft::interior`).
+            interior: match (interior, &whole.interior, &piece.interior) {
+                (Some(s), Some(w), Some(p)) => Some(p.carry(w, s, kept)),
+                _ => None,
+            },
         }
     }
 
@@ -234,6 +240,7 @@ impl ShipState {
             ambient,
             stepped,
             events,
+            interior,
         } = a;
         let w = whole;
         let mut severed: Vec<JointState> = a.severed.iter().chain(&b.severed).cloned().collect();
@@ -315,6 +322,10 @@ impl ShipState {
             ambient: *ambient,
             stepped: *stepped,
             events: log,
+            interior: super::interior::merged(
+                &w.interior,
+                [(&a_def.interior, interior), (&b_def.interior, &b.interior)],
+            ),
         })
     }
 }

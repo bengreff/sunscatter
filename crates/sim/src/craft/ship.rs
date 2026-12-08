@@ -262,6 +262,10 @@ pub struct ShipDef {
     pub groups: BTreeMap<String, Vec<String>>,
     pub sequence: Vec<Stage>,
     pub functions: Vec<Stage>,
+    /// A build's interior on the new networks (`craft::interior`; static,
+    /// rebuilt from the build, never saved).
+    #[serde(skip)]
+    pub interior: Option<std::sync::Arc<super::interior::Interior>>,
 }
 
 fn keep<T: Clone>(items: &[T], part: impl Fn(&T) -> u32, kept: &[u32]) -> (Vec<T>, Vec<u32>) {
@@ -331,6 +335,7 @@ impl ShipDef {
             groups: self.groups.clone(),
             sequence: self.sequence.clone(),
             functions: self.functions.clone(),
+            interior: self.interior.as_ref().and_then(|i| i.subset(kept)).map(std::sync::Arc::new),
         }
     }
 

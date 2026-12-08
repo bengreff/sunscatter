@@ -328,7 +328,10 @@ pub fn craft_def(b: &Built, lib: &Library) -> Result<CraftDef, Vec<String>> {
         }
         joints.push(def);
     }
-    let ship = ShipDef { name: b.name.clone(), parts: infos, components, joints, ..Default::default() };
+    // The interior on the new networks, when they assemble (`craft::interior`;
+    // a build whose fluids hold elements the solvers do not run yet flies dry).
+    let interior = super::interior::Interior::of(b, lib).ok().map(Arc::new);
+    let ship = ShipDef { name: b.name.clone(), parts: infos, components, joints, interior, ..Default::default() };
     let geometry = GeometryFile { skin: super::file::DEFAULT_SKIN, primitives: b.primitives.clone() };
     let mut spec = spec(&b.name);
     spec.dry_mass = parts.iter().map(|p| p.dry_mass).sum();

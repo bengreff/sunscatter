@@ -353,6 +353,11 @@ pub struct ShipState {
     /// What happened to the ship, for the player (newest last).
     #[serde(default)]
     pub events: Vec<Event>,
+    /// A build's interior on the new networks (`craft::interior`): its
+    /// fluid islands' states. Not saved yet: a save of a build with one
+    /// does not fit ([`ShipState::misfit`]) until the solver's state is.
+    #[serde(skip)]
+    pub interior: Option<super::interior::InteriorState>,
 }
 
 /// What an order does when its epoch comes.
@@ -542,6 +547,7 @@ impl ShipState {
             sequence: 0,
             stages: def.sequence.clone(),
             functions: def.functions.clone(),
+            interior: def.interior.as_ref().map(|i| i.initial()),
             ..ShipState::default()
         }
     }
@@ -611,6 +617,12 @@ impl ShipState {
         }
         if let Some(l) = self.lost.iter().chain(&self.unpowered).find(|l| def.owner_part(l.owner) != Some(l.part)) {
             return Some(format!("a lost or unpowered {:?}, which the craft lacks", l.owner));
+        }
+        let islands = |n: Option<usize>| n.map_or("no".to_string(), |n| n.to_string());
+        let (have, want) =
+            (self.interior.as_ref().map(|s| s.islands.len()), def.interior.as_ref().map(|i| i.islands.len()));
+        if have != want {
+            return Some(format!("{} fluid islands, the craft has {}", islands(have), islands(want)));
         }
         None
     }

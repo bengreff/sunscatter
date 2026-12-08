@@ -86,13 +86,30 @@ impl Vessel {
         let kelvin = structure::part_kelvin(&design.cell_part, &st.skin, ids.len(), 295.0);
         let hottest = structure::part_hottest(&design.node_part, &st.nodes, ids.len(), 295.0);
         let mut pushes = Vec::new();
+        let mut dry = design.part_mass.clone();
         if let Some((def, state)) = self.ship_parts() {
             let index = |id: u32| ids.iter().position(|&x| x == id);
             pushes = structure::engine_pushes(def, &out.per_engine, dir.or(state.thrust_dir), index);
+            // A build's engines and contents are its interior's
+            // (`craft::interior`): each engine's thrust at its mount, each
+            // part's liquids and gases with its dry mass.
+            if let Some((i, s)) = self.interior() {
+                let more = i.pushes(s, ambient, dir.or(state.thrust_dir));
+                pushes.extend(
+                    more.into_iter().filter_map(|(part, force, at)| {
+                        Some(Push { part: index(part)?, force, at, torque: DVec3::ZERO })
+                    }),
+                );
+                for (part, m) in i.by_part(s) {
+                    if let Some(k) = index(part) {
+                        dry[k] = MassProps::sum(&[dry[k], m]);
+                    }
+                }
+            }
         }
         Gathered {
             parents: design.parts.iter().map(|p| p.parent).collect(),
-            dry: design.part_mass.clone(),
+            dry,
             ids,
             kelvin,
             pushes,

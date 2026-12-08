@@ -21,10 +21,10 @@ use super::ship::ShipTick;
 use super::ship_loads::GroundAt;
 use super::{Controls, Phase, Vessel, TICK};
 use crate::craft::assembly::JointKind;
-use crate::craft::state::Effect;
+use crate::craft::state::{Effect, OrderKind};
 use crate::forces::{ambient_pressure, ActiveSources, ForceContext};
 use crate::frame::NodeId;
-use crate::systems::{command, propulsion, ship as sys};
+use crate::systems::{command, ship as sys};
 use crate::time::Epoch;
 use crate::world::World;
 use glam::DVec3;
@@ -152,6 +152,12 @@ impl Vessel {
         let state = self.ship.as_mut().expect("checked");
         let mut effects = Vec::new();
         for order in state.due(at) {
+            // A build's engine command is its interior's.
+            if let OrderKind::Command(cmd) = &order.kind {
+                if super::ship::interior_command(&def, state, cmd) {
+                    continue;
+                }
+            }
             effects.extend(command::carry_out(&def, state, &order.kind, at));
         }
         self.after_command(world, &effects);
@@ -180,7 +186,7 @@ impl Vessel {
             let props = self.mass_props();
             let (debug, at) = (self.debug, self.time);
             let def = self.ship_def().expect("a craft of parts");
-            let out = propulsion::output(&def, self.ship.as_ref().expect("a craft of parts"), p, TICK, debug);
+            let out = self.engines_output(p, TICK).expect("a craft of parts");
             // The clamps hold the vehicle (all but the mount) still on the
             // ground: their force on it is m·a_proper less the thrust.
             let mount: f64 = def.parts.iter().filter(|x| x.ground).map(|x| x.mass).sum();
@@ -207,6 +213,7 @@ impl Vessel {
             let (throttle, com) = (controls.throttle, props.com);
             let env = sys::TickEnv { at, dt: TICK, p, throttle, accel, omega, alpha, com, sun, air_k, debug, bodies };
             effects.extend(sys::tick(&def, state, &env, &out.draws, &[]));
+            super::ship::step_interior(&def, state, (at, TICK), accel, p);
             self.advance_grounded(world, at.add_seconds(TICK));
             self.after_command(world, &effects);
             if effects.contains(&Effect::ReleaseClamps) {
@@ -251,8 +258,7 @@ impl Vessel {
         let (debug, p, com) = (self.debug, m.p, self.mass_props().com);
         // The joints' loads: the engines as the tick flew them (the state at
         // its start), the air, the ground at its end.
-        let loads = self.ship_parts().map(|(def, state)| {
-            let out = propulsion::output(def, state, p, m.dt, debug);
+        let loads = self.engines_output(p, m.dt).map(|out| {
             let ground = m.ground.map(|body| GroundAt { anchor: m.anchor, body, r: m.r1, v: m.v1 });
             let mut g = self.gather_live(world, (&out, m.thrust_dir), m.air.as_ref(), ground.as_ref(), p);
             g.push(self.fin_pushes(&tick.fins, tick.fin_flow));
@@ -269,7 +275,9 @@ impl Vessel {
         let bodies = loads.as_ref().map(|g| g.bodies());
         let (sun, air_k) = (m.sun, m.air_k);
         let env = sys::TickEnv { at, dt: m.dt, p, throttle, accel, omega, alpha, com, sun, air_k, debug, bodies };
-        sys::tick(&def, state, &env, &tick.draws, &per_block)
+        let effects = sys::tick(&def, state, &env, &tick.draws, &per_block);
+        super::ship::step_interior(&def, state, (at, m.dt), accel, p);
+        effects
     }
 }
 

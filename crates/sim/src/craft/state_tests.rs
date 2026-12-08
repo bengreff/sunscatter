@@ -157,6 +157,7 @@ fn assert_every_field_set(s: &ShipState, at_load: &ShipState) {
         ambient,
         stepped,
         events,
+        interior: _, // a build's (`craft::interior`): its split and merge are tested there
     } = s;
     let l = at_load;
     let ship = [

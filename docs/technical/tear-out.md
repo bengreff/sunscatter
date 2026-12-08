@@ -24,7 +24,7 @@ Each row below names one of these. They follow module-map section 6; each is a c
 
 | Gate | What must be true | Who | Status |
 |---|---|---|---|
-| **G1, a build flies powered** | A `craft_model` build, through the bridge, lights its engines from `net::engine` and `net::fluid` and flies a powered ascent in `sim` tests. | FLIGHT-3, NETWORKS-2 (tonight) | not met |
+| **G1, a build flies powered** | A `craft_model` build, through the bridge, lights its engines from `net::engine` and `net::fluid` and flies a powered ascent in `sim` tests. | FLIGHT-3, NETWORKS-2 (tonight) | begun: CORE's fixture burns in orbit on `craft::interior` (FLIGHT-3); the ascent waits on the catalogue's engines in `net::fluid` |
 | **G2, fixtures on the new types** (step 3) | `craft::small::rocket` is replaced by a `craft_model` build (`model-small` or its successor) in every test that uses it: 20 files in `crates/sim/tests/`, 21 files in `crates/sim/src`, 15 in `crates/game/src`; the golden ephemeris, gravity and `warp_course` suites green throughout. | after G1 | not met |
 | **G3, one network per domain owns the runtime** (step 4) | A flying vessel's tanks, bottles, lines and engines step on `net::fluid` / `net::engine` (not `systems::plumbing`, the coast law or `propulsion`); then power, thermal and data the same way. | NETWORKS | fluids *skeleton* (not on a vessel); power, data *design* |
 | **G4, the scheduler** (D142 A-G) | One canonical grid with events at roots replaces the 60 s systems lattice, the coast thermal skip and the fixed 20 ms tick as the one rate. | design session 2, then a stream | *design* |
@@ -55,8 +55,8 @@ Kept, not superseded: `craft::{cells, mesh, broad, volume, mass, place, design, 
 
 | Old | Lines | Superseded by | Replacement (status) | Gate | Status |
 |---|---|---|---|---|---|
-| `systems::{plumbing, plumbing_coast, coast_law}` (tanks, bottles, lines, boil-off; the coast law D119) | 1,584 | D133 fluids, D140, D141 | `net::fluid` on `craft_model::network` netlists (*skeleton*: Kestrel's feed burns to depletion; not on a vessel) | G3, and `warp_course`'s tank events re-pointed | live |
-| `systems::propulsion` (engines from published data, start and shutdown transients) | 487 | D133 engines, D139 | `net::engine` (*skeleton*) | G3 | live |
+| `systems::{plumbing, plumbing_coast, coast_law}` (tanks, bottles, lines, boil-off; the coast law D119) | 1,584 | D133 fluids, D140, D141 | `net::fluid` on `craft_model::network` netlists (*skeleton*; on a vessel through `craft::interior`, FLIGHT-3: unused by builds) | G3, and `warp_course`'s tank events re-pointed | live |
+| `systems::propulsion` (engines from published data, start and shutdown transients) | 487 | D133 engines, D139 | `net::engine` (*skeleton*); for a build, `craft::interior` (FLIGHT-3: unused by builds) | G3 | live |
 | `systems::exhaust` (exhaust seed from handbook figures) | 421 | D139 (the boundary gives the plume state) | `net::engine`'s outputs (*skeleton*) | G3; the game's plume reads it | live |
 | `systems::power` (buses, batteries, shedding over the step) | 420 | D133 power (a DC nodal solve) | none yet (*design*; NETWORKS' target this week) | G3 | live |
 | `systems::crew` (cabin and life support, one vehicle's constants) | 596 | D133 fluids and thermal (the cabin as a volume), D138 (constants become parameters) | none yet (*design*) | G3 | live |
@@ -106,4 +106,5 @@ The frozen interface (20.6k lines, module map 2.2) is not superseded: it reads t
 | `sim::net::engine` (NETWORKS) | `craft::engine`, `systems::{propulsion, exhaust}` |
 | `sim::props` (NETWORKS) | `sim::fluids`, `data/fluids.ron`, `data/propellants.ron` |
 | `craft::from_model` (FLIGHT) | nothing: the transitional bridge, itself deleted at G8 |
+| `craft::interior` (FLIGHT-3) | for a build, `systems::{propulsion, plumbing}` and `systems::command`'s engine commands: its islands' `net::fluid` state, engines and contents. Wired in the vessel's own code (`vessel::{ship, ship_tick, mass, ship_loads}`), never through the old `systems` modules, so their deletion does not touch it; held in `ShipDef::interior` and `ShipState::interior` until G8 moves both to the vessel |
 | `systems::ascent` (FLIGHT) | the first of D145's generic programs; `ship_os`'s vehicle procedures follow it (G5) |

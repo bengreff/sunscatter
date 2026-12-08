@@ -18,7 +18,14 @@ impl Vessel {
     /// Propellant at the vessel's time (kg): its consumables (its tanks'
     /// liquids and ullages, its bottles' gas).
     pub fn propellant(&self) -> f64 {
-        self.ship_parts().map_or(0.0, |(def, state)| state.consumables(def))
+        let interior = |def: &crate::craft::ship::ShipDef, state: &crate::craft::state::ShipState| match (
+            def.interior.as_deref(),
+            state.interior.as_ref(),
+        ) {
+            (Some(i), Some(s)) => i.mass(s),
+            _ => 0.0,
+        };
+        self.ship_parts().map_or(0.0, |(def, state)| state.consumables(def) + interior(def, state))
     }
 
     /// Mass, centre of mass (body axes) and inertia at the vessel's time.
@@ -69,6 +76,12 @@ pub(crate) fn ship_props(
     def: &crate::craft::ship::ShipDef,
     state: &crate::craft::state::ShipState,
 ) -> MassProps {
-    let (slugs, points) = crate::systems::plumbing::contents(def, state);
+    let (mut slugs, mut points) = crate::systems::plumbing::contents(def, state);
+    // A build's contents are its interior's (`craft::interior`).
+    if let (Some(i), Some(s)) = (def.interior.as_deref(), state.interior.as_ref()) {
+        let c = i.contents(s);
+        slugs.extend(c.slugs);
+        points.extend(c.points);
+    }
     model.with_slugs(&slugs, &points)
 }

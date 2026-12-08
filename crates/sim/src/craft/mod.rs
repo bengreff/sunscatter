@@ -20,6 +20,7 @@ mod falcon9_tests;
 pub mod file;
 pub mod from_model;
 pub mod handle;
+pub mod interior;
 mod layers;
 pub mod mass;
 pub mod mesh;
@@ -131,7 +132,13 @@ impl Craft {
     pub fn loaded_props(&self) -> MassProps {
         match &self.ship {
             Some(def) => {
-                let (slugs, points) = crate::systems::plumbing::contents(def, &state::ShipState::initial(def));
+                let loaded = state::ShipState::initial(def);
+                let (mut slugs, mut points) = crate::systems::plumbing::contents(def, &loaded);
+                if let (Some(i), Some(s)) = (def.interior.as_deref(), loaded.interior.as_ref()) {
+                    let c = i.contents(s);
+                    slugs.extend(c.slugs);
+                    points.extend(c.points);
+                }
                 self.mass.with_slugs(&slugs, &points)
             }
             None => self.mass.dry(),
