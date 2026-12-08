@@ -18,6 +18,6 @@
         (name: "material", class: Geometry, kind: Material(["inconel-718", "stainless-301", "al-6061", "ti-6al-4v"]), default: "inconel-718"),
         (name: "min_gauge", class: Geometry, kind: Number(unit: "m", min: Fixed(0.0002), max: Fixed(0.01)), default: 0.0005),
     ],
-    envelope: Cylinder(radius: Param("ring_diameter"), length: Param("diameter")),
+    envelope: Box(x: Param("ring_diameter"), y: Param("ring_diameter"), z: Param("diameter")),
     mass: Law(Torus),
 )
