@@ -141,6 +141,8 @@ CORE is building the netlists in parallel (`sim::craft_model::network`, uncommit
 
 ## 3. DC power (ruling 27)
 
+Status: **skeleton** (2026-12-07, NETWORKS-2): batteries, constant-power loads, wires and joined ports as a nodal circuit, with brownout events (`sim::net::power`; section 17.7). Solar arrays, converters, switches, fuses, chargers and battery heat are not built.
+
 **Unknowns:** bus voltages and the currents of voltage-defined branches (modified nodal analysis).
 
 **Elements:**
@@ -604,4 +606,21 @@ FLIGHT owns the bridge; it builds one `FluidNet` per island of a build's Fluids 
 - `advance(state, t_end, env, watch)`: whole lattice steps to `t_end`, stopping at the first watched liquid-low event (returns it and its epoch); `Env` holds the acceleration along the tanks and the ambient pressure, held over the call.
 - Orders: `position[link]` (a valve's command; `stroke[link]` follows at its rate), `ignite(state, chamber)`, `extinguish(state, chamber)`, `shaft(network, element)` and `spin(state, shaft, ω)` for a turbopump (a gas-generator engine starts with its valves open, its shaft spun and, once propellant flows, its chamber and gas generator lit).
 - Readouts: `engines(state, env)` (per chamber: Pc and the boundary's `Outputs`; a gas generator's thrust is 0), `chamber_element(c)` and `is_gas_generator(c)`, `injector_flows`, `contents(state, volume)` (liquid mass, gas mass per species, pressure, temperatures), `link_flows`, `shaft_speed`, `totals`, `gas_total`.
+
+### 17.7 DC power (`sim::net::power`, 2026-12-07, NETWORKS-2)
+
+The Power netlist as a nodal circuit (section 3), the first step of replacing `systems::power` (the lead's order, 2026-12-07 21:30). Joined port pairs merge nets into hubs; a one-terminal element returns through the structure (0 V). Unknowns: each hub's voltage (a hub no battery reaches through wires has none: 0 V) and each battery's charge drawn.
+- **Battery:** E(SOC) behind its internal resistance, the charge drawn a conserved state (flux form). E = n_series·V_cell·ocv(SOC), with ocv a generic lithium-ion curve (E: 0.833 of nominal empty, 1.0 at half, 1.153 full, a knee below 5 %); R = n_series·25 mΩ/n_parallel (E: a 4-5 Ah cell's 20-30 mΩ). Full at loading.
+- **Load:** a constant power while on, I = P·V/(V² + V_r²) with V_r = 0.05 V (a slope at 0 V; 2.4e-6 under P at 32 V). Its cut-off is its `min_voltage`, else 75 % of its island's highest battery voltage (E). A brownout is located at its root inside the step and latches the load off (no chatter) until an order restores it.
+- **Wire:** a resistance, 66 mΩ per metre of harness (E: two 20 AWG copper conductors).
+- Newton starts each hub at its island's battery voltage: a constant-power load also balances at a near-zero voltage and a huge current (the first test found Newton there from 0 V).
+
+Measured (`net::power::tests`):
+
+| Test | Result |
+|---|---|
+| A 28.8 V battery (0.1 Ω), a 60 W load on its bus, a 2 m harness (0.132 Ω) to a bus with 100 W and 30 W, 10 s | bus A 32.6017 V and bus B 32.0665 V, both within 1e-6 V of an independent fixed-point solve; delivered 1,921.68 J = loads 1,900.00 J + harness 21.69 J |
+| The same with a 0.1 Ah battery, to brownout | the 100 W load browns out first at 50.4885 s (2,525 steps, 3.01 Newton iterations a step) at 21.6001 V for a 21.6 V cut-off, SOC 0.041; then the 30 W at 51.57 s and the 60 W at 51.92 s; one call and 1/60 s chunks give the same epoch and bits |
+| The contract test | every Power model in the fixture and `data/craft_model/` (`battery`, `load`, `wire`, `port.power`) is known |
+| The generic launcher's Power network | 9 elements, 2 unknowns; the adapter's computer and IMU fed at 32.94 V (75 W); **the six engine controllers sit on islands with no battery** (0 V, off): the catalogue routes no power from the battery to the engines' power ports (PARTS) |
 
