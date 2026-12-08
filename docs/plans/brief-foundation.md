@@ -25,6 +25,12 @@ Not yours: the networks (NETWORKS), the bridge and the flight (FLIGHT), the cata
 - 2026-12-07 21:20: brief written by the lead. Not started.
 - 2026-12-07 night: the ledger `docs/technical/tear-out.md` written (measured at 04e5636): 18,039 sim lines, 266 game lines and 1,023 data lines superseded, 1,280 kept as the loads oracle; gates G1-G8; nothing deletable by its own gate yet.
 
+- 2026-12-07 night: **D147 received** (the lead, 21:30): the ledger is rewritten as the cut-over plan (classes KEEP / ADAPT / REBUILD, the order A-F by replacements landing, every test file with what it proves and where it moves; Falcon 9 specific tests listed for deletion at step F).
+- D2 landed (6d5cb8b, 883b235): a setting acts from its arrival at every warp; its test un-ignored.
+
 ## Open for the owner
 
 (Questions met while the owner is away, each with the answer taken.)
+
+- **The warp_course tests on Dragon's consumables** (`crew_dragon_on_layer_1_stops_warp_…`, the 90-day uncrewed Dragon) prove a generic property (warp stops on consumables at their epochs, at every warp), so under D147 they move rather than go; but no catalogue type has a cabin or life support yet. Taken: they stay on `falcon9-crew` until a catalogue craft with batteries and life support exists (step D), and `falcon9-crew` goes after them (step F).
+- **Old saves:** a backward-compatible field added to a saved type (`Helm::superseded`, serde default) did not bump `SAVE_VERSION`, as `Helm::taken` did not (431155d). Taken: no bump, so the playtest save still loads.
