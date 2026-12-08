@@ -179,6 +179,62 @@ pub struct InteriorState {
     /// The sequence armed the clamps' release: the launch commit lets them
     /// go at full thrust (the vessel's).
     pub release_armed: bool,
+    /// The contents last asked of this state ([`Interior::contents`]; not
+    /// saved, never compared).
+    #[serde(skip)]
+    pub cache: ContentsCache,
+}
+
+/// The contents an interior state last gave ([`Interior::contents`]): they
+/// change only when its islands' states do, and a coasting vessel asks for
+/// them every frame (its mass properties), where their closures cost about
+/// 0.28 ms on the generic launcher, 40 times the old craft's whole coast
+/// frame (measured, FOUNDATION-2). Keyed on the bits of every island's state
+/// vector and warm starts, the closures' only inputs, so a hit gives the
+/// bits a recomputation would. A state is made with its interior
+/// (`initial`, `carry`, `merge`), so the cache never meets another one.
+#[derive(Debug, Default)]
+pub struct ContentsCache(std::sync::Mutex<Option<(ContentsKey, Contents)>>);
+
+/// Each island's state vector and warm starts, as bits.
+type ContentsKey = Vec<(Vec<u64>, Vec<[u64; 3]>)>;
+
+impl ContentsCache {
+    fn lock(&self) -> std::sync::MutexGuard<'_, Option<(ContentsKey, Contents)>> {
+        self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// The key of the islands' states `s`: their state vectors' and warm
+    /// starts' bits.
+    fn key(s: &[FluidState]) -> ContentsKey {
+        let guess = |g: &fluid::Guess| [g.p.to_bits(), g.t_liquid.to_bits(), g.t_gas.to_bits()];
+        s.iter().map(|st| (st.x.iter().map(|v| v.to_bits()).collect(), st.guess.iter().map(guess).collect())).collect()
+    }
+
+    /// Whether `key` is the key of `s`, without building it.
+    fn matches(key: &ContentsKey, s: &[FluidState]) -> bool {
+        let guess = |g: &fluid::Guess| [g.p.to_bits(), g.t_liquid.to_bits(), g.t_gas.to_bits()];
+        key.len() == s.len()
+            && key.iter().zip(s).all(|((x, g), st)| {
+                x.len() == st.x.len()
+                    && g.len() == st.guess.len()
+                    && x.iter().zip(&st.x).all(|(a, b)| *a == b.to_bits())
+                    && g.iter().zip(&st.guess).all(|(a, b)| *a == guess(b))
+            })
+    }
+}
+
+impl Clone for ContentsCache {
+    fn clone(&self) -> Self {
+        Self(std::sync::Mutex::new(self.lock().clone()))
+    }
+}
+
+/// A cache: every two are equal (a state's value is its fields').
+impl PartialEq for ContentsCache {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
 }
 
 impl InteriorState {
@@ -340,7 +396,13 @@ impl Interior {
     /// The state at loading.
     pub fn initial(&self) -> InteriorState {
         let islands = self.islands.iter().map(|i| i.initial.clone()).collect();
-        InteriorState { islands, throttle: 0.0, starting: Vec::new(), release_armed: false }
+        InteriorState {
+            islands,
+            throttle: 0.0,
+            starting: Vec::new(),
+            release_armed: false,
+            cache: ContentsCache::default(),
+        }
     }
 
     /// The state of this piece (holding parts `kept`) from the state `s` of
@@ -365,7 +427,7 @@ impl Interior {
             })
             .collect();
         let starting = s.starting.iter().copied().filter(|(p, _)| kept.contains(p)).collect();
-        InteriorState { islands, throttle: s.throttle, starting, release_armed: false }
+        InteriorState { islands, throttle: s.throttle, starting, release_armed: false, cache: ContentsCache::default() }
     }
 
     /// The state of `whole` from two pieces' (a merge): each island from the
@@ -380,7 +442,7 @@ impl Interior {
             .collect();
         let throttle = parts.first().map_or(0.0, |(_, s)| s.throttle);
         let starting = parts.iter().flat_map(|(_, s)| s.starting.iter().copied()).collect();
-        InteriorState { islands, throttle, starting, release_armed: false }
+        InteriorState { islands, throttle, starting, release_armed: false, cache: ContentsCache::default() }
     }
 
     /// Whether island `k` is busy in `s`: a chamber lit or a commanded link
@@ -610,8 +672,21 @@ impl Interior {
 
     /// Where the contents sit: each compartment's liquid as a slug, every
     /// gas as a point mass (craft axes), and the part of each, in volume
-    /// order.
+    /// order. Cached in the state ([`ContentsCache`]).
     pub fn contents(&self, s: &InteriorState) -> Contents {
+        let mut cache = s.cache.lock();
+        if let Some((key, c)) = cache.as_ref() {
+            if ContentsCache::matches(key, &s.islands) {
+                return c.clone();
+            }
+        }
+        let c = self.contents_now(s);
+        *cache = Some((ContentsCache::key(&s.islands), c.clone()));
+        c
+    }
+
+    /// [`Self::contents`] computed: each volume's closure.
+    fn contents_now(&self, s: &InteriorState) -> Contents {
         let props = Props::standard();
         let mut c = Contents::default();
         let Contents { slugs, points, slug_parts, point_parts } = &mut c;

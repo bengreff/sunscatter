@@ -103,3 +103,29 @@ fn a_cut_island_stays_with_its_home() {
     let back = Interior::merge(&i, &[(&tank, &carried)]);
     assert_eq!(back.islands[0].x, s.islands[0].x);
 }
+
+/// The contents are cached in the state: asked twice, the same bits; after
+/// a step (a new state vector) and in a clone, what a fresh computation
+/// gives.
+#[test]
+fn the_contents_are_cached_and_follow_the_state() {
+    let (_, _, i) = fixture();
+    let mut s = i.initial();
+    let first = i.contents(&s);
+    assert_eq!(i.contents(&s), first, "a hit");
+    assert_eq!(i.contents_now(&s), first);
+    assert_eq!(i.command(&mut s, "engine", true), 1);
+    for _ in 0..10 {
+        i.step(&mut s, 0.02, DVec3::Z * 10.0, 0.0, 0.0);
+    }
+    let after = i.contents(&s);
+    assert_ne!(after, first, "the burn moved the contents");
+    assert_eq!(after, i.contents_now(&s));
+    let copy = s.clone();
+    assert_eq!(i.contents(&copy), after);
+    // A state with the cache of another: still keyed on its own islands.
+    let fresh = i.initial();
+    let mut stale = fresh.clone();
+    stale.cache = s.cache.clone();
+    assert_eq!(i.contents(&stale), first);
+}
