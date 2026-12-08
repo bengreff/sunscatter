@@ -23,6 +23,7 @@ Not yours: the networks (NETWORKS), the bridge and the flight (FLIGHT), the cata
 ## State
 
 - 2026-12-07 21:20: brief written by the lead. Not started.
+- 2026-12-07 night: the ledger `docs/technical/tear-out.md` written (measured at 04e5636): 18,039 sim lines, 266 game lines and 1,023 data lines superseded, 1,280 kept as the loads oracle; gates G1-G8; nothing deletable by its own gate yet.
 
 ## Open for the owner
 
