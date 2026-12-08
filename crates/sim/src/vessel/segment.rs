@@ -29,15 +29,26 @@ use glam::DVec3;
 mod events;
 mod recorded;
 
-/// Integration tolerance for coasts, per step of
-/// [`Dop853`] (position 10 cm and velocity 10 µm/s absolute, 1e-10
-/// relative; steps of at most 3 h): over a day in LEO ~10 m from the
-/// converged orbit, against 53 m for the 1 cm per step of the former
-/// 5th-order integrator, in a third of the force evaluations. The 3 h cap bounds the error from the ephemeris
-/// acceleration's kinks at Chebyshev segment boundaries on heliocentric
-/// arcs (14 m over a year, 56 m before). `examples/bench_integrator`,
+/// Integration tolerance for coasts, per step of [`Dop853`] (position 1 mm
+/// and velocity 0.1 µm/s absolute, 1e-12 relative; steps of at most 3 h).
+/// A point mass on a 7,000 km, e = 0.1 orbit ends 1.4 km from Kepler's
+/// position after 1,000 orbits (67.5 days) and 0.2 m after a day, for 76 %
+/// more steps than the former 10 cm, 10 µm/s, 1e-10, which drifted 187 km
+/// along-track over those 1,000 orbits (its energy error is secular, so the
+/// drift grows quadratically: finding T1, physics-verification.md; the
+/// lead's ruling 2026-12-07: fidelity first). The 3 h cap bounds the error
+/// from the ephemeris acceleration's kinks at Chebyshev segment boundaries
+/// on heliocentric arcs. `examples/bench_coast`,
 /// `docs/technical/scale-performance.md`.
 pub fn coast_tolerance() -> Tolerance {
+    Tolerance { abs_r: 1e-3, abs_v: 1e-7, rel: 1e-12, h_min: 1e-4, h_max: 3.0 * 3600.0 }
+}
+
+/// Integration tolerance of a live tick's translation ([`super::live`]: one
+/// 20 ms tick, steps of at most the tick): the coasts' former per-step
+/// tolerance (10 cm, 10 µm/s, 1e-10), so a tick takes the same steps it
+/// always did.
+pub fn tick_tolerance() -> Tolerance {
     Tolerance { abs_r: 1e-1, abs_v: 1e-5, rel: 1e-10, h_min: 1e-4, h_max: 3.0 * 3600.0 }
 }
 

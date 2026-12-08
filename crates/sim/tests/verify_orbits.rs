@@ -13,9 +13,9 @@
 use glam::DVec3;
 use sim::ephem::Ephemeris;
 use sim::gravity::Field;
-use sim::integrate::{hermite5, Dop853, StepSample};
+use sim::integrate::{hermite5, Dop853, StepSample, Tolerance};
 use sim::sol;
-use sim::vessel::{coast_tolerance, CoastStart, Segment};
+use sim::vessel::{coast_tolerance, tick_tolerance, CoastStart, Segment};
 use sim::world::World;
 use std::sync::Arc;
 
@@ -91,14 +91,12 @@ fn slope(t: &[f64], y: &[f64]) -> f64 {
 /// `coast_tolerance` scaled by `scale`: the steps taken, the final distance
 /// from Kepler's position, the largest relative energy and angular
 /// momentum errors, and every 50th step's (orbits, distance, energy error).
-fn two_body(orbits: f64, scale: f64) -> (usize, f64, f64, f64, Vec<Vec<f64>>) {
+fn two_body(orbits: f64, tol: Tolerance) -> (usize, f64, f64, f64, Vec<Vec<f64>>) {
     let (a, e) = (7.0e6, 0.1);
     let n = libm::sqrt(MU / (a * a * a));
     let period = std::f64::consts::TAU / n;
     let (r0, v0) = kepler_state(a, e, 0.0, MU);
     let gravity = |_t: f64, r: DVec3, _v: DVec3| -r * (MU / r.length().powi(3));
-    let mut tol = coast_tolerance();
-    (tol.abs_r, tol.abs_v, tol.rel) = (tol.abs_r * scale, tol.abs_v * scale, tol.rel * scale);
     let integ = Dop853::new(tol);
     let end = orbits * period;
     let mut st = integ.start(&gravity, 0.0, r0, v0, 60.0);
@@ -120,41 +118,43 @@ fn two_body(orbits: f64, scale: f64) -> (usize, f64, f64, f64, Vec<Vec<f64>>) {
 }
 
 /// A point mass alone, by the coasts' integrator (DOP853) from Kepler's
-/// solution: at `coast_tolerance` a day of a 7,000 km, e = 0.1 orbit (15
-/// orbits) ends 32 m from Kepler's position (its doc: about 10 m a day in a
-/// near-circular LEO); the error is the tolerance's, not a bug: it falls
-/// in proportion as the tolerance tightens (×0.01: 135 times smaller, for
-/// 76 % more steps; an 8th-order method takes tol^(−1/8) more steps). Over
-/// a thousand orbits (67.5 days) the energy error grows secularly (no
-/// symplectic integrator), 5.1e-6 at the end, and the along-track drift it
-/// causes grows quadratically: 187 km (open for the owner,
-/// physics-verification.md). Both runs go to `verify_two_body.csv`.
+/// solution, at `coast_tolerance` (1 mm, 0.1 µm/s, 1e-12 per step since
+/// VERIFY-2's T1) and at the former coast tolerance (`tick_tolerance`'s
+/// 10 cm, 10 µm/s, 1e-10). A day of a 7,000 km, e = 0.1 orbit (15 orbits):
+/// 0.22 m from Kepler's position (32.2 m before); the error falls in
+/// proportion to the tolerance (an 8th-order method takes tol^(−1/8) more
+/// steps: 76 % more for ×0.01). Over a thousand orbits (67.5 days) the
+/// energy error grows secularly (no symplectic integrator) and the
+/// along-track drift quadratically: 1.4 km now, 187 km before (finding T1,
+/// the lead's ruling: near 1 km). Both runs go to `verify_two_body.csv`.
 #[test]
 fn two_body_coasts_follow_kepler_within_their_tolerance() {
-    let (steps, day, e_day, h_day, _) = two_body(15.0, 1.0);
-    let (_, day_tight, _, _, _) = two_body(15.0, 0.01);
+    let (steps, day, e_day, h_day, _) = two_body(15.0, coast_tolerance());
+    let (old_steps, day_old, _, _, _) = two_body(15.0, tick_tolerance());
     println!(
-        "a day: {steps} steps, {day:.3} m from Kepler (×0.01: {day_tight:.4} m), energy {e_day:.2e}, |h| {h_day:.2e}"
+        "a day: {steps} steps, {day:.4} m from Kepler (the former tolerance: {old_steps} steps, {day_old:.3} m), energy {e_day:.2e}, |h| {h_day:.2e}"
     );
-    assert!(day < 50.0 && e_day < 2e-7 && h_day < 2e-7);
-    assert!(day / day_tight > 50.0, "the error is the tolerance's: {day} vs {day_tight}");
+    assert!(day < 0.5 && e_day < 2e-9 && h_day < 2e-9);
+    assert!(day_old / day > 50.0, "the error is the tolerance's: {day_old} vs {day}");
     let mut csv = Vec::new();
-    for scale in [1.0, 0.01] {
-        let (steps, err, worst_e, worst_h, rows) = two_body(1000.0, scale);
+    let mut thousand = Vec::new();
+    for (label, tol) in [(0.01, coast_tolerance()), (1.0, tick_tolerance())] {
+        let (steps, err, worst_e, worst_h, rows) = two_body(1000.0, tol);
         println!(
-            "1000 orbits at ×{scale}: {steps} steps ({:.1} per orbit), {:.3} km from Kepler, energy within {worst_e:.2e}, |h| within {worst_h:.2e}",
+            "1000 orbits at {} tolerance: {steps} steps ({:.1} per orbit), {:.3} km from Kepler, energy within {worst_e:.2e}, |h| within {worst_h:.2e}",
+            if label == 1.0 { "the former" } else { "the coasts'" },
             steps as f64 / 1000.0,
             err / 1e3
         );
         csv.extend(rows.into_iter().map(|mut r| {
-            r.insert(0, scale);
+            r.insert(0, label);
             r
         }));
-        if scale == 1.0 {
-            assert!(worst_e < 1e-5 && err < 250e3);
-        }
+        thousand.push((steps, err));
     }
-    write_csv("verify_two_body", "tolerance_scale,orbits,position_error_m,relative_energy_error", &csv);
+    println!("steps: +{:.0} % for the coasts' tolerance", (thousand[0].0 as f64 / thousand[1].0 as f64 - 1.0) * 100.0);
+    assert!(thousand[0].1 < 2e3, "1000 orbits: {} m", thousand[0].1);
+    write_csv("verify_two_body", "tolerance_scale_of_former,orbits,position_error_m,relative_energy_error", &csv);
 }
 
 /// A point mass with Earth's J2 (`Field::j2`, the vessels' field model),

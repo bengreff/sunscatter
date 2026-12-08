@@ -484,7 +484,9 @@ fn coast_segment_matches_golden_hash() {
     assert_eq!(hash, COAST_GOLDEN, "coast output changed (or differs on this platform)");
 }
 
-const COAST_GOLDEN: u64 = 0xb9c40c9ce55ddc57;
+/// The coasts' tolerance tightened ×0.01 on 2026-12-08 (VERIFY-2, T1): was
+/// 0xb9c40c9ce55ddc57.
+const COAST_GOLDEN: u64 = 0x1038856f702600df;
 
 /// A powered vessel trails the clock by up to a tick; shown at the clock
 /// (`state_at`), it lands within millimetres of where the next tick puts it,

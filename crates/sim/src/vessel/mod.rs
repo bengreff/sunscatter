@@ -80,7 +80,7 @@ pub use helm::{fleet_controls, Helm};
 pub use hold::{hold_direction, hold_reference, laplace_radius, primary, quat_arc, turn_lead};
 pub use hold::{HoldInputs, HoldMode, SpeedReference, TargetPath, TargetState};
 pub use id::{VesselId, VesselIds};
-pub use segment::{coast_tolerance, CoastStart, EndKind, Sample, Segment, SegmentEnd};
+pub use segment::{coast_tolerance, tick_tolerance, CoastStart, EndKind, Sample, Segment, SegmentEnd};
 pub use split::{Breakup, SplitPlan};
 pub use trajectory::Trajectory;
 

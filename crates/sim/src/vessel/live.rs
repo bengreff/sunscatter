@@ -28,7 +28,7 @@
 
 use super::aerothermal::{self, air_at, AeroTick, Air, LEAVE_ATMOSPHERE};
 use super::attitude::{self, Command};
-use super::coast_tolerance;
+use super::tick_tolerance;
 use super::{Attitude, AttitudeControl, Controls, Destruction, Phase, Vessel, TICK};
 use crate::chute;
 use crate::contact::{self, Ground, Pose};
@@ -311,7 +311,7 @@ impl Vessel {
             ctx: ForceContext { world, anchor, active: &active, drag: Some(drag), thrust },
             t0: self.time,
         };
-        let integ = Dopri5::new(Tolerance { h_max: dt, ..coast_tolerance() });
+        let integ = Dopri5::new(Tolerance { h_max: dt, ..tick_tolerance() });
         let mut st = integ.start(&f, 0.0, r, v, dt);
         st.r.comp += lo;
         while st.t < dt {
