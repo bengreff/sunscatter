@@ -301,18 +301,24 @@ const INSIDE_PROBE: f64 = 1e-4;
 /// The outer surface of the primitives' union: every primitive tessellated,
 /// then triangles whose outer side lies inside another primitive removed
 /// (overlaps and coincident faces between touching primitives; the other
-/// primitives found through [`super::broad::Broad`]).
+/// primitives found through [`super::broad::Broad`]). A primitive identical
+/// to an earlier one adds nothing: the earlier one's surface is the
+/// union's ([`first_copies`]; without the rule each copy's facets, which lie
+/// inside the other's exact solid as a chord lies inside its circle, removed
+/// each other's, and the two halves of a fairing that each carry the whole
+/// fairing's solids left no fairing at all: physics-verification.md M1).
 pub fn union_surface(primitives: &[Primitive], res: &Resolution) -> Surface {
     let mut s = Surface::default();
     for (i, p) in primitives.iter().enumerate() {
         tessellate(&mut s, i as u32, &p.shape, res);
     }
+    let first = first_copies(primitives);
     let broad = super::broad::Broad::new(primitives.iter().map(|p| &p.shape));
     let keep: Vec<bool> = (0..s.triangles.len())
         .map(|t| {
             let (c, n, _) = s.triangle(t);
             let own = s.patches[s.tri_patch[t] as usize].primitive as usize;
-            !broad.any_contains(c + n * INSIDE_PROBE, Some(own))
+            first[own] == own && !broad.any_contains_except(c + n * INSIDE_PROBE, |i| first[i] == own)
         })
         .collect();
     let mut k = keep.iter();
@@ -320,6 +326,14 @@ pub fn union_surface(primitives: &[Primitive], res: &Resolution) -> Surface {
     let mut k = keep.iter();
     s.tri_patch.retain(|_| *k.next().expect("one flag per triangle"));
     s
+}
+
+/// For each primitive, the index of the first primitive with the same
+/// shape (itself when none before it has).
+pub fn first_copies(primitives: &[Primitive]) -> Vec<usize> {
+    let key = |p: &Primitive| format!("{:?}", p.shape);
+    let mut seen: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    primitives.iter().enumerate().map(|(i, p)| *seen.entry(key(p)).or_insert(i)).collect()
 }
 
 /// Surface area of a primitive's solid (analytic).
@@ -469,6 +483,27 @@ mod tests {
         };
         let s2 = union_surface(&[prim(0.0, 3.0), inner], &Resolution::default());
         assert!((s2.area() / exact - 1.0).abs() < 0.01, "area {} vs {exact}", s2.area());
+    }
+
+    /// Two copies of one primitive (a fairing's two halves, each carrying
+    /// the whole fairing's solids) give that primitive's surface, not none.
+    /// Before the rule (2026-12-07) the copies' facets removed each other
+    /// and the generic launcher flew without its fairing.
+    #[test]
+    fn a_primitive_and_its_copy_give_one_surface() {
+        let p = |name: &str| Primitive {
+            name: name.into(),
+            shape: Shape::Frustum { base: DVec3::ZERO, axis: DVec3::Z * 2.0, r_base: 0.8, r_top: 0.3 },
+            foot: false,
+            skin: None,
+            nozzle: false,
+        };
+        let one = union_surface(&[p("a")], &Resolution::default());
+        let two = union_surface(&[p("a"), p("b")], &Resolution::default());
+        assert!(one.area() > 0.0);
+        assert!((two.area() / one.area() - 1.0).abs() < 1e-12, "{} vs {}", two.area(), one.area());
+        assert!(two.tri_patch.iter().all(|&q| two.patches[q as usize].primitive == 0));
+        assert_eq!(first_copies(&[p("a"), p("b"), p("c")]), vec![0, 0, 0]);
     }
 
     /// The union through the broad phase removes exactly the triangles the

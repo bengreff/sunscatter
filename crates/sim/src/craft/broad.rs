@@ -139,9 +139,15 @@ impl Broad {
 
     /// Whether any primitive but `except` strictly contains `p`.
     pub fn any_contains(&self, p: DVec3, except: Option<usize>) -> bool {
+        self.any_contains_except(p, |i| Some(i) == except)
+    }
+
+    /// Whether any primitive not excluded by `except` (by index) strictly
+    /// contains `p`.
+    pub fn any_contains_except(&self, p: DVec3, except: impl Fn(usize) -> bool) -> bool {
         self.candidates(p)
             .iter()
-            .any(|&i| Some(i as usize) != except && self.in_box(i, p) && contains(&self.shapes[i as usize], p))
+            .any(|&i| !except(i as usize) && self.in_box(i, p) && contains(&self.shapes[i as usize], p))
     }
 
     /// The lowest-index primitive that strictly contains `p`.

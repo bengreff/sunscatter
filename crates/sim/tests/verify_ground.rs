@@ -215,6 +215,10 @@ fn sliding(w: &World, speed: f64) -> Vessel {
     let att_fixed = glam::DQuat::from_mat3(&DMat3::from_cols(up, north, up.cross(north))).normalize();
     let mut x = Vessel::coasting(w, VesselId(1), t0(), earth.node, r, v, &craft);
     x.set_attitude(sim::vessel::Attitude { q: (glam::DQuat::from_mat3(&b2i) * att_fixed).normalize(), omega });
+    // Debug mode (D064): lying on its side the stack's own weight on its
+    // fairing tears a joint (103 kN at 0.16 s, measured since the fairing
+    // has a surface again, M1); this test is about friction, not strength.
+    x.set_debug(w, true);
     x
 }
 
@@ -233,6 +237,9 @@ fn a_slide_stops_in_the_coulomb_distance() {
     let start = rest.time;
     for k in 1..=(10 * 60) {
         rest.advance(&w, start.add_seconds(k as f64 / 60.0), &Controls::idle(), usize::MAX);
+        if matches!(rest.phase, Phase::Landed { .. }) {
+            break;
+        }
     }
     assert!(matches!(rest.phase, Phase::Landed { .. }));
     let (_, r_rest, _) = rest.state(&w);
