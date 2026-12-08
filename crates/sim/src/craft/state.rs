@@ -706,6 +706,17 @@ impl ShipState {
                 if !self.joints[j].intact {
                     return Ok(Vec::new());
                 }
+                // Separation is done by components (ruling 22): a joint with
+                // no separation system does not part, and one whose release
+                // is out holds (a hang-up).
+                let d = &def.joints[j];
+                if !matches!(d.kind, super::assembly::JointKind::Separation { .. }) {
+                    return Err(format!("{name}: no separation system"));
+                }
+                if let Some(&n) = d.releases.iter().find(|&&n| self.out(super::handle::Owner::Component(n))) {
+                    let id = def.component_index(n).map_or("?", |i| def.components[i].id.as_str());
+                    return Err(format!("{name}: held, its release {id} did not fire"));
+                }
                 self.joints[j].intact = false;
                 Ok(vec![Effect::Separate(def.joints[j].child)])
             }

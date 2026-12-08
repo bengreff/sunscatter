@@ -373,9 +373,13 @@ struct Cut<'a> {
 }
 
 /// Each separation system that fired (the joints of the `separated` parts,
-/// indices into the craft `old`'s parts) gives its impulse along its
-/// normal: the child's piece pushed on, the parent's back, equal and
-/// opposite (momentum exact).
+/// indices into the craft `old`'s parts) pushes the pieces apart at the
+/// joint's centre along its normal, equal and opposite (momentum exact):
+/// the joint's fixed impulse (the old catalog's) plus its pushers' stored
+/// energy given to the two pieces as they are now ([`separation_impulse`]).
+/// A push off a piece's centre of mass also turns it (tip-off): each piece
+/// takes the angular impulse of the push about its own centre of mass, so
+/// the angular momentum of the whole is kept.
 fn push_apart(pieces: &mut [Vessel], old: &CraftDesign, separated: &[u32], q: glam::DQuat) {
     let Some(ship) = &old.ship else { return };
     let holder =
@@ -388,15 +392,32 @@ fn push_apart(pieces: &mut [Vessel], old: &CraftDesign, separated: &[u32], q: gl
         if a == b {
             continue;
         }
-        let push = q * joint.normal * impulse;
+        let total = impulse + separation_impulse(joint.energy, pieces[a].mass(), pieces[b].mass());
+        let push = joint.normal * total;
         for (k, sign) in [(a, -1.0), (b, 1.0)] {
-            let m = pieces[k].mass();
+            let props = pieces[k].mass_props();
+            let m = props.mass;
             if let Phase::Powered { v, .. } = &mut pieces[k].phase {
-                *v += push * (sign / m);
+                *v += q * push * (sign / m);
             }
-            pieces[k].jolt(push * (sign / m));
+            // Body axes: a piece keeps the craft's (split's module doc).
+            let turn = props.inertia.inverse() * ((joint.pos - props.com).cross(push * sign));
+            if turn.is_finite() {
+                pieces[k].attitude.omega += q * turn;
+            }
+            pieces[k].jolt(q * push * (sign / m));
         }
     }
+}
+
+/// The impulse (N·s) that gives two bodies of masses `a` and `b` (kg) the
+/// stored energy `energy` (J) as their motion apart: √(2·E·μ), μ the
+/// reduced mass, so they part at √(2E/μ). Zero without energy or mass.
+pub fn separation_impulse(energy: f64, a: f64, b: f64) -> f64 {
+    if energy <= 0.0 || a <= 0.0 || b <= 0.0 {
+        return 0.0;
+    }
+    (2.0 * energy * (a * b / (a + b))).sqrt()
 }
 
 /// The temperatures of design `to` (a piece) from `state` of design

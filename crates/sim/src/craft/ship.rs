@@ -180,6 +180,16 @@ pub struct JointDef {
     /// The joint's centre (craft axes): where the mounts meet.
     #[serde(default)]
     pub pos: DVec3,
+    /// Its pushers' stored energy (J: springs, pneumatic pushers): the
+    /// separation's push, by the pieces' masses at the split
+    /// (`vessel::split::separation_impulse`, ruling 22). Zero: none.
+    #[serde(default)]
+    pub energy: f64,
+    /// Its release components (`ComponentDef::n`): it separates only if
+    /// every one fires; one that is out (lost, unpowered) holds it (ruling
+    /// 22). Empty: a separation system of the old catalog, which always fires.
+    #[serde(default)]
+    pub releases: Vec<u32>,
 }
 
 /// A plumbing line.

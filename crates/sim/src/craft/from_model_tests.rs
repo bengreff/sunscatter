@@ -8,8 +8,8 @@ use crate::craft::{craft_of, MassProps};
 /// the build says, nothing else.
 #[test]
 fn the_fixture_bridges_with_the_builds_masses_and_joint() {
-    let b = built("small").unwrap();
-    let def = craft_def(&b).unwrap();
+    let (b, lib) = built("small").unwrap();
+    let def = craft_def(&b, &lib).unwrap();
     assert_eq!(def.parts.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["tank", "engine"]);
     for (i, p) in def.parts.iter().enumerate() {
         assert_eq!(p.dry_mass, b.dry_mass(i as u32), "{}", p.name);
@@ -38,7 +38,7 @@ fn the_fixture_bridges_with_the_builds_masses_and_joint() {
 /// symmetric about its axis with the engine below the tank.
 #[test]
 fn the_flying_craft_carries_the_builds_mass_properties() {
-    let b = built("small").unwrap();
+    let (b, _) = built("small").unwrap();
     let craft = craft_of(&id("small"));
     let total: f64 = (0..b.parts.len() as u32).map(|p| b.dry_mass(p)).sum();
     let dry = craft.mass.dry();
@@ -58,13 +58,13 @@ fn the_flying_craft_carries_the_builds_mass_properties() {
 /// fly; a `model-` id that names no file says so.
 #[test]
 fn what_cannot_fly_is_refused() {
-    let mut b = built("small").unwrap();
+    let (mut b, lib) = built("small").unwrap();
     b.joints.push(b.joints[0].clone());
-    let e = craft_def(&b).unwrap_err();
+    let e = craft_def(&b, &lib).unwrap_err();
     assert!(e.iter().any(|x| x.contains("closes a loop")), "{e:?}");
-    let mut b = built("small").unwrap();
+    let (mut b, lib) = built("small").unwrap();
     b.primitive_part.iter_mut().for_each(|p| *p = 0);
-    let e = craft_def(&b).unwrap_err();
+    let e = craft_def(&b, &lib).unwrap_err();
     assert!(e.iter().any(|x| x.contains("\"engine\": no shape")), "{e:?}");
     assert!(definition("small-rocket").is_none(), "not a build's id");
     assert!(matches!(definition("model-no-such-craft"), Some(Err(_))));
@@ -79,4 +79,28 @@ fn a_piece_of_a_build_rebuilds_from_its_id() {
     assert_eq!(piece.parts[0].name, "engine");
     assert_eq!(piece.part_mass[0], whole.part_mass[1]);
     assert!(piece.ship.as_ref().unwrap().joints.is_empty());
+}
+
+/// Separating at the fixture's joint cuts exactly the joint's own elements
+/// (its fluid, power and data port links, its thermal contact and its load
+/// path); each piece keeps every element of its own, and nothing else is
+/// lost or shared.
+#[test]
+fn a_separation_cuts_exactly_the_joints_port_links_and_load_path() {
+    let (b, _) = built("small").unwrap();
+    let cut = severed(&b, 0);
+    let (tank, engine) = (piece_elements(&b, &[0]), piece_elements(&b, &[1]));
+    let all: usize = b.networks.iter().map(|n| n.elements.len()).sum();
+    assert_eq!(cut.len() + tank.len() + engine.len(), all, "every element in exactly one place");
+    for x in &cut {
+        assert!(!tank.contains(x) && !engine.contains(x));
+    }
+    for d in Domain::ALL {
+        assert!(cut.iter().any(|x| x.0 == d), "{d:?}: the joint carries something in every network");
+    }
+    for (d, e) in &cut {
+        let net = &b.networks[Domain::ALL.iter().position(|x| x == d).unwrap()];
+        assert_eq!(net.elements[*e as usize].owner, NetOwner::Joint(0));
+    }
+    assert_eq!(piece_elements(&b, &[0, 1]).len(), all, "the whole keeps everything");
 }

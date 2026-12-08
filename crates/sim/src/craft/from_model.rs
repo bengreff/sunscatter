@@ -23,7 +23,19 @@
 //!   centre and normal from the parent's surface frame, its allowable line
 //!   load the weaker side's wall (thickness × its material's ultimate at
 //!   room temperature; a side with no wall data is not counted, none at
-//!   all: unrated). Bolted.
+//!   all: unrated). Bolted, unless separation components sit on it.
+//! * **Separation by components** (ruling 22, craft-data-model.md §5.4): a
+//!   component in a slot on a joint's surface (`Region::Face`) is a
+//!   separation component of that joint. One with an `energy` value (J) is a
+//!   pusher (springs; a pneumatic pusher's gas later from the fluid
+//!   network), any other a release (pyro bolts, a frangible joint, a clamp
+//!   band). A joint with a release is a separation system: it parts only
+//!   when every release fires (`craft::state`'s `Separate`), cutting exactly
+//!   its load path and port links ([`severed`]), and its pushers' summed
+//!   energy pushes the pieces apart (`vessel::split::separation_impulse`).
+//!   Each separation component is a component of the craft (its number is
+//!   its handle: a lost or unpowered release holds the joint), its mass a
+//!   disc at the joint's centre.
 //!
 //! **Not yet** (said honestly): no propellant and no thrust (tanks, engines,
 //! power and data are NETWORKS' networks): a build flies dry, unpowered,
@@ -33,16 +45,20 @@
 //! `cd0`, roughness, the interior grid) are the small rocket's ([`spec`],
 //! E; audit gap 7).
 
-use super::assembly::JointKind;
+use super::assembly::{JointKind, SeparationSystem};
+use super::file::Shape;
 use super::file::{AeroFile, AntennaFile, ContactFile, CraftFile, GeometryFile, ImpactLimits, Spring, ThermalLimits};
 use super::parts::{combine_engines, CraftDef, Part};
-use super::ship::{JointDef, PartInfo, ShipDef};
+use super::place::Pose;
+use super::ship::{ComponentDef, JointDef, PartInfo, ShipDef};
 use super::CraftId;
 use crate::catalog::{Wall, ROOM_K};
 use crate::craft_model::build::{build, Built};
 use crate::craft_model::load::{load_craft, Library};
 use crate::craft_model::mount::Mount;
+use crate::craft_model::network::Owner as NetOwner;
 use crate::craft_model::param::{Levels, Params, Value};
+use crate::craft_model::types::{Domain, Region};
 use glam::DVec3;
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
@@ -65,11 +81,11 @@ pub fn data_dir() -> PathBuf {
 /// `model-` id), or why it does not build.
 pub fn definition(base: &str) -> Option<Result<CraftDef, String>> {
     let name = base.strip_prefix(PREFIX)?;
-    Some(built(name).and_then(|b| craft_def(&b).map_err(|e| e.join("\n"))))
+    Some(built(name).and_then(|(b, lib)| craft_def(&b, &lib).map_err(|e| e.join("\n"))))
 }
 
-/// The build `model-<name>` names, or every error found.
-pub fn built(name: &str) -> Result<Built, String> {
+/// The build `model-<name>` names and its library, or every error found.
+pub fn built(name: &str) -> Result<(Built, Library), String> {
     let (file, lib) = if name == "small" {
         let dir = crate::craft_model::small::dir();
         (load_craft(&dir.join("craft.ron")), Library::load(&dir))
@@ -78,11 +94,12 @@ pub fn built(name: &str) -> Result<Built, String> {
         (load_craft(&dir.join("craft").join(format!("{name}.ron"))), Library::load(&dir))
     };
     let (file, lib) = (file.map_err(|e| e.to_string())?, lib.map_err(|e| e.to_string())?);
-    build(&file, &lib, &Levels::Sandbox).map_err(|e| e.join("\n"))
+    Ok((build(&file, &lib, &Levels::Sandbox).map_err(|e| e.join("\n"))?, lib))
 }
 
-/// The craft definition of a build (see the module), or every error found.
-pub fn craft_def(b: &Built) -> Result<CraftDef, Vec<String>> {
+/// The craft definition of a build on its library (see the module), or
+/// every error found.
+pub fn craft_def(b: &Built, lib: &Library) -> Result<CraftDef, Vec<String>> {
     let n = b.parts.len();
     if n == 0 {
         return Err(vec![format!("craft {:?}: no parts", b.name)]);
@@ -138,8 +155,42 @@ pub fn craft_def(b: &Built) -> Result<CraftDef, Vec<String>> {
             failures: Vec::new(),
         })
         .collect();
-    let joints = (0..n).filter_map(|i| joint_of[i].map(|j| joint(b, j, parent[i]?, i as u32))).flatten().collect();
-    let ship = ShipDef { name: b.name.clone(), parts: infos, joints, ..Default::default() };
+    let mut joints: Vec<JointDef> =
+        (0..n).filter_map(|i| joint_of[i].map(|j| joint(b, j, parent[i]?, i as u32))).flatten().collect();
+    // Each tree joint's separation components, numbered in joint order.
+    let mut components = Vec::new();
+    for (i, &j) in joint_of.iter().enumerate() {
+        let Some(j) = j else { continue };
+        let Some(def) = joints.iter_mut().find(|d| d.child == i as u32) else { continue };
+        let on = separation_components(b, lib, j);
+        for &(part, c) in &on {
+            let bc = &b.parts[part as usize].components[c];
+            let energy = bc.values.get("energy").and_then(Value::num);
+            def.energy += energy.unwrap_or(0.0);
+            let n = components.len() as u32;
+            if energy.is_none() {
+                def.releases.push(n);
+            }
+            let r = def.radius.max(0.05);
+            components.push(ComponentDef {
+                id: format!("{}:{}", b.parts[part as usize].id, bc.name),
+                n,
+                entry: bc.type_id.clone(),
+                part,
+                pose: Pose { rot: b.parts[part as usize].pose.rot, pos: def.pos },
+                mass: bc.mass,
+                envelope: Shape::Cylinder { base: DVec3::new(0.0, 0.0, -0.005), axis: DVec3::Z * 0.01, radius: r },
+                power: 0.0,
+                priority: Default::default(),
+                ratings: Default::default(),
+                failures: Vec::new(),
+            });
+        }
+        if !def.releases.is_empty() {
+            def.kind = JointKind::Separation { system: SeparationSystem::Pyrotechnic, impulse: 0.0, strength: 1.0 };
+        }
+    }
+    let ship = ShipDef { name: b.name.clone(), parts: infos, components, joints, ..Default::default() };
     let geometry = GeometryFile { skin: super::file::DEFAULT_SKIN, primitives: b.primitives.clone() };
     let mut spec = spec(&b.name);
     spec.dry_mass = parts.iter().map(|p| p.dry_mass).sum();
@@ -193,7 +244,59 @@ fn joint(b: &Built, j: usize, parent: u32, child: u32) -> Option<JointDef> {
         buckling: 0.0,
         normal: p.pose.dir(surface.frame.normal).normalize_or(DVec3::Z),
         pos: p.pose.point(surface.frame.pos),
+        energy: 0.0,
+        releases: Vec::new(),
     })
+}
+
+/// The separation components of built joint `j`: (part, component index)
+/// of each component in a slot on either side's joined surface.
+pub fn separation_components(b: &Built, lib: &Library, j: usize) -> Vec<(u32, usize)> {
+    let joint = &b.joints[j];
+    let mut out = Vec::new();
+    for (part, surface) in [joint.a, joint.b] {
+        let p = &b.parts[part as usize];
+        let (Some(ty), Some(face)) = (lib.parts.get(&p.type_id), p.surfaces.get(surface as usize)) else {
+            continue;
+        };
+        let face = Region::Face(face.name.clone());
+        for (c, bc) in p.components.iter().enumerate() {
+            if ty.slots.iter().any(|s| s.name == bc.slot && s.region == face) {
+                out.push((part, c));
+            }
+        }
+    }
+    out
+}
+
+/// What separating at built joint `j` cuts (ruling 22, D133): exactly the
+/// joint's own elements in every network, its port links and its load
+/// path (the loads and thermal contact links): (domain, element index).
+pub fn severed(b: &Built, j: usize) -> Vec<(Domain, u32)> {
+    let mut out = Vec::new();
+    for (d, net) in Domain::ALL.iter().zip(&b.networks) {
+        let own = (net.elements.iter().enumerate()).filter(|(_, e)| e.owner == NetOwner::Joint(j as u32));
+        out.extend(own.map(|(i, _)| (*d, i as u32)));
+    }
+    out
+}
+
+/// The elements a piece of the build made of `parts` keeps in every
+/// network: its parts', their components', and the joints with both sides
+/// in it: (domain, element index).
+pub fn piece_elements(b: &Built, parts: &[u32]) -> Vec<(Domain, u32)> {
+    let inside = |o: NetOwner| match o {
+        NetOwner::Part(p) | NetOwner::Component { part: p, .. } => parts.contains(&p),
+        NetOwner::Joint(k) => {
+            let j = &b.joints[k as usize];
+            parts.contains(&j.a.0) && parts.contains(&j.b.0)
+        }
+    };
+    let mut out = Vec::new();
+    for (d, net) in Domain::ALL.iter().zip(&b.networks) {
+        out.extend((net.elements.iter().enumerate()).filter(|(_, e)| inside(e.owner)).map(|(i, _)| (*d, i as u32)));
+    }
+    out
 }
 
 /// The line load (N/m) a part's wall carries at room temperature: its

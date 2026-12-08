@@ -225,6 +225,8 @@ fn joints(file: &AssemblyFile, parts: &[Placed], ship: &mut ShipDef, errors: &mu
             buckling,
             normal: p.normal.normalize_or(glam::DVec3::Z),
             pos: p.at,
+            energy: 0.0,
+            releases: Vec::new(),
         });
     }
     for decl in &file.joints {

@@ -579,6 +579,8 @@ mod fit_tests;
 #[cfg(test)]
 mod mass_tests;
 #[cfg(test)]
+mod separation_tests;
+#[cfg(test)]
 mod sequence_tests;
 #[cfg(test)]
 mod ship_loads_tests;
