@@ -85,26 +85,34 @@ Each step is a replacement landing; the old piece goes in the same round, never 
 
 | File | Tests | What it proves | Moves to | Needs | Status |
 |---|---|---|---|---|---|
-| `aerothermal` | 13 | entries from LEO: drag, heating, burn-up | `small-launcher` (its upper stage) | coasting builds' cells (now); expected values re-derived | live |
+| `aerothermal` | 13 | entries from LEO: drag, heating, burn-up | `small-launcher`'s upper stage (a piece, parts 8-11 and 14) | the launcher's stages starting in free fall, for its two burns (nozzle heating, a burn in frames) | **11 moved** (FOUNDATION-2; their bounds held unchanged); 2 burns on the old small rocket |
 | `ascent_guidance` | 1 | D145's guidance to orbit | `small-launcher` | step B | live (FLIGHT's) |
 | `contact` | 13 | ground contact, slopes, touchdown | a landing-stage fixture | a leg type | live |
 | `craft_flight` | 6 | tanks drained by engines, the engine rule | `small-launcher` | step B | live |
 | `exterior_audit` | 2 | the audit's gaps (ignored reproductions) | `small-launcher` | step B | live |
 | `falcon9_flight` | 2 | Falcon 9's own sequence and timeline | none | Falcon 9 specific | delete at F |
-| `frame_live_stop` | 2 | going live inside a rails frame stops there | `small-launcher` | coasting into air (now) | live |
+| `frame_live_stop` | 2 | going live inside a rails frame stops there | `small-launcher` (the lunar coast); the engine start in orbit on CORE's `model-small` | the launcher's stages starting in free fall (below) | **moved** (FOUNDATION-2) |
 | `hold_modes` | 8 | the holds, and burns flown by the maneuver hold | the thruster fixture | the fixture; step B | live |
-| `landed_rest` | 1 | a landed vessel stays landed at any frame rate | `small-launcher` on its pad | now | live |
-| `limbo`, `limbo_physics`, `limbo_regime` | 11 | perturbed coasts: drag decay, radiation, regime restarts | `small-launcher`; regime tests on the thruster fixture | now; the fixture | live |
+| `landed_rest` | 1 | a landed vessel stays landed at any frame rate | `small-launcher` on its pad | now | **moved** (FOUNDATION-2) |
+| `limbo`, `limbo_physics`, `limbo_regime` | 11 | perturbed coasts: drag decay, radiation, regime restarts, a year of systems on the lattice | the thruster fixture (`upper-stage`) | a build's attitude authority (its thrusters flown: FLIGHT; without it a hold is `Free` and the regime tests' `Track` fails, measured); a battery charged by body cells (no solar-cell type; the power network on the vessel); boil-off on a build's coast (`net::fluid` on the coast lattice); `limbo_physics`'s flat plate (no plate part type) | live (tried on the launcher: the holds fail) |
 | `maneuver`, `planned_burns` | 17 | planned burns flown at their epochs, the same in frames | the thruster fixture | step B | live |
 | `parts` | 11 | splits conserve momentum, contact between pieces | `small-launcher`'s separations; a catalogue stress craft | separation by components (landed); the stress craft | live |
-| `proper_time` | 6 | the ship clock against GPS and ISS | `small-launcher` | now | live |
-| `save_load` | 10 | save, load, propagate gives the same bits | `small-launcher`, the thruster fixture | now for coasts; step B for burns | live |
+| `proper_time` | 6 | the ship clock against GPS and ISS | `small-launcher` (its upper stage as a piece in orbit, the whole in LEO, on its pad); the burn in orbit on `model-small` | the launcher's stages starting in free fall | **moved** (e550dfc) |
+| `save_load` | 10 | save, load, propagate gives the same bits | `small-launcher` (coasting, landed on the Moon, on its pad, saved mid-burn) | a build's fluid network saved (c5bf17b) | **moved** (c5bf17b; the Falcon 9 lift-off test folded into the launcher's, 9 tests) |
 | `scenario_launch` | 1 | a launch from the Cape to orbit | `small-launcher` | step B | live |
 | `ship_programs` | 4 | scheduled programs at their own epochs | the thruster fixture (its computer) | the data network (step D) | live |
-| `terrain` | 8 | landing on terrain and the sea | `small-launcher`'s first stage falling | now | live |
+| `terrain` | 8 | landing on terrain and the sea | `small-launcher` standing and falling | a parachute type for the parachute drops (`landing_on_a_mountain_versus_the_sea`) | **3 moved** (FOUNDATION-2: standing on terrain, falling onto a mountain, standing on Everest); 1 waits for a parachute type |
 | `vessel_controls` | 2 | an uncrewed vessel acts on settings as they reach it | the thruster fixture | step B | live |
-| `vessel_dynamics` | 16 | orbits, anchor and warp invariance | `small-launcher` | now (coasts); step B (burns) | live |
+| `vessel_dynamics` | 16 | orbits, anchor and warp invariance, parachute descents | `small-launcher` | a parachute type for its 6 descents (drogues, reefed mains, tears, ship_os's auto-arm) | **2 moved** (FOUNDATION-2: warp invariance of a coast, a NaN state); 6 wait for a parachute type |
 | `warp_course` | 10 | the same course at every warp: a restart, a separation, a failure, lattice events, warp stops on consumables | the thruster fixture with a payload | step B (restart), D (batteries, life support) | live (its D1-D3 tests, on `craft::small`, move first) |
+
+What the re-pointing found (FOUNDATION-2, 2026-12-07; for FLIGHT, NETWORKS and VERIFY):
+
+- **A piece's stage sequence is the whole build's**: the launcher's upper stage as a piece (`model-small-launcher#8-11,14`) starts at `ignition` naming the first stage's engines ("names nothing on this craft"). Tests light it by name.
+- **The launcher's stages do not start in free fall**: its upper stage lit by name at 20,200 km fails at once ("fluid island 1: the solver failed (Cap(6.92)); its engines and valves shut"); the whole launcher's first stage in orbit never goes live. In-orbit burns use CORE's `model-small` meanwhile.
+- **A hold on a build is `Free`** (no attitude authority: the thruster fixture's cold-gas thrusters sit on the fluid network but are not flown), so every test of holds, planned burns and regime restarts waits for them.
+- **Fixed** (c7b00cb): a coasting build ran its fluid closures every frame (40 times the old craft's frame).
+- **The game** flies the launcher from its pad (FOUNDATION-2, headless: ignition, release, lift-off, 618 m at 85.6 m/s after 15 s), but the frozen interface reads `ShipDef`'s engines and tanks, empty for a build: the stage bar hides the ignition stages, the engine and tank lists are empty, no plume. That is module-map step 8's read adapter.
 
 ### 4.3 Tests deleted as Falcon 9 or Dragon specific
 
@@ -117,7 +125,7 @@ Tests inside REBUILD modules (`systems/*_tests.rs`, `craft/*_tests.rs`, `vessel/
 
 ## 5. The game
 
-The game keeps compiling at every step (CI's game job; the pre-push hook builds it for any push touching `sim`). 42 files in `crates/game/src` build an old fixture or read `ShipDef`/`ShipState` directly: its tests move with step B (`game::test_rocket` replaced by a catalogue fixture), and the frozen interface moves to the read adapter at step E. Local game builds need more than 10 GB free (`df -h .`; 12 GB on 2026-12-07).
+The game keeps compiling at every step (CI's game job; the pre-push hook builds it for any push touching `sim`). 42 files in `crates/game/src` build an old fixture or read `ShipDef`/`ShipState` directly: its tests move with step B (`game::test_rocket` replaced by a catalogue fixture), and the frozen interface moves to the read adapter at step E. Local game builds need more than 10 GB free (`df -h .`; 72 GB on 2026-12-07 night). **The game starts with the launcher built from the catalogue** on its pad (`state::LAUNCHER`, FOUNDATION-2; D147); Falcon 9 stays the new-flight menu's second choice until step F, and `SimState::new` (the game's tests) still uses the old small rocket with its legs out.
 
 ## 6. Deleted
 

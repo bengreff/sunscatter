@@ -39,6 +39,13 @@ fn earth(w: &World) -> &BodyPhysical {
     w.find("Earth").unwrap().physical.as_ref().unwrap()
 }
 
+/// The generic launcher built from the catalogue (`small-launcher`,
+/// D147). The parachute drops stay on the old small rocket until the
+/// catalogue has a parachute type (tear-out.md 4.2).
+fn launcher() -> std::sync::Arc<sim::craft::Craft> {
+    sim::craft::craft_of(&sim::craft::from_model::id("small-launcher"))
+}
+
 /// Drops the small rocket under parachute from `above_ground` metres over the
 /// surface at (lat, lon) and returns where it came to rest.
 fn parachute_drop(w: &World, lat: f64, lon: f64, above_ground: f64) -> Vessel {
@@ -87,10 +94,10 @@ fn landing_on_a_mountain_versus_the_sea() {
 #[test]
 fn vessels_start_on_the_terrain() {
     let w = plateau_world();
-    let contact = standing(&w).contact_height();
-    let high = Vessel::landed_at(&w, VesselId(1), "Earth", 30.0, 0.0, t0(), &sim::craft::small::rocket());
+    let high = Vessel::landed_at(&w, VesselId(1), "Earth", 30.0, 0.0, t0(), &launcher());
+    let contact = high.contact_height();
     assert!((landed_height(&w, &high) - (3_000.0 + contact)).abs() < 1e-6);
-    let sea = Vessel::landed_at(&w, VesselId(1), "Earth", -30.0, 0.0, t0(), &sim::craft::small::rocket());
+    let sea = Vessel::landed_at(&w, VesselId(1), "Earth", -30.0, 0.0, t0(), &launcher());
     assert!((landed_height(&w, &sea) - contact).abs() < 1e-6);
     // Standing still is not contact: the vessel stays landed.
     let mut v = high.clone();
@@ -112,8 +119,7 @@ fn falling_onto_a_mountain_is_detected_at_its_height() {
     let fixed = e.ground_point(25.0 * DEG, 40.0 * DEG, 2_000.0);
     let r = e.rotation.to_inertial(fixed, t).raw();
     let v = e.rotation.omega(t).raw().cross(r);
-    let mut ship =
-        Vessel::coasting(&w, VesselId(1), t, w.find("Earth").unwrap().node, r, v, &sim::craft::small::rocket());
+    let mut ship = Vessel::coasting(&w, VesselId(1), t, w.find("Earth").unwrap().node, r, v, &launcher());
     ship.advance(&w, t.add_seconds(600.0), &Controls::default(), usize::MAX);
     // A hull or foot point hit the plateau: the craft broke up there (its
     // parts' loads, D103) or crashed whole, its centre of mass within the
@@ -156,7 +162,7 @@ fn shipped_heightmaps_have_the_expected_landmarks() {
         assert_eq!(e.surface_height_latlon(11.3733 * DEG, 142.5917 * DEG), 0.0, "sea is solid at 0");
         // Placed standing at the summit (live instead of landed where the
         // rough ground does not hold the tall craft on its feet).
-        let ship = Vessel::landed_at(&w, VesselId(1), "Earth", 27.9881, 86.925, t0(), &sim::craft::small::rocket());
+        let ship = Vessel::landed_at(&w, VesselId(1), "Earth", 27.9881, 86.925, t0(), &launcher());
         let fixed = match ship.phase {
             Phase::Landed { fixed, .. } => fixed,
             _ => e.rotation.to_fixed(Vec3::from_raw(ship.state(&w).1), t0()),

@@ -22,7 +22,8 @@ fn t0() -> Epoch {
     sol::sol_epoch().add_seconds(86_400.0)
 }
 
-/// The small rocket of parts (D121) 30 km above the Moon's surface,
+/// The generic launcher built from the catalogue (`small-launcher`, D147)
+/// 30 km above the Moon's surface,
 /// falling at 500 m/s with 300 m/s across: it reaches the ground about a
 /// minute later.
 fn falling_onto_the_moon(w: &World) -> Vessel {
@@ -30,7 +31,15 @@ fn falling_onto_the_moon(w: &World) -> Vessel {
     let rm = moon.physical.as_ref().unwrap().radius_eq;
     let r = DVec3::new(rm + 30_000.0, 0.0, 0.0);
     let v = DVec3::new(-500.0, 300.0, 0.0);
-    let mut s = Vessel::coasting(w, VesselId(1), t0(), moon.node, r, v, &sim::craft::small::rocket());
+    let mut s = Vessel::coasting(
+        w,
+        VesselId(1),
+        t0(),
+        moon.node,
+        r,
+        v,
+        &sim::craft::craft_of(&sim::craft::from_model::id("small-launcher")),
+    );
     s.set_debug(w, true);
     s
 }
@@ -95,10 +104,12 @@ fn an_engine_starting_in_a_long_frame_stops_there_and_a_short_one_flies_on() {
         earth.node,
         DVec3::new(r, 0.0, 0.0),
         DVec3::new(0.0, (earth.gm / r).sqrt(), 0.0),
-        &sim::craft::small::rocket(),
+        // CORE's two-part build: the launcher's stages do not start in free
+        // fall yet (tear-out.md 4.2).
+        &sim::craft::craft_of(&sim::craft::from_model::id("small")),
     );
     // Its engines start through the sequence (D100).
-    assert_eq!(s.next_stage(&w).unwrap().0, "Ignition");
+    assert_eq!(s.next_stage(&w).unwrap().0, "ignition");
     let burn = Controls { throttle: 1.0, sas: true, ..Controls::default() };
     // A long frame (the throttle would cap the warp; a frame already asked
     // for stops where the engine starts).

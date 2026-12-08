@@ -26,6 +26,13 @@ fn t0() -> Epoch {
     sol::sol_epoch().add_seconds(3.0 * 86_400.0)
 }
 
+/// The generic launcher built from the catalogue (`small-launcher`,
+/// D147); the parachute tests below stay on the old small rocket until the
+/// catalogue has a parachute type (tear-out.md 4.2).
+fn launcher() -> std::sync::Arc<sim::craft::Craft> {
+    sim::craft::craft_of(&sim::craft::from_model::id("small-launcher"))
+}
+
 /// ISS-like orbit: 400 km circular, 51.6°.
 fn leo(mu: f64) -> (DVec3, DVec3) {
     let deg = std::f64::consts::PI / 180.0;
@@ -155,7 +162,7 @@ fn time_warp_does_not_change_the_state() {
     let w = world();
     let (earth, mu) = earth(&w);
     let (r, v) = leo(mu);
-    let craft = sim::craft::small::rocket();
+    let craft = launcher();
     let mut slow = Vessel::coasting(&w, VesselId(1), t0(), earth, r, v, &craft);
     let mut fast = Vessel::coasting(&w, VesselId(1), t0(), earth, r, v, &craft);
     let controls = Controls::default();
@@ -180,8 +187,7 @@ fn nan_initial_state_ends_the_segment_instead_of_hanging() {
     seg.extend(&w, 10);
     assert_eq!(seg.end, Some(SegmentEnd { t: 0.0, kind: EndKind::Failed }));
     // A vessel in that state stops at its time; advancing returns.
-    let mut vessel =
-        Vessel::coasting(&w, VesselId(1), t0(), earth, DVec3::new(f64::NAN, r.y, r.z), v, &sim::craft::small::rocket());
+    let mut vessel = Vessel::coasting(&w, VesselId(1), t0(), earth, DVec3::new(f64::NAN, r.y, r.z), v, &launcher());
     assert_eq!(vessel.advance(&w, t0().add_seconds(60.0), &Controls::default(), usize::MAX), t0());
 }
 

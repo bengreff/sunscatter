@@ -1,9 +1,10 @@
 //! Aerodynamics and heating of a flying vessel (realism-1 §5, D061, D064,
 //! D065): entries from low Earth orbit, sunlight in orbit, drag decay, and
 //! determinism (chunked == single pass, save/load, warp independence). The
-//! craft is the small rocket of parts (`craft::small`, D121); one test of a
-//! planned burn still flies the test craft until planned burns run on craft
-//! of parts (D126).
+//! craft is the generic launcher's upper stage built from the catalogue
+//! (`small-launcher`, D147); the two burns stay on the old small rocket
+//! (`craft::small`) until the launcher's stages start in free fall
+//! (tear-out.md 4.2).
 
 use glam::DVec3;
 use sim::craft::{small, Craft};
@@ -29,8 +30,15 @@ fn t0() -> Epoch {
 
 const RE: f64 = 6_378_137.0;
 
-/// The craft the tests fly.
+/// The craft the tests fly: the launcher's upper stage with its payload
+/// (parts 8-11 and 14: thrust structure, engine, tank, adapter, payload),
+/// as after the fairing's separation.
 fn craft() -> Arc<Craft> {
+    sim::craft::craft_of(&sim::craft::CraftId::piece("model-small-launcher", &[8, 9, 10, 11, 14]))
+}
+
+/// The old small rocket, for the burns.
+fn burner() -> Arc<Craft> {
     small::rocket()
 }
 
@@ -337,22 +345,22 @@ fn a_long_burn_heats_the_nozzle_to_radiative_equilibrium_and_barely_the_interior
     let t = t0();
     let (earth, r, _) = sunlit(&w, t);
     let (r, v) = (r * 14.0, DVec3::ZERO);
-    let mut idle = Vessel::coasting(&w, VesselId(1), t, earth, r, v, &craft());
+    let mut idle = Vessel::coasting(&w, VesselId(1), t, earth, r, v, &burner());
     // Debug mode keeps the propellant (and so the nodes' capacities) equal.
     idle.set_debug(&w, true);
     let mut burn = idle.clone();
     assert_eq!(burn.next_stage(&w).unwrap().0, "Ignition");
-    let design = craft().design().clone();
+    let design = burner().design().clone();
     let nodes = &design.volume.nodes;
     // Each engine's nozzle is joined to its own mount's node (D077).
     let mut mounts: Vec<usize> =
         design.nozzle_cells.iter().map(|&(i, _)| design.network.cell_node[i as usize] as usize).collect();
     mounts.sort_unstable();
     mounts.dedup();
-    let engines = craft().ship.as_ref().unwrap().engines.len();
+    let engines = burner().ship.as_ref().unwrap().engines.len();
     assert_eq!(mounts.len(), engines);
     let nose = (0..nodes.len()).fold(0, |b, i| if nodes[i].centre.z > nodes[b].centre.z { i } else { b });
-    let cells = &craft().cells.cells;
+    let cells = &burner().cells.cells;
     let area: f64 = design.nozzle_cells.iter().map(|&(i, _)| cells[i as usize].area).sum();
     let n = design.nozzle_cells.len();
     let g = design.nozzle_cells.iter().map(|&(i, _)| design.network.to_node[i as usize]).sum::<f64>() / engines as f64;
@@ -402,7 +410,7 @@ fn a_burning_vessel_in_frames_equals_one_jump() {
     let w = world();
     let t = t0();
     let (earth, r, v) = sunlit(&w, t);
-    let mut a = Vessel::coasting(&w, VesselId(1), t, earth, r, v, &craft());
+    let mut a = Vessel::coasting(&w, VesselId(1), t, earth, r, v, &burner());
     assert_eq!(a.next_stage(&w).unwrap().0, "Ignition");
     let mut b = a.clone();
     let full = Controls { throttle: 1.0, sas: true, ..Default::default() };
