@@ -277,7 +277,25 @@ fn stage_burns_to_depletion() {
     let (_, fnet, mut s, tanks) = stage();
     let (m0, _) = fnet.totals(&s);
     let he0 = fnet.gas_total(&s, "helium");
-    let hit = fnet.advance(&mut s, 1000.0, ENV, &[(tanks[0], 20.0), (tanks[1], 10.0)]).unwrap();
+    let mut hit = None;
+    for k in 1..=1000 {
+        match fnet.advance(&mut s, k as f64, ENV, &[(tanks[0], 20.0), (tanks[1], 10.0)]) {
+            Ok(Some(h)) => {
+                hit = Some(h);
+                break;
+            }
+            Ok(None) => {}
+            Err(e) => {
+                let (_, _, p_lox, ..) = fnet.contents(&s, tanks[0]);
+                let (_, _, p_b, _, t_b) = fnet.contents(&s, 0);
+                panic!(
+                    "{e:?} after t {:.2} s: LOX ullage {p_lox:.0} Pa, bottle {p_b:.0} Pa at {t_b:.1} K, flows {:?}",
+                    s.t,
+                    fnet.link_flows(&s, ENV)
+                );
+            }
+        }
+    }
     let (m1, _) = fnet.totals(&s);
     let he1 = fnet.gas_total(&s, "helium");
     let (pc, out) = fnet.engines(&s, ENV)[0];
