@@ -1,8 +1,11 @@
 //! Proper time (D012, D088, realism-1 §4a): the ship clock δ = τ − t
 //! (t TDB) against the GPS and ISS numbers, a site's clock against TT, and
-//! determinism (chunked = single pass, save/load).
+//! determinism (chunked = single pass, save/load). The craft is the generic
+//! launcher built from the catalogue (`small-launcher`, D147).
 
-use sim::craft::small;
+use sim::craft::command::ShipCommand;
+use sim::craft::state::OrderKind;
+use sim::craft::{craft_of, from_model, Craft};
 use sim::ephem::Ephemeris;
 use sim::kepler::Elements;
 use sim::relativity::tdb_minus_tt;
@@ -22,18 +25,40 @@ fn t0() -> Epoch {
     sol::sol_epoch().add_seconds(4.0 * 86_400.0)
 }
 
-/// A GPS-like vessel: circular, 20,200 km above the equator's radius, 55°.
-fn gps(w: &World) -> (Vessel, f64) {
+/// The generic two-stage launcher built from the catalogue (D147).
+fn launcher() -> Arc<Craft> {
+    craft_of(&from_model::id("small-launcher"))
+}
+
+/// Its upper stage with the payload, as after the fairing's separation
+/// (parts 8-11 and 14: thrust structure, engine, tank, adapter, payload).
+fn upper_stage() -> Arc<Craft> {
+    craft_of(&sim::craft::CraftId::piece("model-small-launcher", &[8, 9, 10, 11, 14]))
+}
+
+/// The same standing on its launch mount.
+fn on_pad() -> Arc<Craft> {
+    craft_of(&from_model::pad_id("small-launcher", "s1_thrust", "bottom"))
+}
+
+/// A GPS-like vessel of `craft`: circular, 20,200 km above the equator's
+/// radius, 55°.
+fn gps_of(w: &World, craft: &Arc<Craft>) -> (Vessel, f64) {
     let earth = w.find("Earth").unwrap();
     let a = 6_378_137.0 + 20_200_000.0;
     let (r, v) =
         Elements { a, e: 0.0, i: 55f64.to_radians(), raan: 0.3, argp: 0.0, mean_anomaly: 0.0 }.to_state(earth.gm);
     let period = std::f64::consts::TAU * (a * a * a / earth.gm).sqrt();
-    (Vessel::coasting(w, VesselId(1), t0(), earth.node, r, v, &small::rocket()), period)
+    (Vessel::coasting(w, VesselId(1), t0(), earth.node, r, v, craft), period)
+}
+
+/// The launcher's upper stage as a GPS-like vessel.
+fn gps(w: &World) -> (Vessel, f64) {
+    gps_of(w, &upper_stage())
 }
 
 fn equator(w: &World) -> Vessel {
-    Vessel::landed_at(w, VesselId(2), "Earth", 0.0, 0.0, t0(), &small::rocket())
+    Vessel::landed_at(w, VesselId(2), "Earth", 0.0, 0.0, t0(), &on_pad())
 }
 
 #[test]
@@ -100,7 +125,7 @@ fn an_iss_clock_loses_25_microseconds_a_day_against_the_site() {
     let (r, v) = el.to_state(earth.gm);
     let period = std::f64::consts::TAU * (a * a * a / earth.gm).sqrt();
     let mut site = SiteClock::reading_tt(earth.node, fixed, t0());
-    let mut iss = Vessel::coasting(&w, VesselId(3), t0(), earth.node, r, v, &small::rocket());
+    let mut iss = Vessel::coasting(&w, VesselId(3), t0(), earth.node, r, v, &launcher());
     iss.set_clock_offset(&w, site.offset_at(&w, t0()));
     // 16 orbits, about a day: the orbital periodic terms come back.
     let end = t0().add_seconds(16.0 * period);
@@ -146,23 +171,29 @@ fn live_ticks_carry_the_clock() {
     let w = world();
     let full = Controls { throttle: 1.0, sas: true, ..Controls::default() };
     let mut pad = equator(&w);
-    let (mut sat, _) = gps(&w);
+    // In orbit, CORE's two-part fixture (`model-small`, a craft-model
+    // build): the launcher's upper stage does not start in free fall yet
+    // (its fluid island's solver fails at the start, tear-out.md 4.2).
+    let (mut sat, _) = gps_of(&w, &craft_of(&from_model::id("small")));
+    assert_eq!(pad.next_stage(&w).unwrap().0, "ignition");
+    sat.order_at(sat.time, OrderKind::Command(ShipCommand::Ignite("engine".into()))).unwrap();
     for ship in [&mut pad, &mut sat] {
         ship.set_debug(&w, true);
-        assert_eq!(ship.next_stage(&w).unwrap().0, "Ignition");
         let mut single = ship.clone();
         let before = ship.proper_time_offset();
         let start = ship.time;
-        for k in 1..=600 {
+        // 2 s: the launcher's whole fluid network solves each tick.
+        for k in 1..=120 {
             ship.advance(&w, start.add_seconds(k as f64 / 60.0), &full, usize::MAX);
         }
-        single.advance(&w, start.add_seconds(10.0), &full, usize::MAX);
+        single.advance(&w, start.add_seconds(2.0), &full, usize::MAX);
+        assert!(ship.engine_running(), "its engines lit");
         assert_eq!(*ship, single);
-        // About 10 s against TDB: TT's rate on the pad (−29 µs/day in
+        // About 2 s against TDB: TT's rate on the pad (−29 µs/day in
         // early January) and, in orbit, GPS's gain plus the periodic term of
         // its speed along Earth's (±1.3e-9): tens of nanoseconds at most.
         let d = ship.proper_time_offset() - before;
-        assert!(d != 0.0 && d.abs() < 2e-8, "{d} s in 10 s");
+        assert!(d != 0.0 && d.abs() < 2e-8, "{d} s in 2 s");
     }
 }
 
