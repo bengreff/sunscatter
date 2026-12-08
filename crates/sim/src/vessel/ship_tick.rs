@@ -220,7 +220,7 @@ impl Vessel {
             let (throttle, com) = (controls.throttle, props.com);
             let env = sys::TickEnv { at, dt: TICK, p, throttle, accel, omega, alpha, com, sun, air_k, debug, bodies };
             effects.extend(sys::tick(&def, state, &env, &out.draws, &[]));
-            super::ship::step_interior(&def, state, (at, TICK), (accel, p, throttle));
+            effects.extend(super::ship::step_interior(&def, state, (at, TICK), (accel, p, throttle), props.mass));
             self.advance_grounded(world, at.add_seconds(TICK));
             self.after_command(world, &effects);
             if effects.contains(&Effect::ReleaseClamps) {
@@ -262,7 +262,8 @@ impl Vessel {
         let omega = self.attitude.body_rate();
         let alpha = (omega - q.inverse() * m.omega0) / m.dt;
         let rcs_kg = rcs.dot(tick.rcs_flow) * m.dt;
-        let (debug, p, com) = (self.debug, m.p, self.mass_props().com);
+        let props = self.mass_props();
+        let (debug, p, com, mass) = (self.debug, m.p, props.com, props.mass);
         // The joints' loads: the engines as the tick flew them (the state at
         // its start), the air, the ground at its end.
         let loads = self.engines_output(p, m.dt).map(|out| {
@@ -282,8 +283,8 @@ impl Vessel {
         let bodies = loads.as_ref().map(|g| g.bodies());
         let (sun, air_k) = (m.sun, m.air_k);
         let env = sys::TickEnv { at, dt: m.dt, p, throttle, accel, omega, alpha, com, sun, air_k, debug, bodies };
-        let effects = sys::tick(&def, state, &env, &tick.draws, &per_block);
-        super::ship::step_interior(&def, state, (at, m.dt), (accel, p, throttle));
+        let mut effects = sys::tick(&def, state, &env, &tick.draws, &per_block);
+        effects.extend(super::ship::step_interior(&def, state, (at, m.dt), (accel, p, throttle), mass));
         effects
     }
 }

@@ -68,6 +68,10 @@ pub const BURST_FACTOR: f64 = 1.4;
 const CRYOGEN_K: f64 = 273.15;
 /// One atmosphere (Pa).
 const ATM: f64 = 101_325.0;
+/// From a pumped engine's valves opening and shafts spinning to its
+/// chambers lighting (s, E: NETWORKS's stand-in start, propellant past the
+/// pumps).
+pub const LIGHT_DELAY: f64 = 0.1;
 
 /// A build's interior: its fluid islands and engines.
 pub struct Interior {
@@ -126,8 +130,11 @@ pub struct Engine {
     /// Its island (an index into `Interior::islands`) and chamber there.
     pub island: usize,
     pub chamber: usize,
-    /// Its valves (links of its island).
+    /// Every chamber it lights (its own and its gas generator's), its
+    /// valves (links of its island) and its turbopumps' shafts.
+    pub chambers: Vec<usize>,
     pub valves: Vec<usize>,
+    pub shafts: Vec<usize>,
     /// Its gimbal point and thrust direction (craft axes) and gimbal range (rad).
     pub pos: DVec3,
     pub dir: DVec3,
@@ -165,6 +172,12 @@ pub struct InteriorState {
     /// The pilot's throttle at the last step: closing it (open to 0) shuts
     /// every engine down (D114).
     pub throttle: f64,
+    /// Engines starting: (part id, the island clock's epoch its chambers
+    /// light at).
+    pub starting: Vec<(u32, f64)>,
+    /// The sequence armed the clamps' release: the launch commit lets them
+    /// go at full thrust (the vessel's).
+    pub release_armed: bool,
 }
 
 impl InteriorState {
@@ -325,7 +338,8 @@ impl Interior {
 
     /// The state at loading.
     pub fn initial(&self) -> InteriorState {
-        InteriorState { islands: self.islands.iter().map(|i| i.initial.clone()).collect(), throttle: 0.0 }
+        let islands = self.islands.iter().map(|i| i.initial.clone()).collect();
+        InteriorState { islands, throttle: 0.0, starting: Vec::new(), release_armed: false }
     }
 
     /// The state of this piece (holding parts `kept`) from the state `s` of
@@ -349,7 +363,8 @@ impl Interior {
                 st
             })
             .collect();
-        InteriorState { islands, throttle: s.throttle }
+        let starting = s.starting.iter().copied().filter(|(p, _)| kept.contains(p)).collect();
+        InteriorState { islands, throttle: s.throttle, starting, release_armed: false }
     }
 
     /// The state of `whole` from two pieces' (a merge): each island from the
@@ -363,7 +378,8 @@ impl Interior {
             })
             .collect();
         let throttle = parts.first().map_or(0.0, |(_, s)| s.throttle);
-        InteriorState { islands, throttle }
+        let starting = parts.iter().flat_map(|(_, s)| s.starting.iter().copied()).collect();
+        InteriorState { islands, throttle, starting, release_armed: false }
     }
 
     /// Whether island `k` is busy in `s`: a chamber lit or a commanded link
@@ -376,6 +392,18 @@ impl Interior {
     /// Whether any island is busy (the vessel then flies live ticks).
     pub fn busy(&self, s: &InteriorState) -> bool {
         (0..self.islands.len()).any(|k| self.island_busy(k, s))
+    }
+
+    /// Whether every engine started has been lit at least `settle` s (none
+    /// still starting) and one is lit.
+    pub fn settled(&self, s: &InteriorState, settle: f64) -> bool {
+        let lit: Vec<f64> = (self.engines.iter())
+            .filter_map(|e| {
+                let st = &s.islands[e.island];
+                st.lit[e.chamber].map(|t0| st.t - t0)
+            })
+            .collect();
+        s.starting.is_empty() && !lit.is_empty() && lit.iter().all(|&t| t >= settle)
     }
 
     /// Whether an engine is lit.
@@ -461,21 +489,33 @@ impl Interior {
             }
             let isl = &self.islands[k];
             let env = Env { accel: accel.dot(isl.axis), p_ambient: p };
-            let st = &mut s.islands[k];
-            st.anchor = st.t;
-            let t_end = st.t + dt;
+            s.islands[k].anchor = s.islands[k].t;
+            let t_end = s.islands[k].t + dt;
+            // The starting engines' chambers light at their epochs, inside
+            // the tick (the lattice stays the tick's).
             let failed = loop {
-                match isl.fluid.advance(st, t_end, env, &isl.watch) {
-                    Ok(Some((Event::LiquidLow { volume }, _))) => {
-                        let name = isl.net.elements[isl.places_element(volume)].name.clone();
-                        log.push((format!("{name}: depleted, its engines cut off"), false));
-                        self.shut_island(k, st);
+                let due = (s.starting.iter())
+                    .filter(|(p, at)| *at <= t_end && self.engines.iter().any(|e| e.part == *p && e.island == k))
+                    .map(|&(_, at)| at)
+                    .fold(f64::INFINITY, f64::min);
+                let to = if due.is_finite() { due } else { t_end };
+                if let Err(e) = self.run_to(k, &mut s.islands[k], to, env, &mut log) {
+                    break Some(e);
+                }
+                if !due.is_finite() {
+                    break None;
+                }
+                let (lit, rest): (Vec<_>, Vec<_>) = s.starting.iter().partition(|(_, at)| *at <= due);
+                s.starting = rest;
+                for (part, _) in lit {
+                    for e in self.engines.iter().filter(|e| e.part == part && e.island == k) {
+                        for &c in &e.chambers {
+                            isl.fluid.ignite(&mut s.islands[k], c);
+                        }
                     }
-                    Ok(None) => break None,
-                    Err(e) => break Some(e),
                 }
             };
-            let failed = failed.or_else(|| isl.fluid.cut(st, t_end, env).err());
+            let st = &mut s.islands[k];
             if let Some(e) = failed {
                 log.push((
                     format!("fluid island {}: the solver failed ({e:?}); its engines and valves shut", isl.id),
@@ -495,7 +535,26 @@ impl Interior {
         log
     }
 
-    /// Shuts every engine of island `k` (its valves and chamber).
+    /// Steps island `k`'s state to its clock's `t` (the lattice from its
+    /// anchor, then a cut), shutting its engines at a depletion event.
+    fn run_to(
+        &self,
+        k: usize,
+        st: &mut FluidState,
+        t: f64,
+        env: Env,
+        log: &mut Vec<(String, bool)>,
+    ) -> Result<(), crate::net::kit::Failure> {
+        let isl = &self.islands[k];
+        while let Some((Event::LiquidLow { volume }, _)) = isl.fluid.advance(st, t, env, &isl.watch)? {
+            let name = isl.net.elements[isl.places_element(volume)].name.clone();
+            log.push((format!("{name}: depleted, its engines cut off"), false));
+            self.shut_island(k, st);
+        }
+        isl.fluid.cut(st, t, env)
+    }
+
+    /// Shuts every engine of island `k` (its valves and chambers).
     fn shut_island(&self, k: usize, st: &mut FluidState) {
         for e in self.engines.iter().filter(|e| e.island == k) {
             shut(e, st);
@@ -513,13 +572,31 @@ impl Interior {
         let picked: Vec<&Engine> = self.engines.iter().filter(|e| named(&e.id)).collect();
         for e in &picked {
             let (isl, st) = (&self.islands[e.island], &mut s.islands[e.island]);
+            let starting = s.starting.iter().any(|(p, _)| *p == e.part);
             if !on {
                 shut(e, st);
-            } else if st.lit[e.chamber].is_none() {
+                s.starting.retain(|(p, _)| *p != e.part);
+            } else if st.lit[e.chamber].is_none() && !starting {
+                // The start (E, NETWORKS's stand-in until the controller's
+                // sequence): valves open; a pressure-fed engine lights at
+                // once (its tanks push propellant at once); a pumped one
+                // spins its turbopumps to their design speed (a start
+                // cartridge's work) and lights [`LIGHT_DELAY`] later, once
+                // propellant has passed the pumps.
                 for &l in &e.valves {
                     st.position[l] = 1.0;
                 }
-                isl.fluid.ignite(st, e.chamber);
+                for &k in &e.shafts {
+                    let design = isl.fluid.shaft_speed(st, k).1;
+                    isl.fluid.spin(st, k, design);
+                }
+                if e.shafts.is_empty() {
+                    for &c in &e.chambers {
+                        isl.fluid.ignite(st, c);
+                    }
+                } else {
+                    s.starting.push((e.part, st.t + LIGHT_DELAY));
+                }
             }
         }
         picked.len()
@@ -610,7 +687,9 @@ fn shut(e: &Engine, st: &mut FluidState) {
     for &l in &e.valves {
         st.position[l] = 0.0;
     }
-    st.lit[e.chamber] = None;
+    for &c in &e.chambers {
+        st.lit[c] = None;
+    }
 }
 
 /// The element's terminal nets other than its outlet.
@@ -747,9 +826,16 @@ fn island(
     for e in &sub.elements {
         let (Some(c), Owner::Part(p)) = (fnet.chamber(&sub, &e.name), e.owner) else { continue };
         let bp = &b.parts[p as usize];
+        let own = |o: Owner| matches!(o, Owner::Part(q) | Owner::Component { part: q, .. } if q == p);
         let valves = (sub.elements.iter())
-            .filter(|v| v.model == "valve" && matches!(v.owner, Owner::Component { part, .. } if part == p))
+            .filter(|v| v.model == "valve" && own(v.owner))
             .filter_map(|v| fnet.link(&sub, &v.name))
+            .collect();
+        let chambers =
+            sub.elements.iter().filter(|x| own(x.owner)).filter_map(|x| fnet.chamber(&sub, &x.name)).collect();
+        let shafts = (sub.elements.iter())
+            .filter(|x| x.model == "turbine" && own(x.owner))
+            .filter_map(|x| fnet.shaft(&sub, &x.name))
             .collect();
         let mount = bp.surfaces.iter().find(|s| s.name == "mount");
         let (pos, dir) = match mount {
@@ -762,7 +848,9 @@ fn island(
             part: p,
             island: index,
             chamber: c,
+            chambers,
             valves,
+            shafts,
             pos,
             dir,
             gimbal,

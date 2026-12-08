@@ -57,7 +57,7 @@ fn the_fixture_burns_and_shuts_down() {
     let mut s = i.initial();
     assert!(!s.busy());
     assert_eq!(i.command(&mut s, "engine", true), 1);
-    assert!(s.busy() && s.lit());
+    assert!(s.busy() && s.lit(), "a pressure-fed engine lights at once");
     let m0 = i.mass(&s);
     let accel = DVec3::Z * 10.0;
     for _ in 0..100 {
@@ -71,7 +71,7 @@ fn the_fixture_burns_and_shuts_down() {
         out.mdot,
         out.thrust / (out.mdot * 9.80665)
     );
-    assert!(out.thrust > 0.0 && out.dir.z > 0.999);
+    assert!(s.lit() && out.thrust > 0.0 && out.dir.z > 0.999);
     assert!(((m0 - i.mass(&s)) - burned).abs() < 1e-9 * m0);
     assert!((s.islands[0].t - 2.0).abs() < 1e-12, "{}", s.islands[0].t);
     assert_eq!(i.pushes(&s, 0.0, None).len(), 1);
@@ -81,7 +81,7 @@ fn the_fixture_burns_and_shuts_down() {
     // Selectors: by id or by prefix; naming nothing does nothing.
     assert_eq!(i.command(&mut s, "nothing", true), 0);
     assert_eq!(i.command(&mut s, "eng*", true), 1);
-    assert!(s.lit());
+    assert!(s.lit() && s.starting.is_empty());
 }
 
 /// A split that cuts the island (the fixture's feeds cross its joint)

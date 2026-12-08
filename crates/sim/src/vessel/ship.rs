@@ -589,17 +589,51 @@ pub(super) fn interior_command(def: &ShipDef, state: &mut ShipState, cmd: &ShipC
 /// Steps a build's interior over a tick of `dt` from `at` under the proper
 /// acceleration `accel` (body axes) at ambient pressure `p` with the pilot's
 /// `throttle`, logging what happened in the ship's events.
+///
+/// Its launch commit (the pad's, generic): with its release armed by the
+/// sequence, the clamps let go once every engine started has been lit
+/// [`COMMIT_SETTLE`] s and their thrust exceeds the weight the clamps hold
+/// (`mass` × the proper acceleration on the pad); with no engine lit or
+/// starting, the release disarms and the clamps hold. Returns the effects
+/// (the clamps' release).
 pub(super) fn step_interior(
     def: &ShipDef,
     state: &mut ShipState,
     (at, dt): (crate::time::Epoch, f64),
     (accel, p, throttle): (DVec3, f64, f64),
-) {
-    let (Some(i), Some(s)) = (def.interior.as_deref(), state.interior.as_mut()) else { return };
-    for (text, alarm) in i.step(s, dt, accel, p, throttle) {
+    mass: f64,
+) -> Vec<Effect> {
+    let (Some(i), Some(s)) = (def.interior.as_deref(), state.interior.as_mut()) else { return Vec::new() };
+    let log = i.step(s, dt, accel, p, throttle);
+    let armed = s.release_armed && state.clamped;
+    let (settled, any) = (i.settled(s, COMMIT_SETTLE), s.lit() || !s.starting.is_empty());
+    let enough = i.output(s, p).thrust > mass * accel.length();
+    if !state.clamped || !any {
+        s.release_armed = false;
+    }
+    for (text, alarm) in log {
         state.event(at, text, alarm);
     }
+    if !armed {
+        return Vec::new();
+    }
+    if !any {
+        state.event(at, "Clamps: release disarmed: no engine lit; clamps held", true);
+        return Vec::new();
+    }
+    if !(settled && enough) {
+        return Vec::new();
+    }
+    if let Some(s) = state.interior.as_mut() {
+        s.release_armed = false;
+    }
+    state.event(at, "Liftoff: the clamps released at full thrust", false);
+    state.apply(def, &ShipCommand::ReleaseClamps).unwrap_or_default()
 }
+
+/// How long every started engine of a build burns on its pad before the
+/// launch commit lets the clamps go (s, E: past its start transient).
+pub const COMMIT_SETTLE: f64 = 1.0;
 
 /// A build's next stage (Space; its sequence from `from_model::default_sequence`
 /// until its flight software carries one): each engine command to its
@@ -618,6 +652,11 @@ pub(super) fn build_stage(
     let mut effects = Vec::new();
     for a in &stage.actions {
         if interior_command(def, state, a) {
+            continue;
+        }
+        // The sequence's release: the build's launch commit (`step_interior`).
+        if let (ShipCommand::ReleaseClamps, Some(s)) = (a, state.interior.as_mut()) {
+            s.release_armed = state.clamped;
             continue;
         }
         match command::apply(def, state, a, command::Context { at, sequence: true }) {

@@ -698,8 +698,9 @@ impl Vessel {
 /// engines burn `mdot` (kg/s) from `mass`: m_eff = ṁ·dt / ln(m/(m − ṁ·dt)),
 /// so F/m_eff·dt is the rocket equation's Δv over the tick exactly (the
 /// mass at the tick's start fell short by about ṁ·dt/2m of each tick's
-/// Δv: 2.0 m/s over a 6.9 km/s upper-stage burn, measured). `mass` with
-/// no flow or a flow that would empty it.
+/// Δv: v_e·ṁ·dt/2·(1/m₁ − 1/m₀), about 0.5 m/s over a 6.9 km/s
+/// upper-stage burn, derived). `mass` with no flow or a flow that would
+/// empty it.
 pub(super) fn thrust_mass(mass: f64, mdot: f64, dt: f64) -> f64 {
     let burned = mdot * dt;
     if burned <= 0.0 || burned >= mass {
