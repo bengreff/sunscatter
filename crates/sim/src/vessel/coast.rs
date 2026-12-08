@@ -17,7 +17,7 @@ use super::aerothermal;
 use super::attitude::{advance_coast, needs_ticks, Attitude, AttitudeControl, FOLLOW_STEP};
 use super::burn::{node_direction, DirectionLaw};
 use super::clock::ShipClock;
-use super::hold::{aim, hold_inputs, maneuver_direction, Aim, AimKey, HoldMode, LazySnapshot};
+use super::hold::{aim, hold_inputs, maneuver_direction, Aim, AimKey, HoldMode, LazySnapshot, TargetPath};
 use super::limbo::Limbo;
 use super::pointing::{self, Pointing, Rule};
 use super::segment::{EndKind, SegmentEnd};
@@ -266,7 +266,7 @@ impl Vessel {
         let inertia_now = props.inertia;
         let torque = thruster_torque(self.thrusters_enabled().as_ref(), props.com);
         let turn = (inertia_now, self.thrust_axis(), torque);
-        let fly = Rails::new(world, trajectory, &self.nodes, controls, turn);
+        let fly = Rails::new(world, trajectory, (&self.nodes, self.target_path.get()), controls, turn);
         let rule = fly.rule_at(self.time, state.0);
         if !self.repoint && current.is_known() && current.rule().same_regime(&rule) {
             return false;
@@ -318,7 +318,13 @@ impl Vessel {
         };
         let held = parts(self.ship.as_ref());
         let (inertia_now, held_torque) = (held.inertia, thruster_torque(thrusters.as_ref(), held.com));
-        let fly = Rails::new(world, trajectory, &self.nodes, controls, (inertia_now, axis, held_torque));
+        let fly = Rails::new(
+            world,
+            trajectory,
+            (&self.nodes, self.target_path.get()),
+            controls,
+            (inertia_now, axis, held_torque),
+        );
         let stop_settled;
         (reach, stop_settled) = fly.regime_stops(self.time, reach);
         let design = self.craft.design().clone();
@@ -349,7 +355,7 @@ impl Vessel {
             let now = parts(self.ship.as_ref());
             let inertia_at = |_: Epoch| now.inertia;
             let turn = (now.inertia, axis, thruster_torque(thrusters.as_ref(), now.com));
-            let fly = Rails::new(world, trajectory, &self.nodes, controls, turn);
+            let fly = Rails::new(world, trajectory, (&self.nodes, self.target_path.get()), controls, turn);
             if e_systems.is_some() {
                 settled = fly.attitude(&mut self.attitude, &mut self.control, (t, e), &inertia_at, stop_settled);
                 if settled.is_some() {
@@ -395,7 +401,7 @@ impl Vessel {
             let now = parts(self.ship.as_ref());
             let inertia_at = |_: Epoch| now.inertia;
             let turn = (now.inertia, axis, thruster_torque(thrusters.as_ref(), now.com));
-            let fly = Rails::new(world, trajectory, &self.nodes, controls, turn);
+            let fly = Rails::new(world, trajectory, (&self.nodes, self.target_path.get()), controls, turn);
             if let Some(s) = fly.attitude(&mut self.attitude, &mut self.control, (t, reach), &inertia_at, stop_settled)
             {
                 reach = if s > self.time { s } else { self.time };
@@ -485,6 +491,8 @@ struct Rails<'a> {
     /// A craft of parts' nodes (the maneuver hold points along the next).
     nodes: &'a [crate::systems::maneuver::Node],
     controls: &'a Controls,
+    /// The target vessel's path for the target holds ([`TargetPath`]).
+    target: Option<&'a TargetPath>,
     inertia_now: DMat3,
     /// The thrust axis the maneuver hold points ([`Vessel::thrust_axis`]).
     axis: DVec3,
@@ -513,11 +521,11 @@ impl<'a> Rails<'a> {
     fn new(
         world: &'a World,
         trajectory: &'a Trajectory,
-        nodes: &'a [crate::systems::maneuver::Node],
+        (nodes, target): (&'a [crate::systems::maneuver::Node], Option<&'a TargetPath>),
         controls: &'a Controls,
         (inertia_now, axis, torque): (DMat3, DVec3, DVec3),
     ) -> Self {
-        Rails { world, trajectory, nodes, controls, inertia_now, axis, torque }
+        Rails { world, trajectory, nodes, controls, target, inertia_now, axis, torque }
     }
 }
 
@@ -571,7 +579,7 @@ impl Rails<'_> {
         let snap = LazySnapshot::new(self.world, epoch);
         let maneuver =
             (controls.hold == HoldMode::Maneuver).then(|| maneuver_direction(self.nodes, &snap, state)).flatten();
-        aim(controls, &hold_inputs(self.world, &snap, state, controls, maneuver), self.axis)
+        aim(controls, &hold_inputs(self.world, &snap, state, controls, maneuver, self.target), self.axis)
     }
 
     /// Carries the attitude over `(t, e)`: by [`advance_coast`], or read

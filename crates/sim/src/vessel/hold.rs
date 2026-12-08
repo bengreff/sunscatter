@@ -101,6 +101,59 @@ pub struct TargetState {
     pub v: DVec3,
 }
 
+/// A target vessel's stored path, fed to a vessel that holds on it (D129;
+/// warp-invariance.md D1): the hold reads the target's position at each
+/// control tick from it instead of a state carried at constant velocity
+/// from the frame's start, so the course is the same at every warp while
+/// the target coasts. The holder keeps the paths fed before for as long as
+/// its control lattice may look back ([`HISTORY`]): the target drops its
+/// samples as it passes them. Where no path holds (a live target, a
+/// change of the target's course inside the frame, which reaches the
+/// holder from the next frame's path), the hold carries [`TargetState`].
+#[derive(Clone, Debug)]
+pub struct TargetPath {
+    vessel: super::VesselId,
+    /// The paths fed, oldest first, each from its first stored sample.
+    paths: Vec<(Epoch, std::sync::Arc<super::Trajectory>)>,
+}
+
+/// How far behind the newest path's start the holder keeps older ones (s):
+/// a followed hold's base is at most two follow steps behind its time
+/// (`coast::kept_from`), with margin.
+pub const HISTORY: f64 = 4.0 * super::attitude::FOLLOW_STEP;
+
+impl TargetPath {
+    /// Vessel `vessel`'s path `trajectory`, from its first stored sample.
+    pub(super) fn new(vessel: super::VesselId, trajectory: super::Trajectory) -> Option<Self> {
+        let first = trajectory.current();
+        let from = first.t0.add_seconds(first.samples.first()?.s.t);
+        Some(TargetPath { vessel, paths: vec![(from, std::sync::Arc::new(trajectory))] })
+    }
+
+    /// The target's state at `t` (its anchor, position, velocity): from
+    /// the newest path that holds it.
+    pub fn at(&self, t: Epoch) -> Option<(NodeId, DVec3, DVec3)> {
+        let (_, path) = self.paths.iter().rev().find(|(from, _)| t.seconds_since(*from) >= 0.0)?;
+        path.eval(t)
+    }
+
+    /// `newer` fed after this path: the same vessel's keeps what this one
+    /// holds before it, back to [`HISTORY`].
+    pub(super) fn then(mut self, newer: TargetPath) -> TargetPath {
+        let Some(&(from, _)) = newer.paths.last() else { return self };
+        if self.vessel != newer.vessel {
+            return newer;
+        }
+        let keep = from.add_seconds(-HISTORY);
+        self.paths.retain(|(f, _)| f.seconds_since(from) < 0.0);
+        // The oldest kept covers back to `keep`.
+        let older = self.paths.iter().rposition(|(f, _)| f.seconds_since(keep) <= 0.0).unwrap_or(0);
+        self.paths.drain(..older);
+        self.paths.extend(newer.paths);
+        self
+    }
+}
+
 /// Below this speed (m/s) there is no prograde (the navball's rule too).
 pub const MIN_SPEED: f64 = 0.1;
 
@@ -278,13 +331,15 @@ pub fn hold_reference(world: &World, snap: &Snapshot, anchor: NodeId, r: DVec3) 
 /// The hold inputs for a vessel at `(r, v)` relative to `anchor` at the
 /// snapshot's epoch, with `controls`' reference body (or the automatic
 /// one, [`hold_reference`]; the anchor when the mode reads no velocity)
-/// and target. Relative states go through the frame tree (rule 3).
+/// and target: a vessel's from its stored `path` where it holds, else as
+/// fed. Relative states go through the frame tree (rule 3).
 pub fn hold_inputs(
     world: &World,
     snap: &LazySnapshot,
     (anchor, r, v): (NodeId, DVec3, DVec3),
     controls: &Controls,
     maneuver: Option<DVec3>,
+    path: Option<&TargetPath>,
 ) -> HoldInputs {
     // The automatic reference only where the mode reads the velocity.
     let reads_velocity =
@@ -302,10 +357,17 @@ pub fn hold_inputs(
     };
     let spin =
         world.source(body).and_then(|s| s.physical.as_ref()).map_or(DVec3::ZERO, |p| p.rotation.omega(snap.t).raw());
-    let target = controls.target.map(|ts| {
-        let dt = snap.t.seconds_since(ts.epoch);
-        let k = if ts.anchor == anchor { Default::default() } else { snap.get().relative(ts.anchor, anchor) };
-        (k.r + ts.r + ts.v * dt - r, k.v + ts.v - v)
+    let relative = |a: NodeId| if a == anchor { Default::default() } else { snap.get().relative(a, anchor) };
+    let target = controls.target.map(|ts| match path.and_then(|p| p.at(snap.t)) {
+        Some((a, tr, tv)) => {
+            let k = relative(a);
+            (k.r + tr - r, k.v + tv - v)
+        }
+        None => {
+            let dt = snap.t.seconds_since(ts.epoch);
+            let k = relative(ts.anchor);
+            (k.r + ts.r + ts.v * dt - r, k.v + ts.v - v)
+        }
     });
     HoldInputs { v_orbit: rel_v, v_surface: rel_v - spin.cross(rel_r), target, maneuver }
 }
@@ -431,8 +493,60 @@ impl super::Vessel {
         // A flying maneuver program's direction, else the next node.
         let maneuver = (controls.hold == HoldMode::Maneuver)
             .then(|| self.program_direction().or_else(|| maneuver_direction(&self.nodes, &snap, state)));
-        let inputs = hold_inputs(world, &snap, state, controls, maneuver.flatten());
+        let inputs = hold_inputs(world, &snap, state, controls, maneuver.flatten(), self.target_path.get());
         aim(controls, &inputs, self.thrust_axis())
+    }
+
+    /// Feeds the stored path of the vessel `controls.target` names, for
+    /// this frame (`None`: a body, or a target with none; the hold carries
+    /// the target state then). The game feeds it each frame with the
+    /// target ([`super::Vessel::path_as_target`]).
+    pub fn set_target_path(&mut self, path: Option<TargetPath>) {
+        let old = self.target_path.0.take();
+        self.target_path = Fed(match (old, path) {
+            (Some(old), Some(new)) => Some(old.then(new)),
+            (_, new) => new,
+        });
+    }
+
+    /// This vessel's stored path for a vessel holding on it
+    /// ([`TargetPath`]), computed through `through` at most `steps` more
+    /// steps (on a copy: chunked is single pass, so its own extension later
+    /// gives the same bits). `None` unless it coasts.
+    pub fn path_as_target(&self, world: &World, through: Epoch, steps: usize) -> Option<TargetPath> {
+        let mut trajectory = self.trajectory()?.clone();
+        trajectory.extend(world, through, steps);
+        TargetPath::new(self.id(), trajectory)
+    }
+}
+
+/// An input fed for a frame, kept with the vessel but not part of its
+/// state: never saved, and equal whatever it holds (two vessels are the
+/// same course whatever their callers fed them).
+#[derive(Clone)]
+pub struct Fed<T>(Option<T>);
+
+impl<T> std::fmt::Debug for Fed<T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(if self.0.is_some() { "Fed(Some(..))" } else { "Fed(None)" })
+    }
+}
+
+impl<T> Default for Fed<T> {
+    fn default() -> Self {
+        Fed(None)
+    }
+}
+
+impl<T> Fed<T> {
+    pub fn get(&self) -> Option<&T> {
+        self.0.as_ref()
+    }
+}
+
+impl<T> PartialEq for Fed<T> {
+    fn eq(&self, _: &Self) -> bool {
+        true
     }
 }
 

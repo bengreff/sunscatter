@@ -78,7 +78,7 @@ pub use burn::{node_direction, prograde_normal_radial, DirectionLaw, PlanError, 
 pub use clock::{landed_rate, ShipClock, SiteClock, LANDED_STEP};
 pub use helm::{fleet_controls, Helm};
 pub use hold::{hold_direction, hold_reference, laplace_radius, primary, quat_arc, turn_lead};
-pub use hold::{HoldInputs, HoldMode, SpeedReference, TargetState};
+pub use hold::{HoldInputs, HoldMode, SpeedReference, TargetPath, TargetState};
 pub use id::{VesselId, VesselIds};
 pub use segment::{coast_tolerance, CoastStart, EndKind, Sample, Segment, SegmentEnd};
 pub use split::{Breakup, SplitPlan};
@@ -247,6 +247,10 @@ pub struct Vessel {
     /// Parts that broke at a live tick, waiting for [`Vessel::split`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     breakup: Option<split::Breakup>,
+    /// The stored path of the vessel the hold aims at, fed for the frame
+    /// ([`Vessel::set_target_path`]; not state: never saved or compared).
+    #[serde(skip)]
+    target_path: hold::Fed<TargetPath>,
     /// Held live in a 10 km bubble (D082, [`bubble`]).
     #[serde(default, skip_serializing_if = "crate::proximity::BubbleState::is_idle")]
     bubble: crate::proximity::BubbleState,

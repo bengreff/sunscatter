@@ -41,6 +41,7 @@ impl Vessel {
             repoint: false,
             systems: crate::systems::Systems::starting(t),
             breakup: None,
+            target_path: Default::default(),
             bubble: Default::default(),
             ship: None,
             clear_of: Vec::new(),

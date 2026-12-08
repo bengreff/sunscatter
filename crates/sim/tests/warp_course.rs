@@ -64,8 +64,8 @@ struct Game {
     /// `Vessel::acting_controls`, as the game's `fleet_controls`; `None`:
     /// acted on as set, as aboard).
     delay: Option<f64>,
-    /// `(a, b)`: vessel `a` holds on vessel `b`, its target state fed at the
-    /// clock each frame (the game's `navball::feed_hold`).
+    /// `(a, b)`: vessel `a` holds on vessel `b`, its target state and stored
+    /// path fed at the clock each frame (the game's `navball::feed_hold`).
     target_of: Option<(usize, usize)>,
     ids: VesselIds,
     clock: Epoch,
@@ -127,6 +127,12 @@ impl Game {
         let span = if self.last > 0.0 { wanted.min(GROWTH * self.last) } else { wanted };
         let target = self.clock.add_seconds(span);
         let target = if target > end { end } else { target };
+        // A target hold's target path through the frame (the game's
+        // `feed_hold`, `Vessel::set_target_path`).
+        if let Some((a, b)) = self.target_of {
+            let path = self.fleet[b].path_as_target(w, target, usize::MAX);
+            self.fleet[a].set_target_path(path);
+        }
         let before = self.clock;
         let of = |i: usize| acting[i];
         bubble::advance(w, &mut self.fleet, &of, target);
@@ -650,19 +656,24 @@ fn two_runs(start: &Game, w: &World, span: f64) -> (Game, Game) {
     (at_1x, fast)
 }
 
-/// D1: the TARGET hold on a vessel aims at a target state the game feeds
-/// at each frame's clock and carries at constant velocity
-/// (`vessel::hold::TargetState`, `game::navball::feed_hold`): at 1× it is
-/// 16.7 ms old at most, at 10⁵× a whole 300 s frame, so the craft turns to
-/// a different direction.
+/// D1: the TARGET hold on a vessel reads the target's stored path at each
+/// control tick (`vessel::hold::TargetPath`, fed each frame through the
+/// frame's end), so the holder turns the same way at every warp. Before the
+/// fix it aimed at a state fed at each frame's clock and carried at
+/// constant velocity (16.7 ms old at most at 1×, a whole 300 s frame at
+/// 10⁵×): 102.2° apart after 300 s.
 #[test]
-#[ignore = "D129 divergence D1: TARGET hold fed per frame (warp-invariance.md)"]
 fn d1_a_target_hold_on_a_vessel_is_the_same_at_every_warp() {
     let w = world();
-    let (a, b) = (small_at(&w, 1, 0.0), small_at(&w, 2, 0.000_7));
+    let (mut a, mut b) = (small_at(&w, 1, 0.0), small_at(&w, 2, 0.000_7));
     let hold = Controls { sas: true, hold: HoldMode::Target, ..Controls::default() };
-    let mut start =
-        Game::new(vec![a, b], vec![hold, Controls { sas: true, ..Controls::default() }], VesselIds::default());
+    let sas = Controls { sas: true, ..Controls::default() };
+    // Both already coasting on their own pointing (a coast restarts on its
+    // first advance): a change of the target's course inside a frame
+    // reaches the holder from the next frame's path (D1's open part).
+    a.advance(&w, t0(), &hold, usize::MAX);
+    b.advance(&w, t0(), &sas, usize::MAX);
+    let mut start = Game::new(vec![a, b], vec![hold, sas], VesselIds::default());
     start.target_of = Some((0, 1));
     let (x, y) = two_runs(&start, &w, 300.0);
     let deg = angle(&x.fleet[0], &y.fleet[0]);

@@ -330,9 +330,10 @@ impl Vessel {
             clock,
             thermal,
             limbo,
-            repoint: _, // a coast restarts from the split anyway
-            systems,    // the lattice's epoch
-            breakup: _, // this split applies it
+            repoint: _,     // a coast restarts from the split anyway
+            systems,        // the lattice's epoch
+            breakup: _,     // this split applies it
+            target_path: _, // fed each frame
             bubble,
             ship,
             clear_of,
@@ -379,6 +380,7 @@ impl Vessel {
             repoint: false,
             systems: systems.clone(),
             breakup: None,
+            target_path: Default::default(),
             bubble: *bubble,
             ship,
             // A split's pieces are set clear of each other by the split; a

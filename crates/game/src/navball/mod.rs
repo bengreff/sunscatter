@@ -167,9 +167,10 @@ pub(crate) fn target_state(
 
 /// States the navball's references in the controls for the attitude hold
 /// (D075): the speed reference (its mode) and the target (a body exactly,
-/// a vessel at its state now). The reference body is left to the sim's
-/// rule (`hold_reference` in `sim::vessel`, the dominant body as a pure
-/// function of time and state): set from the display's dominance each
+/// a vessel at its state now and by its stored path). The reference body
+/// is left to the sim's rule (`hold_reference` in `sim::vessel`, the
+/// dominant body as a pure function of time and state): set from the
+/// display's dominance each
 /// frame, a change of dominant body would restart a coast at a frame time
 /// (rule 4). A control choice, never physics.
 fn feed_hold(mut sim: ResMut<SimState>, nav: Res<Navball>) {
@@ -182,6 +183,16 @@ fn feed_hold(mut sim: ResMut<SimState>, nav: Res<Navball>) {
             Some(TargetState { anchor, epoch: t, r, v })
         }
     });
+    // A vessel target's stored path as far as its look-ahead has computed
+    // it: the hold reads it at each control tick (D129, `TargetPath`).
+    let path = match nav.target {
+        Some(NavTarget::Vessel(id)) => {
+            sim.index_of(id).filter(|&i| i != sim.active).and_then(|i| sim.fleet[i].path_as_target(&sim.world, t, 0))
+        }
+        _ => None,
+    };
+    let active = sim.active;
+    sim.fleet[active].set_target_path(path);
     let c = sim.controls_mut();
     c.speed = rules::speed_reference(nav.mode);
     c.reference = None;
