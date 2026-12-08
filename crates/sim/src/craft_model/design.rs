@@ -58,6 +58,34 @@ pub enum Pick {
 pub struct Fill {
     pub name: String,
     pub pick: Pick,
+    /// Where it sits, when its place matters to the physics (a thruster's
+    /// torque comes from its place and direction, D104).
+    #[serde(default)]
+    pub at: Option<Place>,
+}
+
+/// A component's place in its part's frame (+Z the part's axis, +X its roll
+/// reference): a point (m) and the unit direction it acts along (a
+/// thruster's push on the craft; normalised at the build).
+// OPEN(16.16): the auto-placer will derive places in a slot's region; a
+// fill places a component by hand until then.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Place {
+    pub pos: (f64, f64, f64),
+    pub dir: (f64, f64, f64),
+}
+
+impl Place {
+    /// As a frame: its point, its direction as the normal (unit), the roll
+    /// reference any unit vector across it.
+    pub fn frame(&self) -> crate::craft::place::Frame {
+        use glam::DVec3;
+        let n = DVec3::new(self.dir.0, self.dir.1, self.dir.2).normalize_or(DVec3::Z);
+        let roll = if n.x.abs() < 0.9 { DVec3::X } else { DVec3::Y };
+        let roll = (roll - n * n.dot(roll)).normalize();
+        crate::craft::place::Frame { pos: DVec3::new(self.pos.0, self.pos.1, self.pos.2), normal: n, roll }
+    }
 }
 
 /// Production choices (D131: chosen per build, no design program). A
@@ -246,7 +274,8 @@ mod tests {
         };
         let over = Production {
             params: [("material".to_string(), Value::Text("al-li-2195".into()))].into(),
-            fills: [("valves".to_string(), vec![Fill { name: "v".into(), pick: Pick::Design("d".into()) }])].into(),
+            fills: [("valves".to_string(), vec![Fill { name: "v".into(), pick: Pick::Design("d".into()), at: None }])]
+                .into(),
             routes: None,
         };
         let m = base.merged(&over);

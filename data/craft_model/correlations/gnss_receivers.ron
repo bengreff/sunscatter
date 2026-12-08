@@ -1,0 +1,24 @@
+// GNSS (GPS) receivers (part-laws 5; D138): mass by packaging (no x: a
+// constant per class, the geometric mean). Source: NASA Ames,
+// State-of-the-Art of Small Spacecraft Technology (2024), Table 5-10 "GPS
+// Receivers for Small Spacecraft" (manufacturers' data as the report prints
+// it). A bare OEM board against an enclosed unit with its own housing and
+// connectors (the class is this set's reading of each product, E). The
+// GomSpace row is left out: its columns are garbled in the report.
+(
+    id: "gnss_receivers",
+    what: "spacecraft GNSS receivers",
+    y: "mass",
+    y_unit: "kg",
+    rows: [
+        (name: "NovAtel OEM719", class: Some("board"), y: 0.031, source: "NASA SOA 2024, Table 5-10: 0.031 kg"),
+        (name: "SkyFox Labs piNAV-NG", class: Some("board"), y: 0.024, source: "NASA SOA 2024, Table 5-10: 0.024 kg"),
+        (name: "Spacemanic Celeste_gnss_rx", class: Some("board"), y: 0.025, source: "NASA SOA 2024, Table 5-10: 0.025 kg"),
+        (name: "SSTL SGR-Ligo", class: Some("board"), y: 0.09, source: "NASA SOA 2024, Table 5-10: 0.09 kg"),
+        (name: "AAC Clyde Space GNSS-701", class: Some("unit"), y: 0.16, source: "NASA SOA 2024, Table 5-10: 0.16 kg"),
+        (name: "APL Frontier Radio Lite", class: Some("unit"), y: 0.4, source: "NASA SOA 2024, Table 5-10: 0.4 kg"),
+        (name: "Aerospacelab GNSS-VSP", class: Some("unit"), y: 0.394, source: "NASA SOA 2024, Table 5-10: 0.394 kg"),
+        (name: "General Dynamics Explorer", class: Some("unit"), y: 1.2, source: "NASA SOA 2024, Table 5-10: 1.2 kg"),
+        (name: "General Dynamics Viceroy-4", class: Some("unit"), y: 1.1, source: "NASA SOA 2024, Table 5-10: 1.1 kg"),
+    ],
+)

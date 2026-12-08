@@ -486,7 +486,9 @@ fn joint(b: &Built, j: usize, parent: u32, child: u32) -> Option<JointDef> {
     let p = &b.parts[parent as usize];
     let surface = p.surfaces.get(side.1 as usize)?;
     let radius = match surface.mount {
-        Mount::Ring { diameter, .. } | Mount::PartialRing { diameter, .. } => diameter / 2.0,
+        Mount::Ring { diameter, .. } | Mount::PartialRing { diameter, .. } | Mount::Articulated { diameter, .. } => {
+            diameter / 2.0
+        }
         _ => 0.0,
     };
     let (pa, ca) = (wall_allowable(p), wall_allowable(&b.parts[child as usize]));

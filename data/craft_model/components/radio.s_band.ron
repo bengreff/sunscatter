@@ -1,0 +1,19 @@
+// An S-band radio: telemetry down, commands up (a transceiver), telemetry
+// only (a transmitter), or ranging as well (a transponder). Its mass is the
+// fit over correlations/radios.ron by role (E). Antennas are not counted.
+(
+    id: "radio.s_band",
+    family: "radio",
+    version: 1,
+    make: Designed,
+    params: [
+        (name: "role", class: Geometry, kind: Choice(["transmitter", "transceiver", "transponder"])),
+    ],
+    envelope: Box(x: Lit(0.1), y: Lit(0.1), z: Lit(0.05)),
+    mass: Fit(set: "radios", class: Some("role")),
+    elements: [
+        (name: "link", domain: Data, role: Node, model: "radio", terminals: ["bus"]),
+        (name: "power", domain: Power, role: Node, model: "load", terminals: ["in"]),
+    ],
+    failures: [],
+)

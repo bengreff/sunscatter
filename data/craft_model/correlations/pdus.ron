@@ -1,0 +1,34 @@
+// Power management and distribution units (part-laws 5; D138): mass
+// against peak output power. Source: NASA Ames, State-of-the-Art of Small
+// Spacecraft Technology (2024), Table 3-9 "Power Management and
+// Distribution System Products" (manufacturers' data as the report prints
+// it); rows with a single mass and a single peak power (ranges and blanks
+// left out).
+(
+    id: "pdus",
+    what: "power management and distribution units",
+    y: "mass",
+    y_unit: "kg",
+    x: Some("peak output power"),
+    x_unit: "W",
+    rows: [
+        (name: "AAC Clyde Space Starbuck Micro", x: Some(80.4), y: 2.45, source: "NASA SOA 2024, Table 3-9: 2.45 kg, 80.4 W"),
+        (name: "AAC Clyde Space Starbuck Mini", x: Some(1200.0), y: 5.9, source: "NASA SOA 2024, Table 3-9: 5.9 kg, 1200 W"),
+        (name: "Aerospacelab PCDU", x: Some(960.0), y: 1.635, source: "NASA SOA 2024, Table 3-9: 1.635 kg, 960 W"),
+        (name: "Aerospacelab PCDU VOLTA", x: Some(100.0), y: 0.97, source: "NASA SOA 2024, Table 3-9: 0.97 kg, 100 W"),
+        (name: "Argotec PCDU ZEUS", x: Some(220.0), y: 0.56, source: "NASA SOA 2024, Table 3-9: 0.56 kg, 220 W"),
+        (name: "Argotec PCDU PHOENIX", x: Some(250.0), y: 1.5, source: "NASA SOA 2024, Table 3-9: 1.5 kg, 250+ W"),
+        (name: "Berlin Space Technologies PCU-110", x: Some(180.0), y: 1.08, source: "NASA SOA 2024, Table 3-9: 1.08 kg, 180 W"),
+        (name: "Bradford Space SuperNova modular PCDU", x: Some(1500.0), y: 2.9, source: "NASA SOA 2024, Table 3-9: 2.9 kg, 1500 W"),
+        (name: "C3S EPS1000", x: Some(90.0), y: 0.86, source: "NASA SOA 2024, Table 3-9: ~0.860 kg, 90 W"),
+        (name: "C3S EPS2000", x: Some(950.0), y: 6.8, source: "NASA SOA 2024, Table 3-9: 6.8 kg, 950 W"),
+        (name: "Ecarver PCU-SB7", x: Some(250.0), y: 1.5, source: "NASA SOA 2024, Table 3-9: 1.5 kg, 250 W"),
+        (name: "EnduroSat EPS I Plus", x: Some(30.0), y: 0.292, source: "NASA SOA 2024, Table 3-9: 0.292 kg, 30 W"),
+        (name: "EnduroSat EPS II", x: Some(250.0), y: 1.28, source: "NASA SOA 2024, Table 3-9: 1.28 kg, 250 W"),
+        (name: "EnduroSat EPS IV", x: Some(7200.0), y: 12.0, source: "NASA SOA 2024, Table 3-9: 12 kg, 7200 W"),
+        (name: "GomSpace P31U", x: Some(30.0), y: 0.1, source: "NASA SOA 2024, Table 3-9: 0.1 kg, 30 W"),
+        (name: "GUMUSH AeroSpace n-ART EPS", x: Some(100.0), y: 0.098, source: "NASA SOA 2024, Table 3-9: 0.098 kg, 100 W"),
+        (name: "Ibeos 150 W CubeSat EPS", x: Some(150.0), y: 0.14, source: "NASA SOA 2024, Table 3-9: 0.14 kg, 150 W"),
+        (name: "Ibeos 200 W CubeSat EPS", x: Some(200.0), y: 0.14, source: "NASA SOA 2024, Table 3-9: 0.14 kg, 200 W"),
+    ],
+)

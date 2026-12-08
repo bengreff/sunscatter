@@ -1,0 +1,9 @@
+// An S-band telemetry and command transceiver (a premade design): its mass
+// the fit over the transceivers of correlations/radios.ron (E).
+(
+    id: "radio-s-transceiver",
+    of: "radio.s_band",
+    geometry: {"role": "transceiver"},
+    rated: {"power": (value: 15.0, spread: 0.05)},
+    labels: {"power": E("a 2 W transmitter at about 15 % efficiency")},
+)

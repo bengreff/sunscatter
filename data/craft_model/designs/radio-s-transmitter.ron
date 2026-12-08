@@ -1,0 +1,9 @@
+// An S-band telemetry transmitter (a premade design): its mass the fit over
+// the transmitters of correlations/radios.ron (E).
+(
+    id: "radio-s-transmitter",
+    of: "radio.s_band",
+    geometry: {"role": "transmitter"},
+    rated: {"power": (value: 12.0, spread: 0.05)},
+    labels: {"power": E("a 2 W transmitter at about 17 % efficiency")},
+)

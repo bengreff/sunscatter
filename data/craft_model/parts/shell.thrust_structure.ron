@@ -35,6 +35,14 @@
         (name: "engine_mount_diameter", class: Geometry, kind: Number(unit: "m", min: Fixed(0.05), max: Fixed(4.0))),
         (name: "oxidizer", class: Geometry, kind: Choice(["LOX", "N2O4"])),
         (name: "fuel", class: Geometry, kind: Choice(["RP-1", "LH2", "CH4", "MMH"])),
+        // The engine mounts: fixed rings, or gimbals (articulated, to take a
+        // gimballed engine; the engine's side gives the pivot and range).
+        (name: "engine_mounts", class: Geometry, kind: Choice(["fixed", "gimbal"]), default: "fixed"),
+        (name: "gimbal_range", class: Geometry, kind: Number(unit: "deg", min: Fixed(0.0), max: Fixed(15.0)), default: 0.0),
+        // A power bus to the engines: none, or a harness (its `harness`
+        // slot) from the bay's battery and distribution unit to every
+        // engine mount's power port.
+        (name: "power_bus", class: Geometry, kind: Choice(["none", "harness"]), default: "none"),
     ],
     surfaces: [
         (name: "top", anchor: "top", mount: Ring(diameter: Param("top_diameter"), class: L2), ports: [
@@ -42,9 +50,21 @@
             (name: "fuel", kind: Fluid, medium: Param("fuel"), clock_deg: 180.0, offset: Lit(0.3), terminal: "fuel_feed:line.a"),
         ]),
         (name: "bottom", anchor: "bottom", mount: Ring(diameter: Param("bottom_diameter"), class: L2)),
-        (name: "engine", anchor: "engine", each: true, mount: Ring(diameter: Param("engine_mount_diameter"), class: L2), ports: [
+        (name: "engine", anchor: "engine", each: true, when: (param: "engine_mounts", is: ["fixed"]),
+         mount: Ring(diameter: Param("engine_mount_diameter"), class: L2), ports: [
             (name: "ox", kind: Fluid, medium: Param("oxidizer"), clock_deg: 0.0, offset: Lit(0.1), terminal: "ox_feed:line.b"),
             (name: "fuel", kind: Fluid, medium: Param("fuel"), clock_deg: 180.0, offset: Lit(0.1), terminal: "fuel_feed:line.b"),
+            // Meets the engine's power port (270° on its upward mount face).
+            (name: "power", kind: Power, medium: Lit("28V"), clock_deg: 90.0, offset: Lit(0.15), terminal: "harness:wire.b",
+             when: (param: "power_bus", is: ["harness"])),
+        ]),
+        (name: "engine", anchor: "engine", each: true, when: (param: "engine_mounts", is: ["gimbal"]),
+         mount: Articulated(motion: Gimbal, diameter: Param("engine_mount_diameter"), range: Param("gimbal_range"), stiffness: Lit(0.0)), ports: [
+            (name: "ox", kind: Fluid, medium: Param("oxidizer"), clock_deg: 0.0, offset: Lit(0.1), terminal: "ox_feed:line.b"),
+            (name: "fuel", kind: Fluid, medium: Param("fuel"), clock_deg: 180.0, offset: Lit(0.1), terminal: "fuel_feed:line.b"),
+            // Meets the engine's power port (270° on its upward mount face).
+            (name: "power", kind: Power, medium: Lit("28V"), clock_deg: 90.0, offset: Lit(0.15), terminal: "harness:wire.b",
+             when: (param: "power_bus", is: ["harness"])),
         ]),
     ],
     slots: [
@@ -52,6 +72,11 @@
         (name: "fuel_feed", fits: ["line.*"], region: Volume, min: 1, max: 1),
         (name: "sensors", fits: ["sensor.*"], region: Wall, min: 0, max: 8),
         (name: "pressurant", fits: ["bottle.*"], region: Volume, min: 0, max: 4),
+        // The engine bay's power: batteries, a distribution unit, the
+        // harness to the engines.
+        (name: "batteries", fits: ["battery.*"], region: Volume, min: 0, max: 4),
+        (name: "power", fits: ["power.*"], region: Volume, min: 0, max: 2),
+        (name: "harness", fits: ["harness.*"], region: Volume, min: 0, max: 4),
     ],
     failures: [(name: "buckle", kind: Buckle)],
 )

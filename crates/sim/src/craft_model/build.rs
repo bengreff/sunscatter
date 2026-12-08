@@ -44,6 +44,9 @@ pub struct BuiltComponent {
     pub law: String,
     /// What its law derived (a bottle's radius, a tube's wall).
     pub derived: Params,
+    /// Where it sits in its part's frame, and the way it acts (a thruster's
+    /// push on the craft), when the fill places it (`design::Fill::at`).
+    pub place: Option<Frame>,
 }
 
 /// A built part, in its own frame but for `pose`.
@@ -112,6 +115,31 @@ impl Built {
     /// Part `p`'s dry mass: derived, times its calibration factor (kg).
     pub fn dry_mass(&self, p: u32) -> f64 {
         self.parts[p as usize].derived_mass * self.calibration.factor(p)
+    }
+
+    /// How joint `j` moves, in craft axes, when its surfaces are articulated
+    /// and one of them names its axis (a fairing half's hinge, an engine's
+    /// gimbal); `None` for a fixed joint. The axis and range are the moving
+    /// side's (the part whose surface gives the axis).
+    pub fn articulation(&self, j: usize) -> Option<super::mount::Articulation> {
+        let joint = self.joints.get(j)?;
+        let side =
+            [joint.a, joint.b].into_iter().find(|s| self.parts[s.0 as usize].surfaces[s.1 as usize].axis.is_some())?;
+        let p = &self.parts[side.0 as usize];
+        let surface = &p.surfaces[side.1 as usize];
+        let (super::mount::Mount::Articulated { motion, range, stiffness, .. }, Some(axis)) =
+            (&surface.mount, surface.axis)
+        else {
+            return None;
+        };
+        Some(super::mount::Articulation {
+            motion: *motion,
+            moving: side.0,
+            point: p.pose.point(axis.pos),
+            axis: p.pose.dir(axis.normal).normalize(),
+            range: *range,
+            stiffness: *stiffness,
+        })
     }
 }
 
@@ -221,7 +249,7 @@ fn part(r: &PartRef, lib: &Library, levels: &Levels, errors: &mut Vec<String>) -
     // Surfaces bind parameters and what the shape derived.
     let mut bound = values.clone();
     bound.extend(shape.derived.iter().map(|(k, v)| (k.clone(), v.clone())));
-    for s in &ty.surfaces {
+    for s in ty.surfaces.iter().filter(|s| super::mount::holds(&s.when, &values)) {
         // (surface name, anchor frame): one, or one per `<anchor>.<i>`.
         let places: Vec<(String, Frame)> = if s.each {
             let mut found: Vec<(usize, Frame)> = (shape.anchors.iter())
@@ -240,10 +268,22 @@ fn part(r: &PartRef, lib: &Library, levels: &Levels, errors: &mut Vec<String>) -
         };
         for (name, frame) in places {
             let mount = s.mount.map(|b| b.num(&bound));
-            let ports: Result<Vec<_>, _> = s.ports.iter().map(|p| p.resolve(&bound)).collect();
-            match (mount, ports) {
-                (Ok(mount), Ok(ports)) => surfaces.push(Surface { name, frame, mount, ports }),
-                (Err(e), _) | (_, Err(e)) => errors.push(at(format!("surface {name:?}: {e}"))),
+            let live = s.ports.iter().filter(|p| super::mount::holds(&p.when, &values));
+            let ports: Result<Vec<_>, _> = live.map(|p| p.resolve(&bound)).collect();
+            // The axis anchor: `<axis>` or, on a pattern, `<axis>.<i>`.
+            let axis = match &s.axis {
+                None => Ok(None),
+                Some(a) => {
+                    let key = match name.strip_prefix(&s.name).and_then(|i| i.strip_prefix('.')) {
+                        Some(i) if s.each => format!("{a}.{i}"),
+                        _ => a.clone(),
+                    };
+                    shape.anchors.get(&key).map(|f| Some(*f)).ok_or(format!("the shape gives no axis anchor {key:?}"))
+                }
+            };
+            match (mount, ports, axis) {
+                (Ok(mount), Ok(ports), Ok(axis)) => surfaces.push(Surface { name, frame, mount, ports, axis }),
+                (Err(e), ..) | (_, Err(e), _) | (.., Err(e)) => errors.push(at(format!("surface {name:?}: {e}"))),
             }
         }
     }
@@ -343,6 +383,7 @@ fn components(
                     mass,
                     law,
                     derived,
+                    place: f.at.map(|a| a.frame()),
                 }),
                 Ok((m, ..)) => errors.push(at(format!("mass {m} is not a mass"))),
                 Err(e) => errors.push(at(format!("mass: {e}"))),

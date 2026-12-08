@@ -1,0 +1,23 @@
+// An engine controller: the computer that sequences one engine's valves and
+// igniters and watches its sensors (one function per class, D130: the
+// flight computer is `computer.flight`, owner 2026-12-07). One to three
+// channels. Its mass is stated by the design (E) until the avionics data
+// set is collected (part-laws 5); the fit then replaces the parameter, no
+// code change (laws::Mass::Fit).
+(
+    id: "controller.engine",
+    family: "controller",
+    version: 1,
+    make: Designed,
+    params: [
+        (name: "channels", class: Geometry, kind: Count(min: 1, max: 3)),
+        (name: "mass", class: Geometry, kind: Number(unit: "kg", min: Fixed(0.001), max: Fixed(50.0))),
+    ],
+    envelope: Box(x: Lit(0.2), y: Lit(0.15), z: Lit(0.1)),
+    mass: Param("mass"),
+    elements: [
+        (name: "bus", domain: Data, role: Node, model: "computer", terminals: ["port"]),
+        (name: "power", domain: Power, role: Node, model: "load", terminals: ["in"]),
+    ],
+    failures: [],
+)

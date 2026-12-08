@@ -1,0 +1,19 @@
+// An engine's gimbal block: a cross on two pins between a clevis on the
+// engine and one on the structure, sized to carry the rated load (the
+// engine's thrust and margin, the designer's) by law (part-laws 4.8). The
+// motion itself is the engine mount's (an articulated gimbal surface).
+(
+    id: "gimbal.block",
+    family: "gimbal",
+    version: 1,
+    make: Parametric,
+    params: [
+        (name: "load", class: Geometry, kind: Number(unit: "N", min: Fixed(100.0), max: Fixed(1.0e7))),
+        (name: "material", class: Geometry, kind: Material(["ti-6al-4v", "inconel-718", "stainless-301", "al-7075"]), default: "ti-6al-4v"),
+        (name: "safety_factor", class: Geometry, kind: Number(unit: "1", min: Fixed(1.1), max: Fixed(4.0)), default: 1.5),
+    ],
+    envelope: Box(x: Lit(0.1), y: Lit(0.1), z: Lit(0.1)),
+    mass: Law(GimbalBlock),
+    elements: [],
+    failures: [(name: "seized", kind: Fatigue)],
+)

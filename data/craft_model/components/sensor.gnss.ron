@@ -1,0 +1,19 @@
+// A GNSS (GPS) receiver: position and velocity fixes on the data bus. Its
+// mass is the fit over correlations/gnss_receivers.ron by packaging (a bare
+// board or an enclosed unit; E).
+(
+    id: "sensor.gnss",
+    family: "sensor",
+    version: 1,
+    make: Designed,
+    params: [
+        (name: "packaging", class: Geometry, kind: Choice(["board", "unit"])),
+    ],
+    envelope: Box(x: Lit(0.15), y: Lit(0.12), z: Lit(0.05)),
+    mass: Fit(set: "gnss_receivers", class: Some("packaging")),
+    elements: [
+        (name: "out", domain: Data, role: Node, model: "sensor", terminals: ["bus"]),
+        (name: "power", domain: Power, role: Node, model: "load", terminals: ["in"]),
+    ],
+    failures: [],
+)

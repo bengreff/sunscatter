@@ -43,6 +43,8 @@ pub enum MaterialKind {
     Ablator,
     Glass,
     Fabric,
+    /// A polymer (wire insulation, seals).
+    Polymer,
 }
 
 /// Strength at one temperature.

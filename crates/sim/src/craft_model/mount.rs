@@ -226,6 +226,29 @@ fn no_offset() -> Bind<f64> {
     Bind::Lit(0.0)
 }
 
+/// A condition on a part's values: the word parameter `param` is one of
+/// `is`. A surface or a port with one exists only where it holds, so one type
+/// offers several layouts by a choice (a fairing's hinged or ringed base, a
+/// power port when the design carries a harness).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct When {
+    pub param: String,
+    pub is: Vec<String>,
+}
+
+impl When {
+    /// Whether it holds for `values` (a missing or numeric parameter: no).
+    pub fn holds(&self, values: &Params) -> bool {
+        values.get(&self.param).and_then(Value::text).is_some_and(|v| self.is.iter().any(|w| w == v))
+    }
+}
+
+/// Whether an optional condition holds (none: always).
+pub fn holds(when: &Option<When>, values: &Params) -> bool {
+    when.as_ref().is_none_or(|w| w.holds(values))
+}
+
 /// A port on a type's surface.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -249,6 +272,9 @@ pub struct PortSpec {
     /// A component on the surface severs it (ruling 13).
     #[serde(default)]
     pub umbilical: bool,
+    /// The port exists only where this holds.
+    #[serde(default)]
+    pub when: Option<When>,
 }
 
 /// A surface of a type: where (an anchor the shape builder gives), its
@@ -267,6 +293,32 @@ pub struct SurfaceSpec {
     /// `<name>.<i>` (a pattern: an engine mount per engine).
     #[serde(default)]
     pub each: bool,
+    /// The surface exists only where this holds (two specs may share a name
+    /// when their conditions on one parameter exclude each other).
+    #[serde(default)]
+    pub when: Option<When>,
+    /// An articulated surface's axis: the anchor (`<axis>.<i>` with `each`)
+    /// whose point is on the axis and whose normal is the axis, a positive
+    /// turn right-handed about it, from 0 (as built) to the mount's range
+    /// ([`Articulation`]).
+    #[serde(default)]
+    pub axis: Option<String>,
+}
+
+/// How an articulated joint moves, in craft axes (the data the flight side
+/// reads, `super::build::Built::articulation`): about `axis` through
+/// `point`, a positive turn right-handed, from 0 (as built) to `range` (deg
+/// for a hinge or gimbal, m for a slider), with `stiffness` against it (N·m
+/// per rad or N per m; 0: free). `moving` is the part that turns (the side
+/// whose surface names the axis): the rest of the craft holds the other.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Articulation {
+    pub motion: Motion,
+    pub moving: u32,
+    pub point: glam::DVec3,
+    pub axis: glam::DVec3,
+    pub range: f64,
+    pub stiffness: f64,
 }
 
 /// A built port.
@@ -288,6 +340,9 @@ pub struct Surface {
     pub frame: Frame,
     pub mount: MountKind,
     pub ports: Vec<Port>,
+    /// An articulated surface's axis (its point and its normal, the axis),
+    /// in its part's frame.
+    pub axis: Option<Frame>,
 }
 
 impl PortSpec {

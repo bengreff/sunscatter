@@ -1,0 +1,28 @@
+// A power harness: circuits of a conductor out and one back, copper in ETFE
+// insulation, of a routed length (part-laws 3.6). Its mass is copper and
+// insulation by length; its loop resistance is derived (`resistance`, Ω)
+// for the power network's `wire` (which reads its `length`). The length is
+// the designer's until routing (session 3) gives it. Sized freely.
+(
+    id: "harness.wire",
+    family: "harness",
+    version: 1,
+    make: Parametric,
+    params: [
+        (name: "length", class: Geometry, kind: Number(unit: "m", min: Fixed(0.05), max: Fixed(200.0))),
+        // Circuits in parallel (each two conductors).
+        (name: "pairs", class: Geometry, kind: Count(min: 1, max: 64), default: 1),
+        // 20 AWG is 0.519 mm² (ASTM B258); 12 AWG 3.31 mm².
+        (name: "conductor_area", class: Geometry, kind: Number(unit: "m²", min: Fixed(5.0e-8), max: Fixed(5.0e-5)), default: 5.19e-7),
+        (name: "insulation_thickness", class: Geometry, kind: Number(unit: "m", min: Fixed(5.0e-5), max: Fixed(2.0e-3)), default: 2.5e-4),
+        // The conductor's resistivity at 20 °C: IEC 60028's annealed copper
+        // standard (P).
+        (name: "resistivity", class: Geometry, kind: Number(unit: "Ω·m", min: Fixed(1.5e-8), max: Fixed(1.0e-7)), default: 1.7241e-8),
+        (name: "conductor", class: Geometry, kind: Material(["copper-c11000"]), default: "copper-c11000"),
+        (name: "insulation", class: Geometry, kind: Material(["etfe"]), default: "etfe"),
+    ],
+    envelope: Cylinder(radius: Lit(0.01), length: Param("length")),
+    mass: Law(Harness),
+    elements: [(name: "wire", domain: Power, role: Link, model: "wire", terminals: ["a", "b"])],
+    failures: [],
+)

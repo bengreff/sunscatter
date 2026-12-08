@@ -4,8 +4,7 @@
 // components (a fit over flown turbopumps, E; the gas generator's chamber
 // by law). Its performance is not a part law: thrust and Isp come through
 // NETWORKS' engine boundary, which reads the chamber pressure, mixture
-// ratio and contour here. Not yet: gimbal and its actuators, igniter,
-// regen manifolds, the jacket's coolant as a network element.
+// ratio and contour here. Not yet: regen manifolds, the jacket's coolant as a network element.
 (
     id: "engine.liquid_gas_generator",
     family: "engine",
@@ -58,9 +57,23 @@
          kind: Number(unit: "m", min: ByLevel(field: "F6", table: [(0.0, 0.0005), (1.0, 0.0004), (2.0, 0.0003), (3.0, 0.0002)]), max: Fixed(0.01)),
          default: 0.0005),
         (name: "mount_diameter", class: Geometry, kind: Number(unit: "m", min: Fixed(0.05), max: Fixed(4.0))),
+        // The mount: fixed, or a gimbal (an articulated surface whose pivot
+        // is the mount's centre, D132) of a cone half-angle and a stiffness
+        // against it (0: free; the actuators hold it).
+        (name: "mount", class: Geometry, kind: Choice(["fixed", "gimbal"]), default: "fixed"),
+        (name: "gimbal_range", class: Geometry, kind: Number(unit: "deg", min: Fixed(0.0), max: Fixed(15.0)), default: 0.0),
+        (name: "gimbal_stiffness", class: Geometry, kind: Number(unit: "N·m/rad", min: Fixed(0.0), max: Fixed(1.0e8)), default: 0.0),
     ],
     surfaces: [
-        (name: "mount", anchor: "mount", mount: Ring(diameter: Param("mount_diameter"), class: L2), ports: [
+        (name: "mount", anchor: "mount", when: (param: "mount", is: ["fixed"]),
+         mount: Ring(diameter: Param("mount_diameter"), class: L2), ports: [
+            (name: "ox", kind: Fluid, medium: Param("oxidizer"), clock_deg: 0.0, offset: Lit(0.1), terminal: "turbopump:ox_pump.in"),
+            (name: "fuel", kind: Fluid, medium: Param("fuel"), clock_deg: 180.0, offset: Lit(0.1), terminal: "turbopump:fuel_pump.in"),
+            (name: "power", kind: Power, medium: Lit("28V"), clock_deg: 270.0, offset: Lit(0.15), terminal: "controller:power.in"),
+            (name: "data", kind: Data, medium: Lit("RS-422"), clock_deg: 90.0, offset: Lit(0.15), terminal: "controller:bus.port"),
+        ]),
+        (name: "mount", anchor: "mount", when: (param: "mount", is: ["gimbal"]), axis: "gimbal",
+         mount: Articulated(motion: Gimbal, diameter: Param("mount_diameter"), range: Param("gimbal_range"), stiffness: Param("gimbal_stiffness")), ports: [
             (name: "ox", kind: Fluid, medium: Param("oxidizer"), clock_deg: 0.0, offset: Lit(0.1), terminal: "turbopump:ox_pump.in"),
             (name: "fuel", kind: Fluid, medium: Param("fuel"), clock_deg: 180.0, offset: Lit(0.1), terminal: "turbopump:fuel_pump.in"),
             (name: "power", kind: Power, medium: Lit("28V"), clock_deg: 270.0, offset: Lit(0.15), terminal: "controller:power.in"),
@@ -75,7 +88,12 @@
         (name: "gg_ox_valve", fits: ["valve.*"], region: Volume, min: 1, max: 1),
         (name: "gg_fuel_valve", fits: ["valve.*"], region: Volume, min: 1, max: 1),
         (name: "exhaust", fits: ["line.*"], region: Volume, min: 0, max: 1),
-        (name: "controller", fits: ["computer.*"], region: Volume, min: 1, max: 1),
+        (name: "controller", fits: ["controller.*"], region: Volume, min: 1, max: 1),
+        // The gimbal's block and its two actuators (pitch and yaw), the
+        // igniters (part-laws 4.7, 4.8).
+        (name: "gimbal", fits: ["gimbal.*"], region: Volume, min: 0, max: 1),
+        (name: "actuators", fits: ["actuator.*"], region: Volume, min: 0, max: 2),
+        (name: "igniters", fits: ["igniter.*"], region: Volume, min: 0, max: 2),
         (name: "sensors", fits: ["sensor.*"], region: Wall, min: 0, max: 8),
     ],
     elements: [

@@ -227,6 +227,44 @@ fn check_elements(elements: &[ElementSpec]) -> Result<(), String> {
     Ok(())
 }
 
+/// A condition must name a word parameter of the type, and words it can take.
+fn check_when(what: &str, when: &Option<super::mount::When>, params: &[ParamSpec]) -> Result<(), String> {
+    let Some(w) = when else { return Ok(()) };
+    let Some(p) = params.iter().find(|p| p.name == w.param) else {
+        return Err(format!("{what}: no parameter {:?}", w.param));
+    };
+    match &p.kind {
+        super::param::Kind::Choice(words) => match w.is.iter().find(|x| !words.contains(x)) {
+            Some(x) => Err(format!("{what}: {:?} is not one of {:?}", x, words)),
+            None => Ok(()),
+        },
+        _ => Err(format!("{what}: {:?} is not a choice", w.param)),
+    }
+}
+
+/// Surface names are unique, except two specs whose conditions on one
+/// parameter cannot both hold (one type, two layouts).
+fn exclusive_names(surfaces: &[SurfaceSpec]) -> Result<(), String> {
+    for (i, a) in surfaces.iter().enumerate() {
+        if a.name.is_empty() {
+            return Err("surfaces: a name is empty".into());
+        }
+        for b in &surfaces[..i] {
+            if a.name != b.name {
+                continue;
+            }
+            let apart = match (&a.when, &b.when) {
+                (Some(x), Some(y)) => x.param == y.param && !x.is.iter().any(|w| y.is.contains(w)),
+                _ => false,
+            };
+            if !apart {
+                return Err(format!("surfaces: {:?} is listed twice (conditions that can both hold)", a.name));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Checks that every parameter a binding names is a parameter of `params`
 /// or a value the type's law derives (`derived`).
 fn check_bind(what: &str, b: &Bind<f64>, params: &[ParamSpec], derived: &[&str]) -> Result<(), String> {
@@ -251,10 +289,17 @@ impl PartType {
                 return Err(format!("shape: the {:?} builder needs a parameter {need:?}", self.shape));
             }
         }
-        unique("surfaces", self.surfaces.iter().map(|s| s.name.as_str()))?;
+        exclusive_names(&self.surfaces)?;
         for s in &self.surfaces {
             let what = format!("surfaces.{}", s.name);
             let out = self.shape.outputs();
+            check_when(&format!("{what}.when"), &s.when, &self.params)?;
+            if s.axis.is_some() && !matches!(s.mount, super::mount::Mount::Articulated { .. }) {
+                return Err(format!("{what}.axis: only an articulated surface has an axis"));
+            }
+            for p in &s.ports {
+                check_when(&format!("{what}.ports.{}.when", p.name), &p.when, &self.params)?;
+            }
             s.mount.map(|b| check_bind(&format!("{what}.mount"), b, &self.params, out).map(|_| 0.0))?;
             unique(&format!("{what}.ports"), s.ports.iter().map(|p| p.name.as_str()))?;
             for p in &s.ports {

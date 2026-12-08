@@ -1,0 +1,9 @@
+// An enclosed GNSS receiver (a premade design): its mass the fit over the
+// enclosed units of correlations/gnss_receivers.ron (E).
+(
+    id: "gnss-unit",
+    of: "sensor.gnss",
+    geometry: {"packaging": "unit"},
+    rated: {"power": (value: 5.0, spread: 0.05)},
+    labels: {"power": E("the data set's enclosed units draw 1.4-8 W (SOA 2024, Table 5-10)")},
+)

@@ -44,7 +44,9 @@ Source: NASA SP-8007 (cylinders), SP-8019 (cones). D, γ E. A thrust structure i
 
 A cylinder under a tangent ogive (radius ρ = (R² + L²)/(2R); y(z) = √(ρ² − z²) − (ρ − R)), its area summed over 64 frustum bands, halved; a sandwich wall of two face sheets and a core, areal mass 2·t_f·ρ_f + t_c·ρ_c.
 
-**Sized at max-q** when the design gives a crush pressure p (`design_pressure`, the designer's load case; 0 leaves the faces and core as given): each face carries half the hoop compression, so t_f = SF·p·r/(2σu); the wall must not buckle, p_cr = 3·D/r³ for a long cylinder (Timoshenko and Gere, *Theory of Elastic Stability*, 7.2) with the sandwich's bending stiffness D = E_f·t_f·h²/(2(1 − ν²)), h the faces' centroid spacing (core plus one face), ν = 0.3, knocked down by 0.56 (SP-8007's lateral-pressure factor, E). The given faces and core are minimums. The generic fairing at 25 kPa and 1.4: the hoop needs microns, so the 0.6 mm faces stand; the core comes out 22.6 mm. D (E knockdown). Not yet: acoustic loads, the nose's own buckling (the ogive is taken as the cylinder), local loads at the separation joint. Its primitives are the whole fairing's until a half-shell primitive exists, so the two halves draw one fairing. Tests: `laws::tests::fairing_sandwich`, `shape::tests::shells_fairings_and_simulators`, `catalogue::tests::the_mass_breakdown_by_hand`.
+**Sized at max-q** when the design gives a crush pressure p (`design_pressure`, the designer's load case; 0 leaves the faces and core as given): each face carries half the hoop compression, so t_f = SF·p·r/(2σu); the wall must not buckle, p_cr = 3·D/r³ for a long cylinder (Timoshenko and Gere, *Theory of Elastic Stability*, 7.2) with the sandwich's bending stiffness D = E_f·t_f·h²/(2(1 − ν²)), h the faces' centroid spacing (core plus one face), ν = 0.3, knocked down by 0.56 (SP-8007's lateral-pressure factor, E). The given faces and core are minimums. The generic fairing at 25 kPa and 1.4: the hoop needs microns, so the 0.6 mm faces stand; the core comes out 22.6 mm. D (E knockdown). Not yet: acoustic loads, the nose's own buckling (the ogive is taken as the cylinder), local loads at the separation joint. Its primitives are the whole fairing's until a half-shell primitive exists, so the two halves draw one fairing.
+
+**The base: a clamshell hinge or a half ring** (`base`, a design's choice; owner, 2026-12-07: "like the real one, hinging at its base and releasing along its seam"; other release options stay designs). A hinged half's base is an articulated surface (`Articulated(Hinge)`) whose axis is its shape's `hinge` anchor: the base ring's tangent at the point farthest from the seam (the half lies at −Y, so (0, −r, 0) along +X), a positive turn swinging the half's top outward; it lets the half go at the end of `hinge_range` (default 30°, E) and resists with `hinge_stiffness` (default 0: the seam's pushers swing it). The adapter's matching surfaces (`fairing_base: "hinge"`) state no axis. The seam keeps its release and pushers. What the flight side reads: section 8. Tests: `laws::tests::fairing_sandwich`, `shape::tests::shells_fairings_and_simulators`, `catalogue::tests::the_mass_breakdown_by_hand`, `catalogue::tests::hinges_and_gimbals_give_the_flight_side_their_data`.
 
 ### 2.4 Mass simulator (`Builder::MassSimulator`; type `payload.mass_simulator`)
 
@@ -83,7 +85,15 @@ A helical spring's wire is in torsion: a solid round wire stores τ²·V/(4G) at
 
 ### 3.5 A stated mass, until the data set (`Mass::Param`)
 
-`valve.propellant`, `regulator.gas`, `computer.flight`, `sensor.pressure`, `release.pyro_bolt`, `release.clamp_band`: physics is thin, so D138 wants a correlation over a data set of many real units (section 5). Until each set is collected, the design states the mass with an E label and its reason. When a set lands, the type's `mass: Param("mass")` becomes `mass: Fit(set: …, x: …)` and the designs drop their mass: no code change.
+`valve.propellant`, `regulator.gas`, `computer.flight`, `controller.engine`, `sensor.pressure`, `release.pyro_bolt`, `release.clamp_band`: physics is thin, so D138 wants a correlation over a data set of many real units (section 5). Until each set is collected, the design states the mass with an E label and its reason. When a set lands, the type's `mass: Param("mass")` becomes `mass: Fit(set: …, x: …)` and the designs drop their mass: no code change.
+
+### 3.6 Harness (`Law::Harness`; type `harness.wire`)
+
+`pairs` circuits in parallel, each a conductor out and one back, of cross-section A (default 20 AWG, 0.519 mm², ASTM B258) in an insulating wall t (default 0.25 mm), L long: m = 2·pairs·L·(A·ρ_c + π((r + t)² − r²)·ρ_i), r = √(A/π); its loop resistance R = 2·ρ_e·L/(pairs·A), derived as `resistance` (ρ_e the conductor's resistivity, default IEC 60028's annealed copper 1.7241e-8 Ω·m, P). Materials: `copper-c11000` and `etfe` in `materials.ron` (new; the `Polymer` kind added for insulation). The power network's `wire` reads its `length` (and may read the derived resistance in place of its own per-metre constant). The length is the designer's until routing (session 3). The generic launcher's 3 m first-stage bundle of two 20 AWG pairs: 0.072 kg, 0.100 Ω (measured, `parts_report`). D on P material data. Test: `laws::tests::harnesses_actuators_and_gimbals`, `catalogue::tests::every_load_is_on_a_battery`.
+
+### 3.7 Avionics, radios and power distribution by their data sets (`Mass::Fit`)
+
+`sensor.gnss` (class `packaging`: board or unit), `radio.s_band` (class `role`: transmitter, transceiver; transponder needs a third unit), `power.distribution` (x: its rated output power): section 5's sets. Each is a load on the power network at its design's rated `power` (the distribution unit at its own `power` parameter, its housekeeping draw).
 
 ## 4. The liquid engine (`Builder::LiquidEngine`; types `engine.liquid_gas_generator`, `engine.liquid_pressure_fed`; `craft_model::chamber`)
 
@@ -125,15 +135,35 @@ The design point is geometry: each pump's flow and pressure rise, the inlet temp
 
 The pumps and turbine are network elements (`pump`, `turbine`; the gas generator's chamber `gas_generator`), names NETWORKS has reserved until its gas-generator cycle runs them.
 
-### 4.6 Not yet
+### 4.6 The gimbal as a mount
 
-The gimbal and its actuators, the igniter, the regenerative manifolds and the coolant as a network element (`jacket`, reserved), pump-inlet ducting, the turbine's manifold. Each is a law or a component to add, not a factor.
+An engine type's `mount` choice is `fixed` (a ring) or `gimbal`: an articulated surface (`Articulated(Gimbal)`) whose axis anchor `gimbal` is the mount's centre, its normal the thrust's neutral direction on the craft; it tilts any way up to `gimbal_range` (deg), against `gimbal_stiffness` (0: the actuators hold it). A thrust structure takes it with `engine_mounts: "gimbal"`. What the flight side reads: section 8.
+
+### 4.7 Thrust vector actuators (`Law::HydraulicActuator`, `Law::ElectromechanicalActuator`; types `actuator.hydraulic`, `actuator.electromechanical`)
+
+**Hydraulic:** the piston's area F/p (the rated force over the supply pressure), bore r = √(F/(π·p)); a barrel the stroke plus two bore diameters long (the piston and the gland, E) at the hoop wall SF·p·r/σu (never below gauge); two end caps and the piston as clamped plates, t = r·√(3·SF·p/(4σu)) (Roark table 11.2, case 10b); the rod, as long as the barrel, against Euler buckling between pins at full stroke, d = (64·SF·F·l²/(π³·E))^¼, never below its compressive area. Not counted: the servovalve and manifold, the position sensor. The supply (a tap off a pump's discharge, as an engine whose fuel is its hydraulic fluid, or its own power pack) is not on the fluid network yet. The 90 kN engine's two 5 kN, 50 mm actuators on 7 MPa of fuel: 0.060 kg each (measured): **a floor**. Flown TVC actuators with their servovalves, feedback and end fittings weigh far more (several kg at this size, E), so physics is thin here in D138's sense: a data set of flown actuators against rated force should replace this law (Left, in the brief).
+
+**Electromechanical:** a ball screw (the stroke plus a nut long) against Euler buckling at full stroke, a nut two shaft diameters long and wide (E), a housing tube at gauge, a motor of power F·v at 1 kW/kg (`MOTOR_SPECIFIC_POWER`, E: aerospace frameless servomotors run 0.5-2 kW/kg). Not counted: gearing, brake, controller. Its draw is a load on the engine's power input at its `power` (E).
+
+D (E proportions and motor). Test: `laws::tests::harnesses_actuators_and_gimbals`.
+
+### 4.8 Gimbal block (`Law::GimbalBlock`; type `gimbal.block`)
+
+A cross on two pins between a clevis on the engine and one on the structure, carrying SF times the rated load (the thrust and margin, the designer's): each pin in double shear, d = √(2·SF·F/(π·τ)), τ = 0.577·σu (von Mises, E); four lug ears each bearing half the load over d·t at 1.5·σu (Bruhn D1's ultimate bearing near e/D 1.5, E), each 2.5·d square less its hole; the cross a cube of 2·d less its bores; each pin through two ears and the cross. A static-strength minimum: 0.16 kg for 100 kN at 1.5 in Ti-6Al-4V (measured, `parts_report`). Real blocks are sized for stiffness, fatigue and their bearings too, so this is a floor; missing, not hidden. D (E proportions). Test: as above.
+
+### 4.9 Igniter (`Law::Vessel`; type `igniter.pyrophoric`)
+
+A pyrophoric (TEA-TEB) cartridge: a metal pressure vessel (3.1) of its stated volume (its slugs, one a start) at its pressure, safety factor 2 by default (E). Its valve and lines are not counted, and the fluid is not on the fluid network yet.
+
+### 4.10 Not yet
+
+The regenerative manifolds and the coolant as a network element (`jacket`, reserved), pump-inlet ducting, the turbine's manifold, the hydraulic supply line. Each is a law or a component to add, not a factor.
 
 ## 5. Correlations (`laws::DataSet`, `laws::Fit`, `Mass::Fit`)
 
 A data set is a RON file in `data/craft_model/correlations/<id>.ron`: what it holds, y and its unit, optionally x and its unit, and rows (a unit's name, its class if any, x, y, its source, and `verify` when a value was given from memory, as `materials.ron`). At load, the set is fitted by least squares on the logarithms: y = a·x^b, or y = a (the geometric mean) without x, overall and per class with at least three units (`laws::MIN_ROWS`: never one vehicle). The fit records its scatter (the RMS of the ln residuals) and its x range. A type names a fit with `mass: Fit(set, x, class, count)`; the build reports the set and the number of units. Test: `laws::tests::fits`.
 
-**Committed:** `turbopumps` (section 4.5), `cold_gas_thrusters` and `imus` (below). The others are the next job, in this order. The seed values are what the owner's research intake (`chatGPT/task-one/intake/`) holds with sources:
+**Committed:** `turbopumps` (section 4.5), `cold_gas_thrusters` and `imus` (below), and (PARTS-3) `gnss_receivers`, `radios` and `pdus`, all three from NASA's *State-of-the-Art of Small Spacecraft Technology* (2024): Tables 5-10, 9-3 and 3-9. The others are the next job, in this order. The seed values are what the owner's research intake (`chatGPT/task-one/intake/`) holds with sources:
 
 | Set | x | Classes | Seed rows (P, intake) |
 |---|---|---|---|
@@ -144,6 +174,9 @@ A data set is a RON file in `data/craft_model/correlations/<id>.ron`: what it ho
 | release devices | diameter (clamp bands), count (bolts) | clamp band, pyro bolt | RUAG PAS 381S clamp band: 3.7 kg at 381 mm |
 | cold-gas thrusters | thrust | none | **committed** (`cold_gas_thrusters.ron`, 5 Moog heads, the same report's Table 4-5): 0.04-3.6 N, mass nearly independent of thrust (16-115 g); a launcher's larger roll thrusters are extrapolated |
 | turbopumps | shaft power | drive | **committed** (`turbopumps.ron`, 16 units, SP-8107 Table I; section 4.5) |
+| GNSS receivers | none | packaging | **committed** (`gnss_receivers.ron`, 9 units, Table 5-10): boards 4 units, geometric mean 0.036 kg; enclosed units 5, 0.51 kg |
+| S-band radios | none | role | **committed** (`radios.ron`, 15 units, Table 9-3): transmitters 5, 0.11 kg; transceivers 8, 0.27 kg; transponders 2 (too few) |
+| power distribution units | peak output power | none | **committed** (`pdus.ron`, 18 units, Table 3-9): mass rises slowly with power, wide scatter (cubesat boards to 7 kW units) |
 
 ## 6. The generic launcher (`data/craft_model/craft/small-launcher.ron`)
 
@@ -170,8 +203,16 @@ Each is a law or a component to add, not a factor: D138 rules out the allowance 
 
 ## 7. Checks across parts (`craft_model::checks`, at build)
 
+(Section 8, the data the flight side reads, follows.)
+
 What one part's laws cannot see alone. A refusal is an error of the build; what the build cannot check goes to `Built::warnings`.
 
 - **A pressure-fed engine against its tanks** (`checks::feeds`): every tank compartment whose outlet reaches the engine's chamber through links only (lines, valves, joined ports; never through a node or a pump) must have a design pressure of at least Pc·(1 + Δ), the chamber pressure plus the injector's drop. The lines' and valves' losses come on top and are the fluid network's, so passing is necessary, not sufficient. A pump-fed engine's tanks need only feed its pumps. An engine that states no `cycle` and `chamber_pressure` (the `small` fixture's interim engine: 5 MPa class on a tank rated to 0.6 MPa) is not checked, and a warning says so. Test: `catalogue::tests::feeds_are_checked` (the 1 MPa pressure-fed design needs 1.2 MPa: refused on the 3 bar upper-stage tank, built on a 1.5 MPa one).
 - **Pressurisation:** each pressurant bottle reaches its compartment through a regulator (`regulator.gas`: `set_pressure`, `inlet_pressure`, `cda`, the fluid network's `regulator` element). The generic launcher's regulators are set between the pressure held in flight and the design pressure (3 bar first stage, 2.5 bar second), their flow area for the stage's full draw at a tenth of the bottle's 300 bar (helium choked at 30 bar, E). No isolation valve yet: the bottles feed from the start.
+
+## 8. What the flight side reads (FLIGHT owns the motion)
+
+- **Articulated joints** (`Built::articulation(j)`, `mount::Articulation`): for a joint whose surfaces are articulated and one of which names an `axis` anchor, the moving part, the axis point and direction in craft axes, the range and the stiffness. A hinge turns right-handed about the axis from 0 (as built) to its range, then lets go (a clamshell half). A gimbal tilts any way about axes through the point, perpendicular to its axis (the thrust's neutral direction), up to its range. A slider moves along the axis. The joint's load path while closed is the ring of the surface's diameter (the bridge's `from_model::joint` reads it).
+- **Component places** (`BuiltComponent::place`, from a fill's `at: (pos, dir)` in its part's frame): a point and the unit direction it acts along, for a thruster its push on the craft (D104: torques from geometry). A fill without `at` has no place (its mass sits in its part's shell, as before).
+- **Conditional layouts** (`When` on a surface or a port): a type offers several layouts by a choice parameter (the fairing's `base`, the engine's `mount`, a thrust structure's `engine_mounts` and `power_bus`); a built part has only the surfaces and ports its values select.
 

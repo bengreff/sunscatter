@@ -1,0 +1,27 @@
+// An electromechanical linear actuator (thrust vector control): a ball
+// screw against buckling, its nut, a housing and a servomotor of the rated
+// force times the slew speed (part-laws 4.7). Its power draw is the
+// design's rated `power` (a load on the power bus); gearing, brake and
+// controller are not counted.
+(
+    id: "actuator.electromechanical",
+    family: "actuator",
+    version: 1,
+    make: Parametric,
+    params: [
+        (name: "force", class: Geometry, kind: Number(unit: "N", min: Fixed(10.0), max: Fixed(2.0e5))),
+        (name: "stroke", class: Geometry, kind: Number(unit: "m", min: Fixed(0.005), max: Fixed(0.5))),
+        (name: "speed", class: Geometry, kind: Number(unit: "m/s", min: Fixed(0.001), max: Fixed(1.0))),
+        (name: "material", class: Geometry, kind: Material(["stainless-301", "ti-6al-4v", "al-7075"]), default: "stainless-301"),
+        (name: "safety_factor", class: Geometry, kind: Number(unit: "1", min: Fixed(1.1), max: Fixed(4.0)), default: 1.5),
+        (name: "min_gauge", class: Geometry, kind: Number(unit: "m", min: Fixed(0.0003), max: Fixed(0.01)), default: 0.001),
+        (name: "power", class: Geometry, kind: Number(unit: "W", min: Fixed(0.0), max: Fixed(20000.0))),
+    ],
+    envelope: Cylinder(radius: Lit(0.04), length: Lit(0.3)),
+    mass: Law(ElectromechanicalActuator),
+    elements: [
+        (name: "servo", domain: Data, role: Node, model: "actuator", terminals: ["bus"]),
+        (name: "motor", domain: Power, role: Node, model: "load", terminals: ["in"]),
+    ],
+    failures: [(name: "stuck", kind: Fatigue)],
+)

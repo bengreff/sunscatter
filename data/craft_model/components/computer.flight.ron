@@ -1,4 +1,5 @@
-// A flight or engine computer of one to three channels.
+// A flight computer of one to three channels: guidance, sequencing and the
+// data bus (engine controllers are their own type, `controller.engine`).
 // Its mass is stated by the design (E) until its correlation data set is
 // collected (answer 6; part-laws 5 lists what to collect); the fit then
 // replaces the parameter, no code change (laws::Mass::Fit).

@@ -682,9 +682,18 @@ fn fairing_half(v: &Params, materials: &Materials) -> Result<Shaped, String> {
         });
     }
     let seam = Frame { pos: DVec3::Z * ((lc + ln) / 2.0), normal: DVec3::Y, roll: DVec3::Z };
+    // A clamshell's hinge: on the base ring at the point farthest from the
+    // seam (the half lies at −Y), its axis along +X, so a positive turn
+    // swings the half's top outward (part-laws 2.3).
+    let hinge = Frame { pos: -DVec3::Y * r, normal: DVec3::X, roll: DVec3::Z };
     Ok(Shaped {
         primitives,
-        anchors: [("base".to_string(), frame(DVec3::ZERO, -DVec3::Z)), ("seam".to_string(), seam)].into(),
+        anchors: [
+            ("base".to_string(), frame(DVec3::ZERO, -DVec3::Z)),
+            ("seam".to_string(), seam),
+            ("hinge".to_string(), hinge),
+        ]
+        .into(),
         shell_mass: mass,
         volumes: BTreeMap::new(),
         lines: vec![MassLine {
@@ -891,8 +900,11 @@ fn liquid_engine(v: &Params, materials: &Materials) -> Result<Shaped, String> {
     derived.insert("chamber_governs".into(), Value::Text(wall.governs.name().into()));
     Ok(Shaped {
         primitives,
+        // The gimbal's pivot at the mount, its normal the thrust's neutral
+        // direction on the craft (an articulated mount's axis, D132).
         anchors: [
             ("mount".to_string(), frame(DVec3::ZERO, DVec3::Z)),
+            ("gimbal".to_string(), frame(DVec3::ZERO, DVec3::Z)),
             ("exit".to_string(), frame(-DVec3::Z * x_e, -DVec3::Z)),
         ]
         .into(),

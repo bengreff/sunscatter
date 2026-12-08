@@ -29,11 +29,20 @@
          kind: Number(unit: "m", min: ByLevel(field: "F6", table: [(0.0, 0.0015), (1.0, 0.001), (2.0, 0.0008), (3.0, 0.0005)]), max: Fixed(0.02)),
          default: 0.0012),
         (name: "fairing_diameter", class: Geometry, kind: Number(unit: "m", min: Fixed(0.3), max: Fixed(6.0))),
+        // How the fairing's halves stand on it: hinges (a clamshell, its
+        // halves swinging open about their base, owner 2026-12-07) or half
+        // rings (halves released and pushed off whole).
+        (name: "fairing_base", class: Geometry, kind: Choice(["hinge", "ring"]), default: "hinge"),
     ],
     surfaces: [
         (name: "bottom", anchor: "bottom", mount: Ring(diameter: Param("bottom_diameter"), class: L2)),
         (name: "top", anchor: "top", mount: PayloadAdapter("clamp-937")),
-        (name: "fairing", anchor: "fairing", each: true, mount: PartialRing(diameter: Param("fairing_diameter"), arc_deg: Lit(180.0))),
+        (name: "fairing", anchor: "fairing", each: true, when: (param: "fairing_base", is: ["ring"]),
+         mount: PartialRing(diameter: Param("fairing_diameter"), arc_deg: Lit(180.0))),
+        // The hinge's line is the half's (its `hinge` anchor), so this side
+        // states no axis, range or stiffness.
+        (name: "fairing", anchor: "fairing", each: true, when: (param: "fairing_base", is: ["hinge"]),
+         mount: Articulated(motion: Hinge, diameter: Param("fairing_diameter"), range: Lit(0.0), stiffness: Lit(0.0))),
     ],
     slots: [
         (name: "release", fits: ["release.*"], region: Face("top"), min: 0, max: 1),
@@ -43,6 +52,12 @@
         (name: "sensors", fits: ["sensor.*"], region: Volume, min: 0, max: 8),
         (name: "thrusters", fits: ["thruster.*"], region: Wall, min: 0, max: 8),
         (name: "pressurant", fits: ["bottle.*"], region: Volume, min: 0, max: 4),
+        // The thrusters' feed (an isolation valve, a regulator), the radios,
+        // the power distribution and its harnesses.
+        (name: "regulators", fits: ["regulator.*", "valve.*"], region: Volume, min: 0, max: 4),
+        (name: "radios", fits: ["radio.*"], region: Volume, min: 0, max: 4),
+        (name: "power", fits: ["power.*"], region: Volume, min: 0, max: 2),
+        (name: "harness", fits: ["harness.*"], region: Volume, min: 0, max: 8),
     ],
     failures: [(name: "buckle", kind: Buckle)],
 )

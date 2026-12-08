@@ -1,0 +1,25 @@
+// A pyrophoric igniter: a cartridge of hypergolic fluid (TEA-TEB) whose
+// slugs light the chamber, one start each. The cartridge is a pressure
+// vessel by law (part-laws 3.1) holding `volume` at `pressure`; its valve
+// and lines are not counted. The fluid is not on the fluid network yet.
+(
+    id: "igniter.pyrophoric",
+    family: "igniter",
+    version: 1,
+    make: Parametric,
+    params: [
+        (name: "starts", class: Geometry, kind: Count(min: 1, max: 20)),
+        (name: "volume", class: Geometry, kind: Number(unit: "m3", min: Fixed(1.0e-6), max: Fixed(0.01))),
+        (name: "pressure", class: Geometry, kind: Number(unit: "Pa", min: Fixed(1.0e5), max: Fixed(5.0e7))),
+        (name: "safety_factor", class: Geometry, kind: Number(unit: "1", min: Fixed(1.25), max: Fixed(4.0)), default: 2.0),
+        (name: "construction", class: Geometry, kind: Choice(["metal"]), default: "metal"),
+        (name: "shell", class: Geometry, kind: Material(["stainless-301", "ti-6al-4v", "inconel-718"]), default: "stainless-301"),
+        (name: "liner", class: Geometry, kind: Material(["stainless-301"]), default: "stainless-301"),
+        (name: "liner_thickness", class: Geometry, kind: Number(unit: "m", min: Fixed(0.0003), max: Fixed(0.005)), default: 0.0005),
+        (name: "min_gauge", class: Geometry, kind: Number(unit: "m", min: Fixed(0.0003), max: Fixed(0.005)), default: 0.0008),
+    ],
+    envelope: Sphere(radius: Param("radius")),
+    mass: Law(Vessel),
+    elements: [(name: "valve", domain: Data, role: Node, model: "actuator", terminals: ["bus"])],
+    failures: [],
+)

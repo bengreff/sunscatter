@@ -101,7 +101,14 @@ mod tests {
         let lib = library();
         assert!(lib.parts.len() >= 8 && lib.components.len() >= 11, "{} {}", lib.parts.len(), lib.components.len());
         // The committed data sets fit, each over several units (D138).
-        for (set, n) in [("turbopumps", 16), ("cold_gas_thrusters", 5), ("imus", 9)] {
+        for (set, n) in [
+            ("turbopumps", 16),
+            ("cold_gas_thrusters", 5),
+            ("imus", 9),
+            ("gnss_receivers", 9),
+            ("radios", 15),
+            ("pdus", 18),
+        ] {
             assert_eq!(lib.fits[set][&None].n, n, "{set}");
         }
         assert_eq!(lib.fits["imus"][&Some("mems".to_string())].n, 5);
@@ -123,6 +130,8 @@ mod tests {
             "turbine",
             "gas_generator",
             "regulator",
+            "wire",
+            "radio",
         ];
         let models = (lib.parts.values().flat_map(|t| &t.elements))
             .chain(lib.components.values().flat_map(|t| &t.elements))
@@ -274,7 +283,7 @@ mod tests {
         // the controller's (their data sets are next, part-laws 5).
         for c in &e.components {
             let stated = c.law.contains("parameter");
-            assert_eq!(stated, c.type_id == "valve.propellant" || c.type_id == "computer.flight", "{}", c.name);
+            assert_eq!(stated, c.type_id == "valve.propellant" || c.type_id == "controller.engine", "{}", c.name);
         }
         // The upper engine's niobium extension is most of its nozzle's mass.
         let s2 = &b.parts[b.part("s2_engine").unwrap() as usize];
@@ -293,6 +302,13 @@ mod tests {
         let mut file = craft("small-launcher");
         let s2 = file.parts.iter().position(|p| p.id == "s2_engine").unwrap();
         file.parts[s2].design = "engine-30kN-pf".into();
+        // The pressure-fed design's mount is fixed: so is its bay's.
+        let mut fixed: Design = lib.designs["thrust-1.6m-1e"].clone();
+        fixed.id = "thrust-1.6m-1e-fixed".into();
+        fixed.geometry.insert("engine_mounts".into(), Value::Text("fixed".into()));
+        lib.designs.insert(fixed.id.clone(), fixed);
+        let bay = file.parts.iter().position(|p| p.id == "s2_thrust").unwrap();
+        file.parts[bay].design = "thrust-1.6m-1e-fixed".into();
         let errors = build(&file, &lib, &Levels::Sandbox).unwrap_err();
         assert!(errors.iter().any(|e| e.contains("needs 1.20 MPa") && e.contains("s2_tank")), "{errors:#?}");
         let mut strong: Design = lib.designs["tank-1.6m-cb-2m"].clone();
@@ -316,6 +332,128 @@ mod tests {
         assert_eq!(at("s1_tank:reg_1/regulator", "out"), at("s1_tank/lower", "pressurant"));
         assert_ne!(at("s1_tank:he_1/bottle", "port"), at("s1_tank/lower", "pressurant"));
         assert_eq!(at("s2_tank:reg_2/regulator", "out"), at("s2_tank/upper", "pressurant"));
+    }
+
+    /// The engines and the avionics are on a battery (NETWORKS-2's gap):
+    /// each engine controller reaches its engine bay's battery through the
+    /// mount's power port and the bay's harness; the equipment bay's
+    /// computer, IMU, GNSS receiver and radio reach the adapter's battery
+    /// through its distribution unit and harness; the stages' buses apart.
+    #[test]
+    fn every_load_is_on_a_battery() {
+        use crate::craft_model::types::Domain;
+        let b = launcher();
+        let power = b.network(Domain::Power);
+        let s1 = ("s1_thrust:battery/battery", "out");
+        for i in 0..5 {
+            let ecu = format!("s1_engine_{i}:controller/power");
+            assert!(power.connected(s1, (&ecu, "in")), "engine {i}");
+        }
+        let s2 = ("s2_thrust:battery/battery", "out");
+        for load in ["controller/power", "tvc_pitch/motor", "tvc_yaw/motor"] {
+            assert!(power.connected(s2, (&format!("s2_engine:{load}"), "in")), "{load}");
+        }
+        let ad = ("adapter:battery/battery", "out");
+        for load in ["computer/power", "imu/power", "gnss/power", "radio/power"] {
+            assert!(power.connected(ad, (&format!("adapter:{load}"), "in")), "{load}");
+        }
+        assert!(!power.connected(s1, s2) && !power.connected(s2, ad), "each bay its own bus");
+        // The harness is a wire of copper by its law, its resistance derived.
+        let bay = &b.parts[b.part("s1_thrust").unwrap() as usize];
+        let h = bay.components.iter().find(|c| c.name == "harness").unwrap();
+        let m = materials();
+        let (cu, etfe) = (m.get("copper-c11000").unwrap(), m.get("etfe").unwrap());
+        let (mass, ohm) = laws::harness(2.0, 3.0, 5.19e-7, 2.5e-4, 1.7241e-8, cu, etfe);
+        assert!(close(h.mass, mass) && close(h.derived["resistance"].num().unwrap(), ohm), "{} {ohm}", h.mass);
+        // The flight computer is its own type; the engines' controllers theirs.
+        let types = |p: &str| -> Vec<String> {
+            b.parts[b.part(p).unwrap() as usize].components.iter().map(|c| c.type_id.clone()).collect()
+        };
+        assert!(types("adapter").contains(&"computer.flight".to_string()));
+        assert!(types("s1_engine_0").contains(&"controller.engine".to_string()));
+        assert!(b.parts.iter().all(|p| p.id == "adapter" || !types(&p.id).iter().any(|t| t.starts_with("computer."))));
+    }
+
+    /// The clamshell (owner, 2026-12-07): each fairing half turns about the
+    /// base ring's tangent farthest from its seam, +X through (0, −r) for
+    /// the first half and −X through (0, +r) for the second, so a positive
+    /// turn swings its top outward; the hinge lets go at 30°. An engine's
+    /// gimbal pivots at its mount about its thrust axis, 5° either way.
+    #[test]
+    fn hinges_and_gimbals_give_the_flight_side_their_data() {
+        use crate::craft::place::hinge;
+        use crate::craft_model::mount::Motion;
+        let b = launcher();
+        let joint = |a: &str, c: &str| {
+            let (pa, pc) = (b.part(a).unwrap(), b.part(c).unwrap());
+            (b.joints.iter()).position(|j| (j.a.0, j.b.0) == (pa, pc) || (j.a.0, j.b.0) == (pc, pa)).unwrap()
+        };
+        let base_z = b.parts[b.part("fairing_a").unwrap() as usize].pose.pos.z;
+        for (half, side) in [("fairing_a", -1.0), ("fairing_b", 1.0)] {
+            let h = b.articulation(joint("adapter", half)).expect("a hinge");
+            assert_eq!((h.motion, h.moving, h.range, h.stiffness), (Motion::Hinge, b.part(half).unwrap(), 30.0, 0.0));
+            assert!((h.point - glam::DVec3::new(0.0, side * 0.8, base_z)).length() < 1e-12, "{:?}", h.point);
+            assert!((h.axis - glam::DVec3::X * -side).length() < 1e-12, "{:?}", h.axis);
+            // The nose tip swings outward (away from the seam plane y = 0).
+            let tip = glam::DVec3::new(0.0, 0.0, base_z + 3.4);
+            let swung = hinge(h.point, h.axis, 10.0).point(tip);
+            assert!(swung.y * side > 0.5, "{half}: {swung:?}");
+        }
+        assert!(b.articulation(joint("fairing_a", "fairing_b")).is_none(), "the seam is fixed");
+        let g = b.articulation(joint("s1_thrust", "s1_engine_1")).expect("a gimbal");
+        let e1 = &b.parts[b.part("s1_engine_1").unwrap() as usize];
+        assert_eq!((g.motion, g.moving, g.range), (Motion::Gimbal, b.part("s1_engine_1").unwrap(), 5.0));
+        assert!((g.point - e1.pose.pos).length() < 1e-12 && (g.axis - glam::DVec3::Z).length() < 1e-12);
+        assert!(b.articulation(joint("s1_tank", "s1_thrust")).is_none());
+        // The other layout stays a design: a ring base builds with no hinge.
+        let mut lib = library();
+        for (id, key) in [("fairing-1.6m-ogive", "base"), ("adapter-1.6m-937", "fairing_base")] {
+            lib.designs.get_mut(id).unwrap().geometry.insert(key.into(), Value::Text("ring".into()));
+        }
+        let ringed = build(&craft("small-launcher"), &lib, &Levels::Sandbox).unwrap_or_else(|e| panic!("{e:#?}"));
+        assert!(ringed.articulation(joint("adapter", "fairing_a")).is_none());
+    }
+
+    /// The thruster fixture (tear-out.md 4.1): the upper stage with its
+    /// payload builds; its eight cold-gas thrusters sit where their fills
+    /// place them, feed from the nitrogen bottle through the isolation valve
+    /// and the regulator, and answer to the flight computer; their torques
+    /// cover both ways about every axis, the roll couples with no net force.
+    #[test]
+    fn the_thruster_fixture() {
+        use crate::craft_model::types::Domain;
+        let b = build(&craft("upper-stage"), &library(), &Levels::Sandbox).unwrap_or_else(|e| panic!("{e:#?}"));
+        assert_eq!(b.parts.len(), 5);
+        let ad = &b.parts[b.part("adapter").unwrap() as usize];
+        let thrusters: Vec<_> = ad.components.iter().filter(|c| c.type_id == "thruster.cold_gas").collect();
+        assert_eq!(thrusters.len(), 8);
+        let fluids = b.network(Domain::Fluids);
+        let data = b.network(Domain::Data);
+        let (mut torque_pos, mut torque_neg) = (glam::DVec3::ZERO, glam::DVec3::ZERO);
+        for t in &thrusters {
+            let place = t.place.expect("placed");
+            let name = format!("adapter:{}/thruster", t.name);
+            assert!(fluids.connected(("adapter:n2/bottle", "port"), (&name, "in")), "{}", t.name);
+            assert!(data.connected(("adapter:computer/bus", "port"), (&format!("adapter:{}/valve", t.name), "bus")));
+            let (r, f) = (ad.pose.point(place.pos), ad.pose.dir(place.normal) * 10.0);
+            let tq = r.cross(f);
+            torque_pos = torque_pos.max(tq);
+            torque_neg = torque_neg.min(tq);
+            assert!(t.law.contains("extrapolated"), "10 N is past the data set's 3.6 N: {}", t.law);
+        }
+        assert!(torque_pos.min_element() > 7.0 && torque_neg.max_element() < -7.0, "{torque_pos} {torque_neg}");
+        let couple: glam::DVec3 = ["rcs_5", "rcs_6"]
+            .iter()
+            .map(|n| ad.components.iter().find(|c| c.name == *n).unwrap().place.unwrap().normal)
+            .sum();
+        assert!(couple.length() < 1e-12, "a roll couple has no net force");
+        // The isolation valve is shut until commanded: the gas waits.
+        let iso = ad.components.iter().find(|c| c.name == "rcs_iso").unwrap();
+        assert_eq!(iso.values["state"], Value::Text("closed".into()));
+        // Every load on a battery, the flight computer in the equipment bay.
+        let power = b.network(Domain::Power);
+        assert!(power.connected(("adapter:battery/battery", "out"), ("adapter:computer/power", "in")));
+        assert!(power.connected(("s2_thrust:battery/battery", "out"), ("s2_engine:controller/power", "in")));
     }
 
     /// The composability test (brief-parts step 5; spec section 12): a

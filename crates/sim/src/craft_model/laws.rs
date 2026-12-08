@@ -182,6 +182,114 @@ pub fn battery(n: f64, wh: f64, specific: f64, density: f64, case_t: f64, case: 
     (cells, 6.0 * side * side * case_t * case.density, side)
 }
 
+/// A wire harness of `pairs` circuits in parallel, each a conductor out and
+/// one back of cross-section `area` (m²) in an insulating wall `t_ins` (m),
+/// `length` (m) long (part-laws 3.6): its mass 2·pairs·L·(A·ρc + A_i·ρi),
+/// A_i = π((r + t)² − r²), r = √(A/π); its loop resistance 2·ρe·L/(pairs·A)
+/// (Ω), ρe the conductor's resistivity.
+pub fn harness(
+    pairs: f64,
+    length: f64,
+    area: f64,
+    t_ins: f64,
+    resistivity: f64,
+    c: &Material,
+    i: &Material,
+) -> (f64, f64) {
+    let r = math::sqrt_pos(area / PI);
+    let ins = PI * ((r + t_ins) * (r + t_ins) - r * r);
+    let mass = 2.0 * pairs * length * (area * c.density + ins * i.density);
+    (mass, 2.0 * resistivity * length / (pairs * area))
+}
+
+/// A slender rod's diameter (m) against Euler buckling between pins `l`
+/// apart under `sf` times `force`, π²EI/l² with I = πd⁴/64, and never below
+/// its compressive strength's area.
+pub fn rod_diameter(force: f64, l: f64, sf: f64, m: &Material) -> f64 {
+    let euler = math::pow(64.0 * sf * force * l * l / (PI * PI * PI * m.modulus), 0.25);
+    let crush = math::sqrt_pos(4.0 * sf * force / (PI * ultimate(m)));
+    euler.max(crush)
+}
+
+/// A flat end plate clamped at radius `a` under `p` at `sf`: Roark's
+/// 3·p·a²/(4t²) at the edge (table 11.2, case 10b), so t = a·√(3·sf·p/(4σu)).
+pub fn clamped_plate(p: f64, a: f64, sf: f64, sigma: f64) -> f64 {
+    a * math::sqrt_pos(3.0 * sf * p / (4.0 * sigma))
+}
+
+/// A double-acting hydraulic actuator of rated force `force` (N) and
+/// `stroke` (m) on a supply at `p` (Pa) (part-laws 4.7): the piston's area
+/// F/p, its bore r = √(F/(πp)); the barrel, the stroke plus two bore
+/// diameters long (the piston and the gland, E), holds p by hoop stress
+/// (never below gauge); two flat end caps and a piston as clamped plates;
+/// the rod, as long as the barrel, against Euler buckling between pins at
+/// full stroke. The mass (kg), the bore (m) and the length retracted (m).
+/// Not counted: the servovalve and its manifold, the feedback sensor.
+pub fn hydraulic_actuator(force: f64, stroke: f64, p: f64, sf: f64, m: &Material, gauge: f64) -> (f64, f64, f64) {
+    let sigma = ultimate(m);
+    let r = math::sqrt_pos(force / (PI * p));
+    let length = stroke + 4.0 * r;
+    let t = wall(hoop_thickness(p, r, sf, sigma), 0.0, gauge).t;
+    let cap = clamped_plate(p, r, sf, sigma).max(gauge);
+    let rod = rod_diameter(force, length + stroke, sf, m);
+    let barrel = TAU * (r + t / 2.0) * t * length;
+    let plates = 2.0 * PI * (r + t) * (r + t) * cap + PI * r * r * cap;
+    let mass = (barrel + plates + PI * rod * rod / 4.0 * length) * m.density;
+    (mass, r, length)
+}
+
+/// A brushless servomotor's continuous power over its mass (W/kg, E:
+/// aerospace frameless servomotors run about 0.5-2 kW/kg).
+pub const MOTOR_SPECIFIC_POWER: f64 = 1000.0;
+
+/// An electromechanical actuator of rated force `force` (N), `stroke` (m)
+/// and slew speed `speed` (m/s) (part-laws 4.7): a ball screw whose shaft,
+/// the stroke plus a nut's length long, resists Euler buckling at full
+/// stroke; a nut a cylinder two shaft diameters long and wide (E); a housing
+/// tube round the screw at gauge; a motor of power F·v at
+/// [`MOTOR_SPECIFIC_POWER`] (E). The mass (kg) and the motor's power (W).
+/// Not counted: the gearing, the brake, the controller.
+pub fn electromechanical_actuator(
+    force: f64,
+    stroke: f64,
+    speed: f64,
+    sf: f64,
+    m: &Material,
+    gauge: f64,
+) -> (f64, f64) {
+    let rough = rod_diameter(force, 2.0 * stroke, sf, m);
+    let screw_len = stroke + 2.0 * rough;
+    let d = rod_diameter(force, screw_len + stroke, sf, m);
+    let screw = PI * d * d / 4.0 * screw_len;
+    let nut = PI * (d * d - d * d / 4.0) * 2.0 * d;
+    let housing = PI * 2.0 * d * gauge * screw_len;
+    let power = force * speed;
+    ((screw + nut + housing) * m.density + power / MOTOR_SPECIFIC_POWER, power)
+}
+
+/// A pin's allowable shear over its ultimate tensile strength (E: von
+/// Mises, 1/√3), and a lug's allowable bearing over it (E: Bruhn D1's 1.5
+/// for e/D near 1.5, its ultimate bearing).
+pub const PIN_SHEAR: f64 = 0.577;
+pub const LUG_BEARING: f64 = 1.5;
+
+/// An engine's gimbal block carrying `sf` times `load` (N) (part-laws 4.8):
+/// a cross whose two pins are each in double shear, d = √(2·sf·F/(π·τ)), τ
+/// = [`PIN_SHEAR`]·σu; four lug ears (a clevis each side), each bearing
+/// half the load over d·t at [`LUG_BEARING`]·σu, an ear 2.5·d wide (edge
+/// distance 1.25·d, E) and as long; the cross a cube of 2·d; each pin
+/// through two ears and the cross. The mass (kg) and the pin (m).
+pub fn gimbal_block(load: f64, sf: f64, m: &Material) -> (f64, f64) {
+    let sigma = ultimate(m);
+    let d = math::sqrt_pos(2.0 * sf * load / (PI * PIN_SHEAR * sigma));
+    let t = sf * load / (2.0 * LUG_BEARING * sigma * d);
+    let w = 2.5 * d;
+    let ears = 4.0 * (w * w - PI * d * d / 4.0) * t;
+    let cross = 8.0 * d * d * d - 2.0 * PI * d * d / 4.0 * 2.0 * d;
+    let pins = 2.0 * PI * d * d / 4.0 * (2.0 * d + 2.0 * t);
+    ((ears + cross + pins) * m.density, d)
+}
+
 // ---------------------------------------------------------------------------
 // Stiffening (part-laws 2.6): stringers, ring frames, weld lands.
 
@@ -401,6 +509,16 @@ pub enum Law {
     /// A gas generator: a thrust chamber with no nozzle, its wall uncooled
     /// at its design temperature, and its injector (part-laws 4.4).
     GasGenerator,
+    /// A wire harness: copper and insulation by length (part-laws 3.6).
+    Harness,
+    /// A hydraulic actuator: barrel, caps, piston and rod (part-laws 4.7).
+    HydraulicActuator,
+    /// An electromechanical actuator: ball screw, nut, housing and motor
+    /// (part-laws 4.7).
+    ElectromechanicalActuator,
+    /// A gimbal block: a cross, pins in double shear, lugs in bearing
+    /// (part-laws 4.8).
+    GimbalBlock,
 }
 
 impl Law {
@@ -453,6 +571,12 @@ impl Law {
                 "safety_factor",
                 "min_gauge",
             ],
+            Law::Harness => {
+                &["pairs", "length", "conductor_area", "insulation_thickness", "resistivity", "conductor", "insulation"]
+            }
+            Law::HydraulicActuator => &["force", "stroke", "supply_pressure", "material", "safety_factor", "min_gauge"],
+            Law::ElectromechanicalActuator => &["force", "stroke", "speed", "material", "safety_factor", "min_gauge"],
+            Law::GimbalBlock => &["load", "material", "safety_factor"],
         }
     }
 
@@ -465,6 +589,10 @@ impl Law {
             Law::Spring => &[],
             Law::PumpPower => &["shaft_power", "ox_power", "fuel_power"],
             Law::GasGenerator => &["radius", "length", "wall"],
+            Law::Harness => &["resistance"],
+            Law::HydraulicActuator => &["bore", "length"],
+            Law::ElectromechanicalActuator => &["motor_power"],
+            Law::GimbalBlock => &["pin"],
         }
     }
 
@@ -477,6 +605,10 @@ impl Law {
             Law::Spring => "spring energy (part-laws 3.4)",
             Law::PumpPower => "pump power (part-laws 4.5)",
             Law::GasGenerator => "gas generator chamber and injector (part-laws 4.4)",
+            Law::Harness => "harness conductors and insulation (part-laws 3.6)",
+            Law::HydraulicActuator => "hydraulic actuator barrel, caps and rod (part-laws 4.7)",
+            Law::ElectromechanicalActuator => "electromechanical actuator screw, nut and motor (part-laws 4.7)",
+            Law::GimbalBlock => "gimbal cross, pins and lugs (part-laws 4.8)",
         }
     }
 
@@ -577,8 +709,65 @@ impl Law {
                 out.insert("wall".into(), Value::Num(w.t));
                 walls + inj
             }
+            Law::Harness | Law::HydraulicActuator | Law::ElectromechanicalActuator | Law::GimbalBlock => {
+                self.mechanism(v, materials, &mut out)?
+            }
         };
         Ok((mass, out))
+    }
+
+    /// The harness, actuator and gimbal laws (part-laws 3.6, 4.7, 4.8): the
+    /// mass, with what each derives put in `out`.
+    fn mechanism(self, v: &Params, materials: &Materials, out: &mut Params) -> Result<f64, String> {
+        let n = |k: &str| num(v, k);
+        let mat =
+            |k: &str| v.get(k).and_then(Value::text).ok_or(format!("needs a material {k}")).map(|id| materials.get(id));
+        Ok(match self {
+            Law::Harness => {
+                let (mass, ohm) = harness(
+                    n("pairs")?,
+                    n("length")?,
+                    n("conductor_area")?,
+                    n("insulation_thickness")?,
+                    n("resistivity")?,
+                    mat("conductor")??,
+                    mat("insulation")??,
+                );
+                out.insert("resistance".into(), Value::Num(ohm));
+                mass
+            }
+            Law::HydraulicActuator => {
+                let (mass, bore, length) = hydraulic_actuator(
+                    n("force")?,
+                    n("stroke")?,
+                    n("supply_pressure")?,
+                    n("safety_factor")?,
+                    mat("material")??,
+                    n("min_gauge")?,
+                );
+                out.insert("bore".into(), Value::Num(bore));
+                out.insert("length".into(), Value::Num(length));
+                mass
+            }
+            Law::ElectromechanicalActuator => {
+                let (mass, power) = electromechanical_actuator(
+                    n("force")?,
+                    n("stroke")?,
+                    n("speed")?,
+                    n("safety_factor")?,
+                    mat("material")??,
+                    n("min_gauge")?,
+                );
+                out.insert("motor_power".into(), Value::Num(power));
+                mass
+            }
+            Law::GimbalBlock => {
+                let (mass, pin) = gimbal_block(n("load")?, n("safety_factor")?, mat("material")??);
+                out.insert("pin".into(), Value::Num(pin));
+                mass
+            }
+            _ => return Err(format!("{} is not a mechanism law", self.name())),
+        })
     }
 }
 
@@ -813,6 +1002,49 @@ mod tests {
         let box_v = 16.0 * 16.2 / 314.0e3 / (PI / 4.0);
         assert!(close(side, box_v.cbrt(), 1e-12));
         assert!(close(case, 6.0 * side * side * 0.001 * al.density, 1e-12));
+    }
+
+    /// The harness, the actuators and the gimbal block by hand.
+    #[test]
+    fn harnesses_actuators_and_gimbals() {
+        let m = materials();
+        let (cu, etfe) = (m.get("copper-c11000").unwrap(), m.get("etfe").unwrap());
+        // 3 m of two 20 AWG pairs (0.519 mm²) in 0.25 mm of ETFE.
+        let (a, t) = (0.519e-6, 0.25e-3);
+        let r = (a / PI).sqrt();
+        let (mass, ohm) = harness(2.0, 3.0, a, t, 1.7241e-8, cu, etfe);
+        let want = 4.0 * 3.0 * (a * cu.density + PI * ((r + t) * (r + t) - r * r) * etfe.density);
+        assert!(close(mass, want, 1e-12) && close(ohm, 2.0 * 1.7241e-8 * 3.0 / (2.0 * a), 1e-12), "{mass} {ohm}");
+        // A 20 kN, 50 mm hydraulic actuator at 20 MPa in 6061.
+        let al = m.get("al-6061").unwrap();
+        let (f, stroke, p, sf) = (2.0e4, 0.05, 2.0e7, 1.4);
+        let (mass, bore, length) = hydraulic_actuator(f, stroke, p, sf, al, 0.001);
+        let rb = (f / (PI * p)).sqrt();
+        assert!(close(bore, rb, 1e-12) && close(length, stroke + 4.0 * rb, 1e-12));
+        let tw = (sf * p * rb / ultimate(al)).max(0.001);
+        let cap = (rb * (3.0 * sf * p / (4.0 * ultimate(al))).sqrt()).max(0.001);
+        let rod = (64.0 * sf * f * (length + stroke).powi(2) / (PI.powi(3) * al.modulus))
+            .powf(0.25)
+            .max((4.0 * sf * f / (PI * ultimate(al))).sqrt());
+        let want = (TAU * (rb + tw / 2.0) * tw * length
+            + 2.0 * PI * (rb + tw).powi(2) * cap
+            + PI * rb * rb * cap
+            + PI * rod * rod / 4.0 * length)
+            * al.density;
+        assert!(close(mass, want, 1e-9), "{mass} {want}");
+        // The electromechanical one carries the motor at 1 kW/kg: 20 kN at
+        // 0.1 m/s is 2 kW, 2 kg of motor.
+        let (emass, power) = electromechanical_actuator(f, stroke, 0.1, sf, m.get("stainless-301").unwrap(), 0.001);
+        assert!(close(power, 2000.0, 1e-12) && emass > 2.0, "{emass}");
+        // A 100 kN gimbal block of Ti-6Al-4V: the pin from double shear.
+        let ti = m.get("ti-6al-4v").unwrap();
+        let (gmass, pin) = gimbal_block(1.0e5, 1.4, ti);
+        let d = (2.0 * 1.4 * 1.0e5 / (PI * 0.577 * ultimate(ti))).sqrt();
+        let tl = 1.4 * 1.0e5 / (2.0 * 1.5 * ultimate(ti) * d);
+        let want = (4.0 * (6.25 * d * d - PI * d * d / 4.0) * tl + 8.0 * d.powi(3) - PI * d.powi(3)
+            + PI * d * d / 2.0 * (2.0 * d + 2.0 * tl))
+            * ti.density;
+        assert!(close(pin, d, 1e-12) && close(gmass, want, 1e-9), "{gmass} {want}");
     }
 
     /// Stiffening by hand: Farrar's smeared panel, Shanley's ring and its

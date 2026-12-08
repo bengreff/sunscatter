@@ -13,7 +13,7 @@
         (name: "safety_factor", class: Geometry, kind: Number(unit: "1", min: Fixed(1.25), max: Fixed(4.0)), default: 1.5),
         (name: "construction", class: Geometry, kind: Choice(["metal", "overwrapped"])),
         (name: "shell", class: Geometry, kind: Material(["ti-6al-4v", "inconel-718", "stainless-301", "al-6061", "cfrp", "kevlar-49"])),
-        (name: "liner", class: Geometry, kind: Material(["al-6061", "ti-6al-4v", "stainless-301"]), default: "al-6061"),
+        (name: "liner", class: Geometry, kind: Material(["al-6061", "ti-6al-4v", "stainless-301", "inconel-718"]), default: "al-6061"),
         (name: "liner_thickness", class: Geometry, kind: Number(unit: "m", min: Fixed(0.0003), max: Fixed(0.005)), default: 0.001),
         (name: "min_gauge", class: Geometry, kind: Number(unit: "m", min: Fixed(0.0003), max: Fixed(0.005)), default: 0.0008),
         (name: "gas", class: Geometry, kind: Choice(["He", "N2"])),

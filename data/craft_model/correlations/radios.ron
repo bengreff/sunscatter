@@ -1,0 +1,31 @@
+// S-band radios (part-laws 5; D138): mass by role (no x: a constant per
+// class, the geometric mean). Source: NASA Ames, State-of-the-Art of Small
+// Spacecraft Technology (2024), Table 9-3 "Radios" (manufacturers' data as
+// the report prints it), its S-band units with a stated mass (multi-band
+// software radios left out). The role is the report's type column
+// (transmitter, transceiver, transponder). The transponders are two units,
+// too few for their own fit (MIN_ROWS): a design picks one only when a third
+// is added.
+(
+    id: "radios",
+    what: "S-band spacecraft radios",
+    y: "mass",
+    y_unit: "kg",
+    rows: [
+        (name: "AAC Clyde Space TX-2400", class: Some("transmitter"), y: 0.070, source: "NASA SOA 2024, Table 9-3: 70 g"),
+        (name: "IQ Technologies HISPICO", class: Some("transmitter"), y: 0.100, source: "NASA SOA 2024, Table 9-3: 100 g"),
+        (name: "CUBECOM STXG2", class: Some("transmitter"), y: 0.137, source: "NASA SOA 2024, Table 9-3: 137 g"),
+        (name: "Emhiser Research ETT-01EBA102-00", class: Some("transmitter"), y: 0.057, source: "NASA SOA 2024, Table 9-3: 57 g"),
+        (name: "EnduroSat S-band Transmitter", class: Some("transmitter"), y: 0.250, source: "NASA SOA 2024, Table 9-3: 250 g"),
+        (name: "Tethers Unlimited SWIFT-SLX", class: Some("transceiver"), y: 0.300, source: "NASA SOA 2024, Table 9-3: 300 g (SDR, S-band only)"),
+        (name: "Vulcan Wireless NSR-SDR-S/S", class: Some("transceiver"), y: 0.375, source: "NASA SOA 2024, Table 9-3: 375 g"),
+        (name: "IQ Technologies SLINK-PHY", class: Some("transceiver"), y: 0.275, source: "NASA SOA 2024, Table 9-3: 275 g"),
+        (name: "ISISPACE TXS", class: Some("transceiver"), y: 0.132, source: "NASA SOA 2024, Table 9-3: 132 g"),
+        (name: "EnduroSat S-band Transceiver II", class: Some("transceiver"), y: 0.195, source: "NASA SOA 2024, Table 9-3: 195 g"),
+        (name: "EnduroSat S-band Transceiver III", class: Some("transceiver"), y: 0.250, source: "NASA SOA 2024, Table 9-3: 250 g"),
+        (name: "Syrlinks EWC31", class: Some("transceiver"), y: 0.405, source: "NASA SOA 2024, Table 9-3: 405 g"),
+        (name: "Syrlinks EWC31-NG", class: Some("transceiver"), y: 0.360, source: "NASA SOA 2024, Table 9-3: 360 g"),
+        (name: "L3Harris CXS-1000", class: Some("transponder"), y: 1.360, source: "NASA SOA 2024, Table 9-3: 1360 g (L and S band)"),
+        (name: "General Dynamics S-Band TDRSS/DSN", class: Some("transponder"), y: 4.900, source: "NASA SOA 2024, Table 9-3: 4900 g"),
+    ],
+)

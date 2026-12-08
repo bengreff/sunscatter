@@ -178,7 +178,10 @@ fn the_rules_refuse_with_a_reason() {
             "a designed component sized freely",
             Box::new(|_, c| {
                 let pick = Pick::Sized { of: "computer.engine_controller".into(), params: Default::default() };
-                c.parts[1].production.fills.insert("controller".into(), vec![Fill { name: "c".into(), pick }]);
+                c.parts[1]
+                    .production
+                    .fills
+                    .insert("controller".into(), vec![Fill { name: "c".into(), pick, at: None }]);
             }),
             "needs a design",
         ),
@@ -186,7 +189,10 @@ fn the_rules_refuse_with_a_reason() {
             "a component that does not fit its slot",
             Box::new(|_, c| {
                 let pick = Pick::Design("test-transducer".into());
-                c.parts[1].production.fills.insert("controller".into(), vec![Fill { name: "c".into(), pick }]);
+                c.parts[1]
+                    .production
+                    .fills
+                    .insert("controller".into(), vec![Fill { name: "c".into(), pick, at: None }]);
             }),
             "does not fit slot \"controller\"",
         ),

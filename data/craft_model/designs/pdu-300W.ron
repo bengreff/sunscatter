@@ -1,0 +1,9 @@
+// A 300 W power distribution unit (a premade design): its mass the fit
+// over correlations/pdus.ron at 300 W (E); its own draw 3 W (E: 1 % of its
+// rating).
+(
+    id: "pdu-300W",
+    of: "power.distribution",
+    geometry: {"rated_power": 300.0, "power": 3.0},
+    labels: {"power": E("about 1 % of its rating for its switches and housekeeping")},
+)

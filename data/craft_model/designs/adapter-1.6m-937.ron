@@ -1,6 +1,6 @@
 // A generic payload adapter and equipment bay: a cone from 1.6 m to the
-// 937 mm interface, the upper stage's flight computer, IMU and battery
-// inside, the payload's release and pushers at its top. Load case: a payload
+// 937 mm interface, the upper stage's flight computer, IMU, GNSS receiver,
+// S-band radio, battery and power distribution inside, the payload's release and pushers at its top. Load case: a payload
 // of up to 300 kg at 6 g plus margin, 20 kN (the designer's); the minimum
 // gauge governs.
 (
@@ -14,7 +14,12 @@
         fills: {
             "avionics": [(name: "computer", pick: Design("fc-triple"))],
             "batteries": [(name: "battery", pick: Design("battery-ves16-8s2p"))],
-            "sensors": [(name: "imu", pick: Design("imu-tactical"))],
+            "sensors": [(name: "imu", pick: Design("imu-tactical")), (name: "gnss", pick: Design("gnss-unit"))],
+            "radios": [(name: "radio", pick: Design("radio-s-transceiver"))],
+            "power": [(name: "pdu", pick: Design("pdu-300W"))],
+            // One harness from the distribution unit to the avionics (2 m,
+            // the designer's until routing gives it).
+            "harness": [(name: "avionics_harness", pick: Sized(of: "harness.wire", params: {"length": 2.0, "pairs": 2}))],
             "release": [(name: "payload_bolts", pick: Sized(of: "release.pyro_bolt", params: {"count": 4, "mass": 1.2}))],
             "pushers": [
                 (name: "spring_1", pick: Sized(of: "pusher.spring", params: {"energy": 15.0, "stroke": 0.03})),
@@ -24,9 +29,15 @@
             ],
         },
         routes: [
-            ("battery:battery.out", "computer:power.in"),
-            ("battery:battery.out", "imu:power.in"),
+            ("battery:battery.out", "pdu:bus.in"),
+            ("pdu:bus.in", "avionics_harness:wire.a"),
+            ("avionics_harness:wire.b", "computer:power.in"),
+            ("avionics_harness:wire.b", "imu:power.in"),
+            ("avionics_harness:wire.b", "gnss:power.in"),
+            ("avionics_harness:wire.b", "radio:power.in"),
             ("computer:bus.port", "imu:out.bus"),
+            ("computer:bus.port", "gnss:out.bus"),
+            ("computer:bus.port", "radio:link.bus"),
             ("computer:bus.port", "payload_bolts:firing.bus"),
         ],
     ),

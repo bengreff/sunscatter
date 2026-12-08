@@ -1,0 +1,24 @@
+// A hydraulic linear actuator (thrust vector control, a valve): its bore
+// from the rated force over the supply pressure, its barrel, caps, piston
+// and rod by law (part-laws 4.7). The supply (a tap off a pump's discharge,
+// or its own power pack) is not on the fluid network yet; the servovalve
+// and the position sensor are not counted.
+(
+    id: "actuator.hydraulic",
+    family: "actuator",
+    version: 1,
+    make: Parametric,
+    params: [
+        (name: "force", class: Geometry, kind: Number(unit: "N", min: Fixed(10.0), max: Fixed(1.0e6))),
+        (name: "stroke", class: Geometry, kind: Number(unit: "m", min: Fixed(0.005), max: Fixed(1.0))),
+        (name: "supply_pressure", class: Geometry,
+         kind: Number(unit: "Pa", min: Fixed(1.0e6), max: ByLevel(field: "F5", table: [(0.0, 2.1e7), (1.0, 2.8e7), (3.0, 3.5e7)]))),
+        (name: "material", class: Geometry, kind: Material(["al-7075", "al-6061", "ti-6al-4v", "stainless-301"]), default: "al-7075"),
+        (name: "safety_factor", class: Geometry, kind: Number(unit: "1", min: Fixed(1.1), max: Fixed(4.0)), default: 1.5),
+        (name: "min_gauge", class: Geometry, kind: Number(unit: "m", min: Fixed(0.0003), max: Fixed(0.01)), default: 0.001),
+    ],
+    envelope: Cylinder(radius: Param("bore"), length: Param("length")),
+    mass: Law(HydraulicActuator),
+    elements: [(name: "servo", domain: Data, role: Node, model: "actuator", terminals: ["bus"])],
+    failures: [(name: "stuck", kind: Fatigue)],
+)

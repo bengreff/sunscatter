@@ -1,0 +1,18 @@
+// A power distribution unit: switches, fuses and converters between a
+// battery and its loads. Its mass is the fit over correlations/pdus.ron
+// against its rated output power (E); its own draw (`power`, W) is a load on
+// its bus.
+(
+    id: "power.distribution",
+    family: "power",
+    version: 1,
+    make: Designed,
+    params: [
+        (name: "rated_power", class: Geometry, kind: Number(unit: "W", min: Fixed(5.0), max: Fixed(20000.0))),
+        (name: "power", class: Geometry, kind: Number(unit: "W", min: Fixed(0.0), max: Fixed(200.0))),
+    ],
+    envelope: Box(x: Lit(0.2), y: Lit(0.15), z: Lit(0.08)),
+    mass: Fit(set: "pdus", x: Some("rated_power")),
+    elements: [(name: "bus", domain: Power, role: Node, model: "load", terminals: ["in"])],
+    failures: [],
+)
