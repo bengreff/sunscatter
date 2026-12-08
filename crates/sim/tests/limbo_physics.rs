@@ -141,13 +141,11 @@ fn drag_decay_matches_king_hele_and_an_iss_like_ballistic_number() {
     assert!((1_500.0..6_000.0).contains(&per_month), "{per_month} m/month");
 }
 
-/// A flat plate 10 m × 10 m × 2 cm, its faces ±Y (`craft::small::PLATE`).
+/// The catalogue's flat plate (`craft/plate.ron`: `plate.flat`, 1 m × 1 m
+/// × 1 mm of aluminium), its faces ±Z.
 fn plate() -> std::sync::Arc<sim::craft::Craft> {
-    sim::craft::craft_of(&sim::craft::small::id("plate"))
+    sim::craft::craft_of(&sim::craft::from_model::id("plate"))
 }
-
-/// Turns body +Z onto body +Y: the plate's lit face's normal.
-const Z_TO_Y: DQuat = DQuat::from_xyzw(std::f64::consts::FRAC_1_SQRT_2, 0.0, 0.0, std::f64::consts::FRAC_1_SQRT_2);
 
 #[test]
 fn radiation_pressure_on_a_flat_plate_is_the_analytic_value() {
@@ -158,7 +156,7 @@ fn radiation_pressure_on_a_flat_plate_is_the_analytic_value() {
     let to_sun = snap.relative_r(w.find("Sun").unwrap().node, earth);
     let (d_sun, s) = (to_sun.length(), -to_sun.normalize());
     let plate = plate();
-    // The plate's surface table from its own bake (a 2 cm plate has no
+    // The plate's surface table from its own bake (a 1 mm plate has no
     // interior volume for a thermal network, so no full design).
     let bake = sim::aero::bake(&plate.surface, &plate.cells, &sim::aero::BakeOptions::default());
     let table = sim::forces::SurfaceTable::new(&bake, plate.spec.aero.cd0);
@@ -177,16 +175,16 @@ fn radiation_pressure_on_a_flat_plate_is_the_analytic_value() {
     let flux = sim::light::sunlight(&w, &snap, earth, r).length();
     let pressure = flux / sim::relativity::C;
     assert!((flux - 3.828e26 / (4.0 * std::f64::consts::PI * (d_sun - 3.0e7).powi(2))).abs() < 1e-6 * flux);
-    let area = 100.0;
+    let area = 1.0;
     // (incidence, specular, diffuse) → the textbook force on a plate:
     // F = P·A·cosθ·[(1−ε)·ŝ + 2(ε·cosθ + δ/3)·n̂_in] (Montenbruck & Gill).
     for (theta_deg, eps, delta) in
         [(0.0, 0.0, 0.0), (0.0, 0.6, 0.2), (60.0, 0.0, 0.0), (60.0, 1.0, 0.0), (45.0, 0.3, 0.3)]
     {
         let theta = f64::to_radians(theta_deg);
-        // Body +Y (the lit face's normal) turned θ away from the Sun.
+        // Body +Z (the lit face's normal) turned θ away from the Sun.
         let n_out = (-s * theta.cos() + s.any_orthonormal_vector() * theta.sin()).normalize();
-        let q = sim::vessel::quat_z_to(n_out) * Z_TO_Y;
+        let q = sim::vessel::quat_z_to(n_out);
         let a = srp(q, Optics { specular: eps, diffuse: delta }, r);
         let c = theta.cos();
         let expected = (s * (1.0 - eps) - n_out * (2.0 * (eps * c + delta / 3.0))) * (pressure * area * c / mass);

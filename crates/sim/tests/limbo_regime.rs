@@ -51,6 +51,17 @@ fn assert_same(w: &World, a: &Vessel, b: &Vessel, what: &str) {
     assert_eq!(a, b, "{what}: vessel");
 }
 
+/// The thruster fixture (`craft/upper-stage.ron`: the catalogue's upper
+/// stage with eight cold-gas thrusters, FOUNDATION-3) coasting at `(r, v)`
+/// relative to `anchor`, its reaction control opened (its valve strokes in
+/// its first live ticks).
+fn stage(w: &World, anchor: sim::frame::NodeId, r: DVec3, v: DVec3) -> Vessel {
+    let craft = sim::craft::craft_of(&sim::craft::from_model::id("upper-stage"));
+    let mut s = Vessel::coasting(w, VesselId(1), t0(), anchor, r, v, &craft);
+    s.command(w, &sim::craft::command::ShipCommand::Rcs("*".into(), true)).unwrap();
+    s
+}
+
 /// Leaving Earth's Laplace sphere (~924,000 km) held prograde, retrograde
 /// or surface-prograde with no reference named: the automatic reference
 /// turns from Earth to the Sun at an integrator step of the coast (an
@@ -71,7 +82,7 @@ fn the_automatic_reference_changes_at_the_same_epoch_at_every_frame_rate() {
     for (hold, speed) in holds {
         let controls = Controls { sas: true, hold, speed, ..Controls::default() };
         let what = format!("{hold:?} {speed:?}");
-        let mut s = Vessel::coasting(&w, VesselId(1), t0(), earth.node, r, v, &sim::craft::small::rocket());
+        let mut s = stage(&w, earth.node, r, v);
         assert!(matches!(s.phase, Phase::Coasting { .. }));
         // Settled in Earth's frame first.
         fly(&w, &mut s, t0().add_seconds(600.0), 100.0 / 60.0, &controls);
@@ -116,7 +127,7 @@ fn the_automatic_reference_does_not_follow_the_anchor() {
     let r = DVec3::new(1.59e9, 1.0e7, 0.0);
     let v = DVec3::new(3_000.0, 300.0, 0.0);
     let controls = Controls { sas: true, hold: HoldMode::Prograde, ..Controls::default() };
-    let mut s = Vessel::coasting(&w, VesselId(1), t0(), earth.node, r, v, &sim::craft::small::rocket());
+    let mut s = stage(&w, earth.node, r, v);
     fly(&w, &mut s, t0().add_seconds(600.0), 100.0 / 60.0, &controls);
     let end = s.time.add_seconds(40_000.0);
     let mut jump = s.clone();
@@ -152,7 +163,7 @@ fn a_month_held_prograde_with_tight_budgets_is_one_calls() {
     let controls = Controls { sas: true, hold: HoldMode::Prograde, ..Controls::default() };
     let el = Elements { a: 6_378_137.0 + 700_000.0, e: 0.0005, i: 0.9, raan: 1.0, argp: 0.5, mean_anomaly: 0.0 };
     let (r, v) = el.to_state(earth.gm);
-    let s = Vessel::coasting(&w, VesselId(1), t0(), earth.node, r, v, &sim::craft::small::rocket());
+    let s = stage(&w, earth.node, r, v);
     let mut lead = s.clone();
     lead.advance(&w, t0().add_seconds(540.0), &controls, usize::MAX);
     let cases =
