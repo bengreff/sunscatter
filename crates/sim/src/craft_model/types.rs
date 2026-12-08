@@ -4,6 +4,7 @@
 //! surfaces, slots for components, network elements, failure modes. A new
 //! type is data; new physics or new hand-built geometry is code.
 
+use super::laws::Mass;
 use super::mount::{Bind, SurfaceSpec};
 use super::param::{ParamSpec, Params};
 use super::shape::Builder;
@@ -172,11 +173,9 @@ pub struct ComponentType {
     pub make: Make,
     pub params: Vec<ParamSpec>,
     pub envelope: Envelope,
-    /// Its dry mass (kg).
-    // The mass laws come with the behaviour models; until then the mass is
-    // a parameter whose value the design labels (D134's order still holds:
-    // a published value calibrates it, section 9).
-    pub mass: Bind<f64>,
+    /// Its dry mass (kg): a physics law, a fitted correlation (answers 6,
+    /// 41), or (the first fixture) a parameter the design labels.
+    pub mass: Mass,
     #[serde(default)]
     pub elements: Vec<ElementSpec>,
     #[serde(default)]
@@ -228,11 +227,14 @@ fn check_elements(elements: &[ElementSpec]) -> Result<(), String> {
     Ok(())
 }
 
-/// Checks that every parameter a binding names is a parameter of `params`.
-fn check_bind(what: &str, b: &Bind<f64>, params: &[ParamSpec]) -> Result<(), String> {
+/// Checks that every parameter a binding names is a parameter of `params`
+/// or a value the type's law derives (`derived`).
+fn check_bind(what: &str, b: &Bind<f64>, params: &[ParamSpec], derived: &[&str]) -> Result<(), String> {
     match b {
         Bind::Lit(x) if !x.is_finite() => Err(format!("{what}: {x} is not finite")),
-        Bind::Param(p) if !params.iter().any(|s| s.name == *p) => Err(format!("{what}: no parameter {p:?}")),
+        Bind::Param(p) if !params.iter().any(|s| s.name == *p) && !derived.contains(&p.as_str()) => {
+            Err(format!("{what}: no parameter {p:?}"))
+        }
         _ => Ok(()),
     }
 }
@@ -252,10 +254,11 @@ impl PartType {
         unique("surfaces", self.surfaces.iter().map(|s| s.name.as_str()))?;
         for s in &self.surfaces {
             let what = format!("surfaces.{}", s.name);
-            s.mount.map(|b| check_bind(&format!("{what}.mount"), b, &self.params).map(|_| 0.0))?;
+            let out = self.shape.outputs();
+            s.mount.map(|b| check_bind(&format!("{what}.mount"), b, &self.params, out).map(|_| 0.0))?;
             unique(&format!("{what}.ports"), s.ports.iter().map(|p| p.name.as_str()))?;
             for p in &s.ports {
-                check_bind(&format!("{what}.ports.{}.offset", p.name), &p.offset, &self.params)?;
+                check_bind(&format!("{what}.ports.{}.offset", p.name), &p.offset, &self.params, out)?;
                 if let Some(Bind::Param(m)) = &p.medium {
                     if !self.params.iter().any(|s| s.name == *m) {
                         return Err(format!("{what}.ports.{}.medium: no parameter {m:?}", p.name));
@@ -280,8 +283,13 @@ impl ComponentType {
             return Err("id and family must not be empty".into());
         }
         check_params(&self.params)?;
-        check_bind("mass", &self.mass, &self.params)?;
-        let bind = |what: &str, b: &Bind<f64>| check_bind(&format!("envelope.{what}"), b, &self.params);
+        for p in self.mass.reads() {
+            if !self.params.iter().any(|s| s.name == p) {
+                return Err(format!("mass: needs a parameter {p:?}"));
+            }
+        }
+        let out = self.mass.outputs();
+        let bind = |what: &str, b: &Bind<f64>| check_bind(&format!("envelope.{what}"), b, &self.params, out);
         match &self.envelope {
             Envelope::Box { x, y, z } => {
                 bind("x", x)?;
@@ -311,7 +319,7 @@ mod tests {
             make: Make::Parametric,
             params: vec![],
             envelope: Envelope::Sphere { radius: Bind::Lit(0.1) },
-            mass: Bind::Lit(1.0),
+            mass: Mass::Lit(1.0),
             elements: vec![],
             failures: vec![],
             jettisonable: false,

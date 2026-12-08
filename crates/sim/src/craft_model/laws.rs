@@ -1,0 +1,664 @@
+//! The mass laws of the parts catalogue (answers 6, 9, 10, 41;
+//! `docs/technical/part-laws.md` gives each one's equation, inputs, range,
+//! source and label). Every law is a pure function of a design's values and
+//! a material from `data/materials.ron` (answer 11); the builders
+//! ([`super::shape`]) and the component mass rule ([`Mass`]) call them.
+//!
+//! Where physics is thin (valves, avionics, sensors, release devices,
+//! thrusters) the law is a correlation fitted across a committed data set of
+//! many real units ([`DataSet`], [`Fit`]), labelled E, never one vehicle's
+//! number (answer 5, D125). Parts and components just have masses (answer
+//! 10): no allowance fractions for welds and brackets.
+
+use super::mount::Bind;
+use super::param::{Params, Value};
+use crate::materials::{Material, Materials};
+use crate::math::{self, PI, TAU};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+/// The temperature walls are sized at (K): room, where tanks are proof
+/// tested; conservative for cryogenic tanks, whose alloys are stronger cold.
+pub const SIZING_K: f64 = 295.0;
+
+/// A material's ultimate strength at [`SIZING_K`] (Pa).
+pub fn ultimate(m: &Material) -> f64 {
+    m.strength_at(SIZING_K).1
+}
+
+/// What set a wall's thickness.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Governs {
+    Pressure,
+    Buckling,
+    MinGauge,
+}
+
+impl Governs {
+    pub fn name(self) -> &'static str {
+        match self {
+            Governs::Pressure => "pressure",
+            Governs::Buckling => "buckling",
+            Governs::MinGauge => "minimum gauge",
+        }
+    }
+}
+
+/// A sized wall: its thickness (m) and what set it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Wall {
+    pub t: f64,
+    pub governs: Governs,
+}
+
+/// The thickest of a pressure, a buckling and a minimum-gauge thickness.
+pub fn wall(pressure: f64, buckling: f64, min_gauge: f64) -> Wall {
+    if min_gauge >= pressure && min_gauge >= buckling {
+        Wall { t: min_gauge, governs: Governs::MinGauge }
+    } else if pressure >= buckling {
+        Wall { t: pressure, governs: Governs::Pressure }
+    } else {
+        Wall { t: buckling, governs: Governs::Buckling }
+    }
+}
+
+/// A cylinder's wall against its hoop stress p·r/t at `sf` times `p` (Pa):
+/// sf·p·r/σu.
+pub fn hoop_thickness(p: f64, r: f64, sf: f64, sigma: f64) -> f64 {
+    sf * p * r / sigma
+}
+
+/// An ellipsoidal head's wall (half a spheroid of radius `r`, height `k`·r):
+/// the crown's membrane stress p·r/(2k·t) and, below k = 1/√2, the
+/// equator's compressive hoop stress (1/(2k²) − 1)·p·r/t, at `sf` times `p`.
+/// k = 1 is a hemisphere (sf·p·r/(2σ)).
+pub fn dome_thickness(p: f64, r: f64, k: f64, sf: f64, sigma: f64) -> f64 {
+    let crown = sf * p * r / (2.0 * k * sigma);
+    let equator = sf * p * r * (1.0 / (2.0 * k * k) - 1.0).max(0.0) / sigma;
+    crown.max(equator)
+}
+
+/// The thinnest wall (m) with which a cylinder of radius `r` and modulus
+/// `e` carries `sf` times a compressive `load` (N, axial plus bending's
+/// equivalent), relieved by an internal `pressure` (Pa) on its ends
+/// (p·r/2 per metre of circumference) and stiffened by it (SP-8007's Δγ,
+/// [`crate::systems::structure::pressurised_buckling`], the runtime check's
+/// own law, so a sized wall passes it). The unpressurised buckling line load
+/// is γ·0.605·E·t²/r with the knockdown γ = [`crate::catalog::KNOCKDOWN`].
+/// Zero when the pressure alone carries the load.
+pub fn buckling_thickness(load: f64, r: f64, e: f64, sf: f64, pressure: f64) -> f64 {
+    let need = sf * load / (TAU * r) - pressure.max(0.0) * r / 2.0;
+    if need <= 0.0 {
+        return 0.0;
+    }
+    let gamma = crate::catalog::KNOCKDOWN;
+    let carries = |t: f64| {
+        let n0 = gamma * 0.605 * e * t * t / r;
+        crate::systems::structure::pressurised_buckling(n0, r, pressure.max(0.0))
+    };
+    // Unpressurised, the wall that carries `need` exactly: an upper bound.
+    let mut hi = math::sqrt_pos(need * r / (gamma * 0.605 * e));
+    let mut lo = 0.0;
+    for _ in 0..64 {
+        let mid = 0.5 * (lo + hi);
+        if carries(mid) >= need {
+            hi = mid;
+        } else {
+            lo = mid;
+        }
+    }
+    hi
+}
+
+/// A conical shell's wall against `sf` times `load` (N): SP-8019's
+/// equivalent cylinder, P_cr = 2π·γ·0.605·E·t²·cos²α (half-angle α), so the
+/// cylinder's law with the load over cos²α. Unpressurised.
+pub fn cone_buckling_thickness(load: f64, r: f64, half_angle: f64, e: f64, sf: f64) -> f64 {
+    let c = math::cos(half_angle);
+    buckling_thickness(load / (c * c), r, e, sf, 0.0)
+}
+
+/// The area of half a spheroid of equator radius `a` and height `c`
+/// (`c` ≤ `a`): an ellipsoidal head.
+pub fn dome_area(a: f64, c: f64) -> f64 {
+    if c >= a {
+        return 2.0 * PI * a * a;
+    }
+    let e = math::sqrt_pos(1.0 - c * c / (a * a));
+    PI * a * a * (1.0 + (1.0 - e * e) / e * math::atanh(e))
+}
+
+/// The volume of half a spheroid of equator radius `a` and height `c`.
+pub fn dome_volume(a: f64, c: f64) -> f64 {
+    2.0 / 3.0 * PI * a * a * c
+}
+
+/// A sphere's radius from its volume.
+pub fn sphere_radius(v: f64) -> f64 {
+    math::cbrt(3.0 * v / (4.0 * PI))
+}
+
+/// A thin spherical shell's wall at `sf` times `p`: sf·p·r/(2σu).
+pub fn sphere_thickness(p: f64, r: f64, sf: f64, sigma: f64) -> f64 {
+    sf * p * r / (2.0 * sigma)
+}
+
+/// A tube's wall and mass: hoop stress at `sf` times `p` over the inner
+/// diameter `d`, never below `min_gauge`; mass π·(d + t)·t·L·ρ.
+pub fn tube(d: f64, length: f64, p: f64, sf: f64, m: &Material, min_gauge: f64) -> (Wall, f64) {
+    let w = wall(hoop_thickness(p, d / 2.0, sf, ultimate(m)), 0.0, min_gauge);
+    (w, PI * (d + w.t) * w.t * length * m.density)
+}
+
+/// A helical spring's mass storing `energy` (J): the wire in torsion holds
+/// τ²·V/(4G) at a working stress τ on its surface, so V = 4·G·U/τ², with
+/// τ = [`SPRING_SHEAR`]·σu and G = E/(2(1 + ν)), ν = 0.3.
+pub fn spring_mass(energy: f64, m: &Material) -> f64 {
+    let g = m.modulus / 2.6;
+    let tau = SPRING_SHEAR * ultimate(m);
+    4.0 * g * energy / (tau * tau) * m.density
+}
+
+/// A static helical compression spring's allowable shear stress over its
+/// wire's ultimate tensile strength (E: Shigley's Mechanical Engineering
+/// Design, chapter 10, about 0.45 for static service).
+pub const SPRING_SHEAR: f64 = 0.45;
+
+/// Cylindrical cells packed in a square grid fill π/4 of their box.
+pub const CELL_PACKING: f64 = PI / 4.0;
+
+/// A battery of `n` cells, each `wh` (Wh) at `specific` (Wh/kg) and
+/// `density` (Wh/L), in a cubic case of wall `case_t` (m) of `case`: the
+/// cells' mass, the case's mass and the case's side (m).
+pub fn battery(n: f64, wh: f64, specific: f64, density: f64, case_t: f64, case: &Material) -> (f64, f64, f64) {
+    let cells = n * wh / specific;
+    let side = math::cbrt(n * wh / (density * 1000.0) / CELL_PACKING);
+    (cells, 6.0 * side * side * case_t * case.density, side)
+}
+
+// ---------------------------------------------------------------------------
+// Correlations (answer 6): a data set of real units and its fit.
+
+/// One unit in a data set: its name, its class (if the set has classes),
+/// its x (if the law has one), its y, the source and whether the values
+/// are still to be checked against that source (given from memory, as
+/// `data/materials.ron`'s `verify`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Row {
+    pub name: String,
+    #[serde(default)]
+    pub class: Option<String>,
+    #[serde(default)]
+    pub x: Option<f64>,
+    pub y: f64,
+    pub source: String,
+    #[serde(default)]
+    pub verify: bool,
+}
+
+/// A committed data set of real units (`data/craft_model/correlations/`),
+/// one file each, its id the file's stem.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DataSet {
+    pub id: String,
+    /// What it holds, in words.
+    pub what: String,
+    pub y: String,
+    pub y_unit: String,
+    /// The x of a power law y = a·xᵇ; `None`: y is a constant per class.
+    #[serde(default)]
+    pub x: Option<String>,
+    #[serde(default)]
+    pub x_unit: String,
+    pub rows: Vec<Row>,
+}
+
+/// A fitted law: y = a·xᵇ (b = 0 for a constant), fitted by least squares
+/// on ln y (and ln x), with its data's extent and its scatter.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Fit {
+    pub a: f64,
+    pub b: f64,
+    pub n: usize,
+    /// The root mean square of the ln residuals (0.1 ≈ ±10 %).
+    pub scatter: f64,
+    pub x_min: f64,
+    pub x_max: f64,
+}
+
+/// The fewest units a fit takes (never one vehicle, answer 6).
+pub const MIN_ROWS: usize = 3;
+
+impl Fit {
+    /// Fits y = a·xᵇ to `(x, y)` pairs (all x given), or y = a to the `y`
+    /// alone (no x): least squares on the logarithms.
+    pub fn of(rows: &[(Option<f64>, f64)]) -> Result<Fit, String> {
+        let n = rows.len();
+        if n < MIN_ROWS {
+            return Err(format!("{n} units: a fit takes at least {MIN_ROWS}"));
+        }
+        if rows.iter().any(|&(x, y)| !(y > 0.0 && y.is_finite()) || x.is_some_and(|x| !(x > 0.0 && x.is_finite()))) {
+            return Err("every x and y must be positive and finite".into());
+        }
+        let with_x = rows.iter().filter(|r| r.0.is_some()).count();
+        if with_x != 0 && with_x != n {
+            return Err("either every unit has an x or none does".into());
+        }
+        let ly: Vec<f64> = rows.iter().map(|r| math::ln(r.1)).collect();
+        let lx: Vec<f64> = rows.iter().map(|r| r.0.map_or(0.0, math::ln)).collect();
+        let nf = n as f64;
+        let (mx, my) = (lx.iter().sum::<f64>() / nf, ly.iter().sum::<f64>() / nf);
+        let sxx: f64 = lx.iter().map(|x| (x - mx) * (x - mx)).sum();
+        let sxy: f64 = lx.iter().zip(&ly).map(|(x, y)| (x - mx) * (y - my)).sum();
+        let b = if with_x == 0 {
+            0.0
+        } else if sxx > 0.0 {
+            sxy / sxx
+        } else {
+            return Err("every unit has the same x: no slope to fit".into());
+        };
+        let ln_a = my - b * mx;
+        let ss: f64 = lx.iter().zip(&ly).map(|(x, y)| (y - ln_a - b * x) * (y - ln_a - b * x)).sum();
+        let xs = rows.iter().filter_map(|r| r.0);
+        Ok(Fit {
+            a: math::exp(ln_a),
+            b,
+            n,
+            scatter: math::sqrt_pos(ss / nf),
+            x_min: xs.clone().fold(f64::INFINITY, f64::min),
+            x_max: xs.fold(f64::NEG_INFINITY, f64::max),
+        })
+    }
+
+    /// y at `x` (ignored for a constant).
+    pub fn at(&self, x: f64) -> f64 {
+        if self.b == 0.0 {
+            self.a
+        } else {
+            self.a * math::pow(x, self.b)
+        }
+    }
+}
+
+impl DataSet {
+    /// Checks the set and fits it: one fit over all its units (key `None`)
+    /// and one per class with enough units.
+    pub fn fits(&self) -> Result<BTreeMap<Option<String>, Fit>, String> {
+        if self.rows.iter().any(|r| r.x.is_some() != self.x.is_some()) {
+            return Err(format!("rows: every unit needs an x {:?} or none", self.x));
+        }
+        let mut out = BTreeMap::new();
+        let mut classes: BTreeMap<Option<String>, Vec<(Option<f64>, f64)>> = BTreeMap::new();
+        for r in &self.rows {
+            classes.entry(None).or_default().push((r.x, r.y));
+            if r.class.is_some() {
+                classes.entry(r.class.clone()).or_default().push((r.x, r.y));
+            }
+        }
+        for (class, rows) in classes {
+            match Fit::of(&rows) {
+                Ok(f) => {
+                    out.insert(class, f);
+                }
+                Err(e) if class.is_none() => return Err(format!("rows: {e}")),
+                Err(_) => {}
+            }
+        }
+        Ok(out)
+    }
+}
+
+/// The fitted data sets a build reads, by set id and class.
+pub type Fits = BTreeMap<String, BTreeMap<Option<String>, Fit>>;
+
+// ---------------------------------------------------------------------------
+// A component type's mass rule.
+
+/// The physics laws a component type can name (code, ruling 3).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Law {
+    /// A spherical pressure vessel: metal, or a composite overwrap carrying
+    /// all the pressure over a metal liner.
+    Vessel,
+    /// A rigid tube: its wall against pressure, never below gauge.
+    Tube,
+    /// A battery of cylindrical cells in a cubic case.
+    Battery,
+    /// A helical-spring pusher by the energy it stores.
+    Spring,
+}
+
+impl Law {
+    /// The parameters it reads.
+    pub fn needs(self) -> &'static [&'static str] {
+        match self {
+            Law::Vessel => &[
+                "volume",
+                "pressure",
+                "safety_factor",
+                "construction",
+                "shell",
+                "liner",
+                "liner_thickness",
+                "min_gauge",
+            ],
+            Law::Tube => &["diameter", "length", "pressure", "safety_factor", "material", "min_gauge"],
+            Law::Battery => &[
+                "series",
+                "parallel",
+                "cell_capacity",
+                "cell_voltage",
+                "cell_specific_energy",
+                "cell_energy_density",
+                "case_wall",
+                "case_material",
+            ],
+            Law::Spring => &["energy", "material"],
+        }
+    }
+
+    /// The values it derives, which an envelope may bind.
+    pub fn outputs(self) -> &'static [&'static str] {
+        match self {
+            Law::Vessel => &["radius", "wall"],
+            Law::Tube => &["wall"],
+            Law::Battery => &["side", "energy"],
+            Law::Spring => &[],
+        }
+    }
+
+    /// The law's name and where it is written down.
+    pub fn name(self) -> &'static str {
+        match self {
+            Law::Vessel => "pressure vessel (part-laws 3.1)",
+            Law::Tube => "tube wall (part-laws 3.2)",
+            Law::Battery => "battery cells and case (part-laws 3.3)",
+            Law::Spring => "spring energy (part-laws 3.4)",
+        }
+    }
+
+    /// The mass (kg) and the derived values of a component with `v`.
+    pub fn eval(self, v: &Params, materials: &Materials) -> Result<(f64, Params), String> {
+        let n = |k: &str| num(v, k);
+        let mat =
+            |k: &str| v.get(k).and_then(Value::text).ok_or(format!("needs a material {k}")).map(|id| materials.get(id));
+        let mut out = Params::new();
+        let mass = match self {
+            Law::Vessel => {
+                let (p, sf, gauge) = (n("pressure")?, n("safety_factor")?, n("min_gauge")?);
+                let r = sphere_radius(n("volume")?);
+                let shell = mat("shell")??;
+                let area = 4.0 * PI * r * r;
+                let construction = v.get("construction").and_then(Value::text).unwrap_or("");
+                let (wall_t, liner_mass) = match construction {
+                    "metal" => (wall(sphere_thickness(p, r, sf, ultimate(shell)), 0.0, gauge).t, 0.0),
+                    "overwrapped" => {
+                        let liner = mat("liner")??;
+                        let t = wall(sphere_thickness(p, r, sf, ultimate(shell)), 0.0, gauge).t;
+                        (t, area * n("liner_thickness")? * liner.density)
+                    }
+                    other => return Err(format!("construction: {other:?} is not metal or overwrapped")),
+                };
+                out.insert("radius".into(), Value::Num(r + wall_t));
+                out.insert("wall".into(), Value::Num(wall_t));
+                area * wall_t * shell.density + liner_mass
+            }
+            Law::Tube => {
+                let (w, mass) = tube(
+                    n("diameter")?,
+                    n("length")?,
+                    n("pressure")?,
+                    n("safety_factor")?,
+                    mat("material")??,
+                    n("min_gauge")?,
+                );
+                out.insert("wall".into(), Value::Num(w.t));
+                mass
+            }
+            Law::Battery => {
+                let cells = n("series")? * n("parallel")?;
+                let wh = n("cell_capacity")? * n("cell_voltage")?;
+                let (c, case, side) = battery(
+                    cells,
+                    wh,
+                    n("cell_specific_energy")?,
+                    n("cell_energy_density")?,
+                    n("case_wall")?,
+                    mat("case_material")??,
+                );
+                out.insert("side".into(), Value::Num(side));
+                out.insert("energy".into(), Value::Num(cells * wh));
+                c + case
+            }
+            Law::Spring => spring_mass(n("energy")?, mat("material")??),
+        };
+        Ok((mass, out))
+    }
+}
+
+fn num(v: &Params, name: &str) -> Result<f64, String> {
+    match v.get(name) {
+        Some(Value::Num(x)) if x.is_finite() && *x >= 0.0 => Ok(*x),
+        Some(Value::Num(x)) => Err(format!("{name} must be ≥ 0, got {x}")),
+        _ => Err(format!("needs a number {name}")),
+    }
+}
+
+/// How a component type's dry mass is found.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum Mass {
+    /// A literal (test data only).
+    Lit(f64),
+    /// A parameter the design labels (CORE's first fixture; answer 41 moves
+    /// every catalogue type to a law or a fit).
+    Param(String),
+    /// A physics law in code.
+    Law(Law),
+    /// A correlation fitted over the data set `set` (E): at the parameter
+    /// `x` (if the set has one), within the class the parameter `class`
+    /// names (if given), times the count the parameter `count` gives (if
+    /// given: channels, units).
+    Fit {
+        set: String,
+        #[serde(default)]
+        x: Option<String>,
+        #[serde(default)]
+        class: Option<String>,
+        #[serde(default)]
+        count: Option<String>,
+    },
+}
+
+impl Mass {
+    /// The parameters it reads.
+    pub fn reads(&self) -> Vec<&str> {
+        match self {
+            Mass::Lit(_) => vec![],
+            Mass::Param(p) => vec![p.as_str()],
+            Mass::Law(l) => l.needs().to_vec(),
+            Mass::Fit { x, class, count, .. } => [x, class, count].into_iter().flatten().map(String::as_str).collect(),
+        }
+    }
+
+    /// The values it derives.
+    pub fn outputs(&self) -> &'static [&'static str] {
+        match self {
+            Mass::Law(l) => l.outputs(),
+            _ => &[],
+        }
+    }
+
+    /// The mass (kg), the derived values and the law's name, for `v`.
+    pub fn eval(&self, v: &Params, materials: &Materials, fits: &Fits) -> Result<(f64, Params, String), String> {
+        match self {
+            Mass::Lit(x) => Ok((*x, Params::new(), "given (test data)".into())),
+            Mass::Param(p) => Ok((Bind::Param(p.clone()).num(v)?, Params::new(), format!("parameter {p} (labelled)"))),
+            Mass::Law(l) => l.eval(v, materials).map(|(m, d)| (m, d, l.name().to_string())),
+            Mass::Fit { set, x, class, count } => {
+                let fits = fits.get(set).ok_or_else(|| format!("no data set {set:?}"))?;
+                let class = match class {
+                    Some(c) => Some(v.get(c).and_then(Value::text).ok_or(format!("needs a word {c}"))?.to_string()),
+                    None => None,
+                };
+                let fit =
+                    fits.get(&class).ok_or_else(|| format!("data set {set:?} has too few units of class {class:?}"))?;
+                let at = match x {
+                    Some(x) => num(v, x)?,
+                    None => 1.0,
+                };
+                let times = match count {
+                    Some(c) => num(v, c)?,
+                    None => 1.0,
+                };
+                let what = match &class {
+                    Some(c) => format!("fit over {set} ({c}, {} units, E)", fit.n),
+                    None => format!("fit over {set} ({} units, E)", fit.n),
+                };
+                Ok((fit.at(at) * times, Params::new(), what))
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::materials::materials;
+
+    fn close(a: f64, b: f64, rel: f64) -> bool {
+        (a - b).abs() <= rel * b.abs().max(1e-300)
+    }
+
+    /// Hoop and dome walls against the textbook forms (by hand: a 1.6 m
+    /// tank at 3 bar, safety factor 1.4, σu 434 MPa).
+    #[test]
+    fn pressure_walls() {
+        let (p, r, sf, s) = (3.0e5, 0.8, 1.4, 434.0e6);
+        let cases = [
+            (hoop_thickness(p, r, sf, s), 1.4 * 3.0e5 * 0.8 / 434.0e6),
+            (dome_thickness(p, r, 1.0, sf, s), 1.4 * 3.0e5 * 0.8 / (2.0 * 434.0e6)),
+            // √2/2: the crown's p·r/(√2·t); the equator's hoop is zero.
+            (dome_thickness(p, r, 0.5_f64.sqrt(), sf, s), 1.4 * 3.0e5 * 0.8 / (2.0_f64.sqrt() * 434.0e6)),
+            // k = 0.5: the equator's compressive hoop (2 − 1)·p·r/t governs
+            // over the crown's p·r/t (equal here).
+            (dome_thickness(p, r, 0.5, sf, s), 1.4 * 3.0e5 * 0.8 / 434.0e6),
+            // k = 0.4: equator (1/0.32 − 1 = 2.125) over the crown (1.25).
+            (dome_thickness(p, r, 0.4, sf, s), 2.125 * 1.4 * 3.0e5 * 0.8 / 434.0e6),
+            (sphere_thickness(p, r, sf, s), 1.4 * 3.0e5 * 0.8 / (2.0 * 434.0e6)),
+        ];
+        for (i, (got, want)) in cases.into_iter().enumerate() {
+            assert!(close(got, want, 1e-12), "case {i}: {got} vs {want}");
+        }
+    }
+
+    /// Buckling: unpressurised it is the closed form
+    /// t = √(sf·P/(2π·γ·0.605·E)); pressure relieves and stiffens; a cone
+    /// needs 1/cos α more; enough pressure needs no wall at all.
+    #[test]
+    fn buckling_walls() {
+        let (load, r, e, sf) = (4.0e5, 0.8, 73.1e9, 1.4);
+        let gamma = crate::catalog::KNOCKDOWN;
+        let closed = (sf * load / (TAU * gamma * 0.605 * e)).sqrt();
+        let t0 = buckling_thickness(load, r, e, sf, 0.0);
+        assert!(close(t0, closed, 1e-9), "{t0} vs {closed}");
+        let t1 = buckling_thickness(load, r, e, sf, 1.0e5);
+        assert!(t1 < t0, "pressure helps: {t1} vs {t0}");
+        // The sized wall carries exactly what it must at its pressure.
+        let n0 = gamma * 0.605 * e * t1 * t1 / r;
+        let need = sf * load / (TAU * r) - 1.0e5 * r / 2.0;
+        let carries = crate::systems::structure::pressurised_buckling(n0, r, 1.0e5);
+        assert!(close(carries, need, 1e-9), "{carries} vs {need}");
+        // p·π·r² ≥ sf·load: the pressure carries it all.
+        assert_eq!(buckling_thickness(load, r, e, sf, sf * load / (PI * r * r)), 0.0);
+        let alpha = 15.0_f64.to_radians();
+        let cone = cone_buckling_thickness(load, r, alpha, e, sf);
+        assert!(close(cone, closed / math::cos(alpha), 1e-9), "{cone}");
+    }
+
+    /// The thickest wall governs, and says why.
+    #[test]
+    fn walls_say_what_governs() {
+        let cases = [
+            ((0.002, 0.001, 0.0008), Governs::Pressure, 0.002),
+            ((0.001, 0.002, 0.0008), Governs::Buckling, 0.002),
+            ((0.0005, 0.0006, 0.0008), Governs::MinGauge, 0.0008),
+            ((0.0008, 0.0, 0.0008), Governs::MinGauge, 0.0008),
+        ];
+        for ((p, b, g), governs, t) in cases {
+            assert_eq!(wall(p, b, g), Wall { t, governs }, "{p} {b} {g}");
+        }
+    }
+
+    /// A metal sphere's mass is (3/2)·sf·p·V·ρ/σu (thin wall, by hand); an
+    /// overwrapped one adds its liner; the tube's is π(d + t)·t·L·ρ.
+    #[test]
+    fn vessels_and_tubes() {
+        let ti = materials().get("ti-6al-4v").unwrap();
+        let v = 0.05;
+        let mut values: Params = [
+            ("volume", Value::Num(v)),
+            ("pressure", Value::Num(3.0e7)),
+            ("safety_factor", Value::Num(1.5)),
+            ("construction", Value::Text("metal".into())),
+            ("shell", Value::Text("ti-6al-4v".into())),
+            ("liner", Value::Text("al-6061".into())),
+            ("liner_thickness", Value::Num(0.001)),
+            ("min_gauge", Value::Num(0.0005)),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.to_string(), v))
+        .collect();
+        let (m, d) = Law::Vessel.eval(&values, materials()).unwrap();
+        let want = 1.5 * 1.5 * 3.0e7 * v * ti.density / ultimate(ti);
+        assert!(close(m, want, 1e-12), "{m} vs {want}");
+        assert!(d["wall"].num().unwrap() > 0.0005, "pressure governs");
+
+        values.insert("construction".into(), Value::Text("overwrapped".into()));
+        values.insert("shell".into(), Value::Text("cfrp".into()));
+        let (m2, _) = Law::Vessel.eval(&values, materials()).unwrap();
+        let cfrp = materials().get("cfrp").unwrap();
+        let al = materials().get("al-6061").unwrap();
+        let r = sphere_radius(v);
+        let want2 = 1.5 * 1.5 * 3.0e7 * v * cfrp.density / ultimate(cfrp) + 4.0 * PI * r * r * 0.001 * al.density;
+        assert!(close(m2, want2, 1e-12), "{m2} vs {want2}");
+
+        let (w, mass) = tube(0.05, 2.0, 1.0e6, 2.0, al, 0.0008);
+        assert_eq!(w.governs, Governs::MinGauge, "a low-pressure line is gauge-bound");
+        assert!(close(mass, PI * (0.05 + 0.0008) * 0.0008 * 2.0 * al.density, 1e-12));
+    }
+
+    /// The spring's wire volume is 4GU/τ²; the battery's cells are their
+    /// energy over their specific energy.
+    #[test]
+    fn springs_and_batteries() {
+        let s = materials().get("stainless-301").unwrap();
+        let g = s.modulus / 2.6;
+        let tau = 0.45 * ultimate(s);
+        assert!(close(spring_mass(100.0, s), 400.0 * g / (tau * tau) * s.density, 1e-12));
+        let al = materials().get("al-6061").unwrap();
+        let (cells, case, side) = battery(16.0, 4.5 * 3.6, 140.0, 314.0, 0.001, al);
+        assert!(close(cells, 16.0 * 16.2 / 140.0, 1e-12));
+        let box_v = 16.0 * 16.2 / 314.0e3 / (PI / 4.0);
+        assert!(close(side, box_v.cbrt(), 1e-12));
+        assert!(close(case, 6.0 * side * side * 0.001 * al.density, 1e-12));
+    }
+
+    /// A power law is fitted exactly through exact data; a constant is the
+    /// geometric mean; too few units or mixed x are refused.
+    #[test]
+    fn fits() {
+        let exact: Vec<(Option<f64>, f64)> =
+            [0.01_f64, 0.02, 0.05, 0.1].iter().map(|&x| (Some(x), 3.0 * x.powf(0.8))).collect();
+        let f = Fit::of(&exact).unwrap();
+        assert!(close(f.a, 3.0, 1e-9) && close(f.b, 0.8, 1e-9) && f.scatter < 1e-9, "{f:?}");
+        assert_eq!((f.x_min, f.x_max, f.n), (0.01, 0.1, 4));
+        assert!(close(f.at(0.03), 3.0 * 0.03_f64.powf(0.8), 1e-9));
+        let c = Fit::of(&[(None, 1.0), (None, 4.0), (None, 2.0)]).unwrap();
+        assert!(close(c.a, 2.0, 1e-12) && c.b == 0.0, "{c:?}");
+        assert!(Fit::of(&exact[..2]).unwrap_err().contains("at least"));
+        assert!(Fit::of(&[(Some(1.0), 1.0), (None, 1.0), (Some(2.0), 2.0)]).unwrap_err().contains("every unit"));
+        assert!(Fit::of(&[(Some(1.0), 1.0), (Some(1.0), 2.0), (Some(1.0), 3.0)]).unwrap_err().contains("same x"));
+    }
+}

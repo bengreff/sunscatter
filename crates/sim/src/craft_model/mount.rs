@@ -263,6 +263,10 @@ pub struct SurfaceSpec {
     pub mount: Mount<Bind<f64>>,
     #[serde(default)]
     pub ports: Vec<PortSpec>,
+    /// One surface per anchor `<anchor>.<i>` the shape gives, named
+    /// `<name>.<i>` (a pattern: an engine mount per engine).
+    #[serde(default)]
+    pub each: bool,
 }
 
 /// A built port.

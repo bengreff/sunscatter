@@ -9,7 +9,8 @@
 //! * [`mount`]: mount kinds and the compatibility rule; surfaces, ports and
 //!   port matching (D132).
 //! * [`shape`]: the shape builders (code, ruling 3) giving today's
-//!   primitives, the anchors surfaces sit on and the shell's mass.
+//!   primitives, the anchors surfaces sit on and the shell's mass;
+//!   [`laws`]: the mass laws and fitted correlations (part-laws.md).
 //! * [`design`]: designs (geometry, rated performance with spread,
 //!   production defaults, provenance) and units (serial, seed, variation,
 //!   wear).
@@ -26,6 +27,7 @@ pub mod build;
 pub mod calibration;
 pub mod design;
 pub mod file;
+pub mod laws;
 pub mod load;
 pub mod mount;
 pub mod network;

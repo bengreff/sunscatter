@@ -8,6 +8,7 @@
 
 use super::design::{Design, Pick};
 use super::file::CraftFile;
+use super::laws::{DataSet, Fits, Mass};
 use super::param::{resolve, Class, Levels, ParamSpec};
 use super::types::{ComponentType, PartType};
 use crate::body::DataError;
@@ -18,13 +19,17 @@ use std::path::{Path, PathBuf};
 pub const PARTS_DIR: &str = "parts";
 pub const COMPONENTS_DIR: &str = "components";
 pub const DESIGNS_DIR: &str = "designs";
+pub const CORRELATIONS_DIR: &str = "correlations";
 
-/// The types and designs a build reads.
+/// The types, designs and fitted data sets a build reads.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Library {
     pub parts: BTreeMap<String, PartType>,
     pub components: BTreeMap<String, ComponentType>,
     pub designs: BTreeMap<String, Design>,
+    /// The correlation data sets (`correlations/`) and their fits.
+    pub sets: BTreeMap<String, DataSet>,
+    pub fits: Fits,
 }
 
 /// Parses `text` as the file `path` (newtype variants unwrapped, `Some`
@@ -83,10 +88,17 @@ fn named(path: &Path, id: &str) -> Result<(), DataError> {
 }
 
 impl Library {
-    /// Loads `dir` (see the module's doc): types first, then designs, each
-    /// checked against the types.
+    /// Loads `dir` (see the module's doc): data sets first, then types,
+    /// then designs, each checked against the types.
     pub fn load(dir: &Path) -> Result<Library, DataError> {
         let mut lib = Library::default();
+        for path in files(&dir.join(CORRELATIONS_DIR))? {
+            let set: DataSet = read(&path)?;
+            named(&path, &set.id)?;
+            let fits = set.fits().map_err(|m| error(&path, m))?;
+            lib.fits.insert(set.id.clone(), fits);
+            lib.sets.insert(set.id.clone(), set);
+        }
         for path in files(&dir.join(PARTS_DIR))? {
             let t: PartType = read(&path)?;
             named(&path, &t.id)?;
@@ -95,6 +107,11 @@ impl Library {
         for path in files(&dir.join(COMPONENTS_DIR))? {
             let t: ComponentType = read(&path)?;
             named(&path, &t.id)?;
+            if let Mass::Fit { set, .. } = &t.mass {
+                if !lib.fits.contains_key(set) {
+                    return Err(error(&path, format!("mass: no data set {set:?} in {CORRELATIONS_DIR}/")));
+                }
+            }
             lib.add_component(t).map_err(|m| error(&path, m))?;
         }
         let mut designs = Vec::new();

@@ -40,6 +40,10 @@ pub struct BuiltComponent {
     pub values: Params,
     /// Dry mass (kg).
     pub mass: f64,
+    /// The law or fit that gave its mass.
+    pub law: String,
+    /// What its law derived (a bottle's radius, a tube's wall).
+    pub derived: Params,
 }
 
 /// A built part, in its own frame but for `pose`.
@@ -189,16 +193,33 @@ fn part(r: &PartRef, lib: &Library, levels: &Levels, errors: &mut Vec<String>) -
         }
     };
     let mut surfaces = Vec::new();
+    // Surfaces bind parameters and what the shape derived.
+    let mut bound = values.clone();
+    bound.extend(shape.derived.iter().map(|(k, v)| (k.clone(), v.clone())));
     for s in &ty.surfaces {
-        let Some(&frame) = shape.anchors.get(&s.anchor) else {
+        // (surface name, anchor frame): one, or one per `<anchor>.<i>`.
+        let places: Vec<(String, Frame)> = if s.each {
+            let mut found: Vec<(usize, Frame)> = (shape.anchors.iter())
+                .filter_map(|(k, f)| {
+                    let i = k.strip_prefix(&s.anchor)?.strip_prefix('.')?.parse().ok()?;
+                    Some((i, *f))
+                })
+                .collect();
+            found.sort_by_key(|x| x.0);
+            found.into_iter().map(|(i, f)| (format!("{}.{i}", s.name), f)).collect()
+        } else if let Some(&frame) = shape.anchors.get(&s.anchor) {
+            vec![(s.name.clone(), frame)]
+        } else {
             errors.push(at(format!("surface {:?}: the shape gives no anchor {:?}", s.name, s.anchor)));
             continue;
         };
-        let mount = s.mount.map(|b| b.num(&values));
-        let ports: Result<Vec<_>, _> = s.ports.iter().map(|p| p.resolve(&values)).collect();
-        match (mount, ports) {
-            (Ok(mount), Ok(ports)) => surfaces.push(Surface { name: s.name.clone(), frame, mount, ports }),
-            (Err(e), _) | (_, Err(e)) => errors.push(at(format!("surface {:?}: {e}", s.name))),
+        for (name, frame) in places {
+            let mount = s.mount.map(|b| b.num(&bound));
+            let ports: Result<Vec<_>, _> = s.ports.iter().map(|p| p.resolve(&bound)).collect();
+            match (mount, ports) {
+                (Ok(mount), Ok(ports)) => surfaces.push(Surface { name, frame, mount, ports }),
+                (Err(e), _) | (_, Err(e)) => errors.push(at(format!("surface {name:?}: {e}"))),
+            }
         }
     }
     let components = components(ty, &production.fills, lib, levels, &at, errors);
@@ -287,16 +308,18 @@ fn components(
                 errors.push(at(format!("a {:?} does not fit slot {:?} (it takes {:?})", of.id, slot.name, slot.fits)));
                 continue;
             }
-            match of.mass.num(&values) {
-                Ok(mass) if mass.is_finite() && mass >= 0.0 => out.push(BuiltComponent {
+            match of.mass.eval(&values, crate::materials::materials(), &lib.fits) {
+                Ok((mass, derived, law)) if mass.is_finite() && mass >= 0.0 => out.push(BuiltComponent {
                     name: f.name.clone(),
                     slot: slot.name.clone(),
                     type_id: of.id.clone(),
                     design,
                     values,
                     mass,
+                    law,
+                    derived,
                 }),
-                Ok(m) => errors.push(at(format!("mass {m} is not a mass"))),
+                Ok((m, ..)) => errors.push(at(format!("mass {m} is not a mass"))),
                 Err(e) => errors.push(at(format!("mass: {e}"))),
             }
         }
