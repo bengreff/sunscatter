@@ -132,3 +132,57 @@ fn a_build_splits_into_pieces_of_itself() {
     let p = x.state(&w).2 * x.mass() + engine.state(&w).2 * engine.mass();
     assert!((p - p0).length() < 1e-9 * p0.length(), "momentum moved by {:e}", (p - p0).length());
 }
+
+/// PARTS's generic two-stage launcher (`data/craft_model/craft/small-launcher.ron`)
+/// bridges and flies: its interstage and payload adapter are separation
+/// systems (a release and springs each), its fairing's seam closes a loop
+/// and is not flown (audit gap 6); dropped from 10 km it falls live through
+/// the air, intact.
+#[test]
+fn the_generic_launcher_bridges_and_falls_through_the_air() {
+    let w = world();
+    let craft = craft_of(&from_model::id("small-launcher"));
+    let def = craft.ship.as_ref().unwrap();
+    let separable: Vec<&str> = (def.joints.iter())
+        .filter(|j| matches!(j.kind, sim::craft::assembly::JointKind::Separation { .. }))
+        .map(|j| j.name.as_str())
+        .collect();
+    println!("{} parts, {:.0} kg dry; separation systems {separable:?}", craft.parts.len(), craft.mass.dry().mass);
+    assert_eq!(separable, ["interstage|s2_thrust", "adapter|payload"]);
+    assert!(def.joints.iter().all(|j| j.energy == 0.0 || !j.releases.is_empty()));
+    let (b, _) = from_model::built("small-launcher").unwrap();
+    assert_eq!(from_model::loops(&b).len(), 1, "the fairing's seam");
+    let earth = w.find("Earth").unwrap();
+    let p = earth.physical.as_ref().unwrap();
+    let up = p.rotation.to_inertial(sim::frame::Vec3::from_raw(DVec3::X), t0()).raw();
+    let r = up * (p.radius_eq + 10_000.0);
+    let mut x = Vessel::coasting(&w, VesselId(1), t0(), earth.node, r, p.rotation.omega(t0()).raw().cross(r), &craft);
+    x.set_attitude(sim::vessel::Attitude { q: sim::vessel::quat_z_to(up), omega: DVec3::ZERO });
+    x.advance(&w, t0().add_seconds(20.0), &Controls::idle(), usize::MAX);
+    assert!(matches!(x.phase, Phase::Powered { .. }));
+    assert!(x.destruction().is_none() && x.breakup().is_none(), "{:?}", x.breakup());
+}
+
+/// The launcher's stage separation by its components: in orbit, the
+/// interstage's release fires and its springs' 1,000 J part the second
+/// stage from the first at √(2E/μ) by the two stages' masses.
+#[test]
+fn the_generic_launcher_stages_by_its_components() {
+    let w = world();
+    let earth = w.find("Earth").unwrap();
+    let (r, v) =
+        Elements { a: 6_778_137.0, e: 0.001, i: 0.9, raan: 1.0, argp: 0.5, mean_anomaly: 0.0 }.to_state(earth.gm);
+    let mut x = Vessel::coasting(&w, VesselId(1), t0(), earth.node, r, v, &craft_of(&from_model::id("small-launcher")));
+    let joint = "interstage|s2_thrust";
+    let energy = x.ship_def().unwrap().joints.iter().find(|j| j.name == joint).unwrap().energy;
+    x.command(&w, &sim::craft::command::ShipCommand::Separate(joint.into())).unwrap();
+    let plan = x.plan_breakup().unwrap();
+    let mut ids = VesselIds::default();
+    ids.allocate();
+    let other = x.split(&w, &plan, &plan.crafts(), &mut ids).remove(0);
+    let (ma, mb) = (x.mass(), other.mass());
+    let want = (2.0 * energy * (ma + mb) / (ma * mb)).sqrt();
+    let got = (other.state(&w).2 - x.state(&w).2).length();
+    println!("{ma:.0} kg and {mb:.0} kg part at {got:.4} m/s ({energy} J; want {want:.4})");
+    assert!((got - want).abs() < 1e-9 * want);
+}
