@@ -597,7 +597,7 @@ Measured (the generic launcher, `data/craft_model/craft/small-launcher.ron`):
 | `the_generic_launcher_assembles` | 97 fluid elements, 184 unknowns, 2 islands; 12 pumps, 6 turbines (6 shafts), 6 gas generators |
 | `the_launchers_first_stage_burns` (its island: tank, two bottles through regulators at 0.3 MPa, the manifolds, five gas-generator engines; valves commanded open and shafts spun to design speed at t = 0, chambers and gas generators lit at 0.1 s; 15 m/s², sea level), 2 s | each engine Pc 4.856 MPa (design 5.0), 76.5 kN at sea level (Isp 238.5 s), 32.7 kg/s at O/F 1.875; each gas generator 4.83 MPa, 1.34 kg/s at O/F 0.297; shafts at 3,520 rad/s (design 3,770); 382.6 kN in all; 4.18 Newton iterations a step; lost equals burned (352.07 kg); helium drift 0 |
 
-**Open: the main mixture ratio is 1.875 against the design's 2.3,** because the regen jacket is not on the network yet: the turbopump's fuel pump was sized to push through a jacket held at 1.5 Pc, and the fuel goes straight from its valve to the injector, so the fuel side runs rich. The jacket (stations, Bartz, answer 58) is the cure; its hydraulic drop alone would balance the mixture ratio.
+**The main mixture ratio was 1.875 against the design's 2.3,** because the regen jacket was not on the network: the fuel went straight from its valve to the injector, so the fuel side ran rich. With the jacket's hydraulic drop (17.11, NETWORKS-3) it is 2.166.
 
 ### 17.6 What the vessel calls (FLIGHT's bridge, `craft::interior`)
 
@@ -695,4 +695,21 @@ Measured:
 | The earlier tests (17.7) | unchanged but for the lockout: the bench's first brownout moved from 50.4885 s to 50.4898 s (the loads now close below their cut-off rather than at it) |
 
 What it frees (tear-out.md): for a build, power now runs on the network on the vessel each live tick, so nothing of `systems::power` is needed for builds. It goes with the old craft (step E), as it reads only `ShipDef`'s buses; `ship_os::power_guard` still needs load priorities and shedding orders, and the pad's umbilical has no element yet.
+
+### 17.11 The regen jacket's hydraulic drop (2026-12-08, NETWORKS-3)
+
+`sim::net::jacket` (*skeleton*: the drop only; Bartz's heat flux and the wall's cells next, answer 58). The jacket runs counterflow from the cooled area ratio's station to the injector face through N milled channels of the design's `channel_height`, its `land_fraction` of the circumference in lands, over its `liner_thickness`. N is fixed along the wall: square channels at the throat (E), N = (1 − land)·2π(r_t + liner)/h, at least 8, so the channels widen with the radius. Each band of the engine's own contour (`craft_model::chamber::Contour`, PARTS's) is a station: the channels' flow area, hydraulic diameter and wetted length along the wall. The drop is Darcy's over every station (laminar below Re 2,300, Haaland's above, the channels' roughness 1.6 µm, E: milled copper) plus the inlet and outlet manifolds, 1.5 dynamic heads each at the narrowest station (E). The coolant is the fuel at its storage temperature (E: a LOX/RP-1 engine cools with its fuel).
+
+Until the engine type's netlist routes the fuel through a jacket element (PARTS), the jacket is lumped into the chamber's fuel inlet: its drop is quadratic in the flow at the design's Reynolds numbers, so it adds in series with the injector's orifice (1/A² summed; `jacket::in_series`). The design point's drop is in `DesignPoint::jacket`. When the jacket becomes its own element (stations as network unknowns, with the heat it picks up), the lumped form goes.
+
+Measured:
+
+| Test | Result |
+|---|---|
+| `net::jacket::tests` | Haaland smooth at Re 1e5 within 0.0004 of Moody's 0.0180; laminar at Re 1,000; one band against Darcy by hand to 1e-9; twice the flow gives 3.5-4 times the drop (the friction factor falls with Re) |
+| The 35 kN upper-stage engine (`engine-35kN-vac`: r_t 40 mm, contraction 4, L* 1.1 m, cooled to ε 8, 2.5 mm channels, 40 % lands, 1 mm liner) | 61 channels, 17 stations to 0.434 m from the face, 0.251 MPa at its design fuel flow of 3.65 kg/s (6.3 % of its 4 MPa) |
+| `the_launchers_first_stage_burns` (17.5's test, now with each engine's jacket) | each engine Pc 4.937 MPa (was 4.856; design 5.0), 79.84 kN at sea level (was 76.5), Isp 249.4 s (was 238.5), 32.65 kg/s at **O/F 2.166 (was 1.875; design 2.3)**; each gas generator 5.10 MPa at O/F 0.258; 399.2 kN in all; lost equals burned |
+| `the_launchers_stages_start_in_vacuum_and_free_fall` | upper stage 3.956 MPa, 37.26 kN, Isp 323.4 s (was 3.929, 36.62, 315.8); a first-stage engine 4.927 MPa, 97.60 kN, Isp 304.9 s in vacuum |
+
+The rest of the gap to 2.3 is the designs': the turbopump's fuel rise (its designer's number) gives the fuel side more than its valve, this jacket and its injector drop at the design point, so the fuel side still runs a little rich. A designer would trim the pump or the injector's fuel orifice; the network now shows the consequence.
 

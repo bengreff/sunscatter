@@ -163,12 +163,14 @@ pub enum Spec {
 }
 
 /// A chamber's design point: chamber pressure (Pa), mixture ratio and total
-/// flow (kg/s), as its design states them.
+/// flow (kg/s), as its design states them; its regenerative jacket's drop
+/// there (Pa; 0 for none), lumped into its fuel inlet (`net::jacket`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DesignPoint {
     pub pc: f64,
     pub of: f64,
     pub mdot: f64,
+    pub jacket: f64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1988,7 +1990,50 @@ impl Elem<'_> {
             }
         };
         let (cda_ox, cda_fuel) = injector_areas(model.as_ref(), mdot, of, drop * pc, self.props);
-        Ok(Spec::Chamber { model, cda_ox, cda_fuel, design: Some(DesignPoint { pc, of, mdot }) })
+        let jacket = if self.e.model == "chamber" { self.jacket_drop(mdot / (1.0 + of), fu)? } else { 0.0 };
+        let cda_fuel = match jacket > 0.0 {
+            true => {
+                let rho = self.props.fluid(fu).map(|f| f.liquid(storage_t(f), 1e6).rho).unwrap_or(1000.0);
+                super::jacket::in_series(cda_fuel, super::jacket::equivalent_area(mdot / (1.0 + of), rho, jacket))
+            }
+            false => cda_fuel,
+        };
+        Ok(Spec::Chamber { model, cda_ox, cda_fuel, design: Some(DesignPoint { pc, of, mdot, jacket }) })
+    }
+
+    /// A regeneratively cooled engine's jacket drop (Pa) at its design fuel
+    /// flow (`net::jacket`): its contour from its geometry, cooled from the
+    /// face to its `cooled_area_ratio`, its channels' `channel_height`,
+    /// `land_fraction` and `liner_thickness`; the fuel at its storage
+    /// temperature. Zero for any other cooling.
+    fn jacket_drop(&self, m_fuel: f64, fuel: &str) -> Result<f64, String> {
+        use crate::craft_model::chamber::{Contour, Design};
+        if self.text("cooling").as_deref() != Some("regenerative") {
+            return Ok(0.0);
+        }
+        let deg = |k: &str| self.need(k).map(f64::to_radians);
+        let c = Contour::of(&Design {
+            throat_radius: self.need("throat_radius")?,
+            contraction_ratio: self.need("contraction_ratio")?,
+            l_star: self.need("characteristic_length")?,
+            convergent_angle: deg("convergent_angle")?,
+            area_ratio: self.need("area_ratio")?,
+            bell_fraction: self.need("bell_fraction")?,
+            bell_entry: deg("bell_entry")?,
+            bell_exit: deg("bell_exit")?,
+        })?;
+        let ch = super::jacket::Channels {
+            height: self.need("channel_height")?,
+            land: self.need("land_fraction")?,
+            liner: self.num("liner_thickness").unwrap_or(0.0),
+        };
+        if ch.height <= 0.0 {
+            return Ok(0.0);
+        }
+        let (_, st) = super::jacket::stations(&c, c.x_at_area_ratio(self.need("cooled_area_ratio")?), &ch);
+        let f = self.props.fluid(fuel).ok_or_else(|| format!("{}: no table for {fuel}", self.e.name))?;
+        let t = storage_t(f);
+        Ok(super::jacket::drop(&st, m_fuel, f.liquid(t, 1e6).rho, f.sat(t).mu_l))
     }
 }
 
