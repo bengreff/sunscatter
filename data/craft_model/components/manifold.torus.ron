@@ -1,0 +1,23 @@
+// A toroidal manifold (a regenerative jacket's inlet or outlet ring, an
+// injector's feed ring): a tube of `diameter` bent round a ring of
+// `ring_diameter`, its wall against the coolant's pressure at the inner
+// equator, never below gauge (part-laws 4.12). Its mass only: the jacket's
+// flow and drop are the fluid network's (lumped into the chamber's fuel
+// inlet until a `jacket` element exists). Flanges and bosses are not
+// counted.
+(
+    id: "manifold.torus",
+    family: "manifold",
+    version: 1,
+    make: Parametric,
+    params: [
+        (name: "ring_diameter", class: Geometry, kind: Number(unit: "m", min: Fixed(0.02), max: Fixed(5.0))),
+        (name: "diameter", class: Geometry, kind: Number(unit: "m", min: Fixed(0.003), max: Fixed(0.5))),
+        (name: "pressure", class: Geometry, kind: Number(unit: "Pa", min: Fixed(1.0e4), max: Fixed(5.0e7))),
+        (name: "safety_factor", class: Geometry, kind: Number(unit: "1", min: Fixed(1.1), max: Fixed(4.0)), default: 1.4),
+        (name: "material", class: Geometry, kind: Material(["inconel-718", "stainless-301", "al-6061", "ti-6al-4v"]), default: "inconel-718"),
+        (name: "min_gauge", class: Geometry, kind: Number(unit: "m", min: Fixed(0.0002), max: Fixed(0.01)), default: 0.0005),
+    ],
+    envelope: Cylinder(radius: Param("ring_diameter"), length: Param("diameter")),
+    mass: Law(Torus),
+)

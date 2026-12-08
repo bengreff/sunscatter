@@ -1,6 +1,7 @@
 // A pressurant bottle: a sphere at its design pressure, metal, or a
 // composite overwrap carrying all the pressure over a thin metal liner
-// (part-laws 3.1). Sized freely (ruling 2).
+// (part-laws 3.1), or a filament-wound overwrap sized by netting analysis
+// on its fibres' strength (`wound`). Sized freely (ruling 2).
 (
     id: "bottle.pressurant",
     family: "bottle",
@@ -11,8 +12,8 @@
         (name: "pressure", class: Geometry,
          kind: Number(unit: "Pa", min: Fixed(1.0e6), max: ByLevel(field: "F5", table: [(0.0, 2.0e7), (1.0, 3.5e7), (2.0, 4.5e7), (3.0, 7.0e7)]))),
         (name: "safety_factor", class: Geometry, kind: Number(unit: "1", min: Fixed(1.25), max: Fixed(4.0)), default: 1.5),
-        (name: "construction", class: Geometry, kind: Choice(["metal", "overwrapped"])),
-        (name: "shell", class: Geometry, kind: Material(["ti-6al-4v", "inconel-718", "stainless-301", "al-6061", "cfrp", "kevlar-49"])),
+        (name: "construction", class: Geometry, kind: Choice(["metal", "overwrapped", "wound"])),
+        (name: "shell", class: Geometry, kind: Material(["ti-6al-4v", "inconel-718", "stainless-301", "al-6061", "cfrp", "cfrp-wound", "kevlar-49"])),
         (name: "liner", class: Geometry, kind: Material(["al-6061", "ti-6al-4v", "stainless-301", "inconel-718"]), default: "al-6061"),
         (name: "liner_thickness", class: Geometry, kind: Number(unit: "m", min: Fixed(0.0003), max: Fixed(0.005)), default: 0.001),
         (name: "min_gauge", class: Geometry, kind: Number(unit: "m", min: Fixed(0.0003), max: Fixed(0.005)), default: 0.0008),

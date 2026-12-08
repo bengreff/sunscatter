@@ -146,6 +146,7 @@ mod tests {
         // The committed data sets fit, each over several units (D138).
         for (set, n) in [
             ("turbopumps", 16),
+            ("electromechanical_actuators", 7),
             ("cold_gas_thrusters", 5),
             ("imus", 9),
             ("gnss_receivers", 9),

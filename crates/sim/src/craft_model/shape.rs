@@ -710,16 +710,37 @@ fn fairing_half(v: &Params, materials: &Materials) -> Result<Shaped, String> {
         })
         .sum();
     let area = (TAU * r * lc + nose_area) / 2.0;
-    let mass = area * areal;
-    let wall = Skin {
-        areal_mass: areal,
-        specific_heat: face.specific_heat,
-        emissivity: face.emissivity,
-        conductivity: face.conductivity,
-        thickness: 2.0 * tf + tc,
-        max_k: Some(face.destruction_k),
-        coupling: None,
+    let (wall, mut lines, areal) = match v.get("construction").and_then(Value::text).unwrap_or("sandwich") {
+        "sandwich" => {
+            let skin = Skin {
+                areal_mass: areal,
+                specific_heat: face.specific_heat,
+                emissivity: face.emissivity,
+                conductivity: face.conductivity,
+                thickness: 2.0 * tf + tc,
+                max_k: Some(face.destruction_k),
+                coupling: None,
+            };
+            let line = MassLine {
+                what: "half shell".into(),
+                mass: area * areal,
+                law: format!("half the area × sandwich areal mass {areal:.2} kg/m² (part-laws 2.3)"),
+            };
+            (skin, vec![line], areal)
+        }
+        "stringer" => fairing_stringers(v, r, lc + ln, area, materials)?,
+        other => return Err(format!("construction {other:?} is not sandwich or stringer")),
     };
+    // The acoustic blanket inside, by its thickness and foam (part-laws 2.3).
+    if let Some(t) = opt(v, "blanket_thickness") {
+        let foam = material_of(v, "blanket_material", materials)?;
+        lines.push(MassLine {
+            what: "acoustic blanket".into(),
+            mass: area * t * foam.density,
+            law: format!("half the area × {:.0} mm of {} (part-laws 2.3)", t * 1e3, foam.id),
+        });
+    }
+    let mass: f64 = lines.iter().map(|l| l.mass).sum();
     let mut primitives = vec![Primitive {
         name: "cylinder".into(),
         shape: Shape::Cylinder { base: DVec3::ZERO, axis: DVec3::Z * lc, radius: r },
@@ -752,13 +773,47 @@ fn fairing_half(v: &Params, materials: &Materials) -> Result<Shaped, String> {
         .into(),
         shell_mass: mass,
         volumes: BTreeMap::new(),
-        lines: vec![MassLine {
-            what: "half shell".into(),
-            mass,
-            law: format!("half the area × sandwich areal mass {areal:.2} kg/m² (part-laws 2.3)"),
-        }],
+        lines,
         derived: derived(&[("length", lc + ln), ("areal_mass", areal), ("face", tf), ("core", tc)]),
     })
+}
+
+/// A skin-and-stringer fairing half's wall (part-laws 2.3): an aluminium
+/// skin at least the hoop wall against the crush pressure and the designer's
+/// skin gauge; stringers by Farrar's optimum panel against the design load
+/// between ring frames at most `ring_spacing` apart, the smeared wall the
+/// greater; half ring frames by Shanley's criterion at each bay's end, all
+/// at the cylinder's radius (an upper bound over the nose). Its skin, its
+/// mass lines and its areal mass.
+fn fairing_stringers(
+    v: &Params,
+    r: f64,
+    length: f64,
+    area: f64,
+    materials: &Materials,
+) -> Result<(Skin, Vec<MassLine>, f64), String> {
+    let m = material_of(v, "skin_material", materials)?;
+    let sf = num(v, "safety_factor")?;
+    let hoop = laws::hoop_thickness(opt(v, "design_pressure").unwrap_or(0.0), r, sf, laws::ultimate(m));
+    let load = v.get("design_load").and_then(Value::num).unwrap_or(0.0);
+    let bays = (length / num(v, "ring_spacing")?).ceil().max(1.0);
+    let bay = length / bays;
+    let n = sf * load / (TAU * r);
+    let smeared =
+        if n > 0.0 { laws::stiffened_thickness(n, bay, m.modulus, num(v, "stiffener_efficiency")?) } else { 0.0 };
+    let w = laws::wall(hoop, smeared, num(v, "skin_thickness")?);
+    let ring =
+        laws::ring_area(load * r / 2.0, 2.0 * r, bay, m.modulus, num(v, "ring_depth")?, num(v, "skin_thickness")?);
+    let lines = vec![
+        sized("half shell", area * w.t * m.density, w, "skin and stringers (Farrar) over half the area"),
+        MassLine {
+            what: format!("half ring frames ({})", bays as usize + 1),
+            mass: (bays + 1.0) * PI * r * ring * m.density,
+            law: format!("Shanley's frame stiffness, {:.1} mm² each (part-laws 2.6)", ring * 1e6),
+        },
+    ];
+    let areal = lines.iter().map(|l| l.mass).sum::<f64>() / area;
+    Ok((m.skin(w.t, None), lines, areal))
 }
 
 /// A mass simulator (answer 77): a cylinder from z = 0 up, its mass given.

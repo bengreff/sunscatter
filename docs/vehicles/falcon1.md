@@ -606,41 +606,43 @@ The reasons are in the right column. Times are T+ seconds after the hold-down re
 
 ### 10.2 The build from the catalogue: derived against published (PARTS-3, 2026-12-07)
 
-**Status: skeleton (it builds; it does not fly yet).** `data/craft_model/craft/falcon1-flight4.ron` builds Flight 4 from the generic catalogue like a player (D137): eleven parts, each a design (`data/craft_model/designs/f1-*.ron`, `ratsat-165kg`, `fc-pc104`, `battery-ves16-8s4p`) that sets the designers' choices from this sheet on a generic type; every mass is the types' law (`cargo run -p sim --example parts_report -- falcon1-flight4`). The groups carry the guide's masses as calibration targets whose free parameter is "unmodelled mass": the residual stands in the log and the build keeps its own masses (not forced, D137). Test: `craft_model::catalogue::tests::falcon1_flight4_from_the_catalogue`. All numbers below measured 2026-12-07 from that build.
+**Status: skeleton (it builds; it does not fly yet).** `data/craft_model/craft/falcon1-flight4.ron` builds Flight 4 from the generic catalogue like a player (D137): eleven parts, each a design (`data/craft_model/designs/f1-*.ron`, `ratsat-165kg`, `fc-pc104`, `battery-ves16-8s4p`) that sets the designers' choices from this sheet on a generic type; every mass is the types' law (`cargo run -p sim --example parts_report -- falcon1-flight4`). The groups carry the guide's masses as calibration targets whose free parameter is "unmodelled mass": the residual stands in the log and the build keeps its own masses (not forced, D137). Test: `craft_model::catalogue::tests::falcon1_flight4_from_the_catalogue`. Numbers measured 2026-12-07 (PARTS-3) and re-derived 2026-12-08 (PARTS-4) from that build.
 
-| Group | Derived (kg) | Published (kg, P) | Residual |
-|---|---|---|---|
-| Stage 1 dry (with interstage) | 901.7 | 1,360.8 | 459.1 (34 %) |
-| Stage 2 dry (with adapter) | 304.1 | 544.3 | 240.2 (44 %) |
-| Fairing | 45.9 | 145.1 | 99.2 (68 %) |
-| RatSat | 165.0 | 165.0 | 0 |
-| Propellant held at the fills | 21,534 + 4,062 | 21,491 + 4,037 (usable) | the tanks hold the loads at 97.5 / 94 % and 97 % |
-| Lift-off | 27,013 | 27,743 (D) | 730 (2.6 %) |
+| Group | Derived (kg), PARTS-3 | Derived (kg), PARTS-4 | Published (kg, P) | Residual now |
+|---|---|---|---|---|
+| Stage 1 dry (with interstage) | 901.7 | 888.8 | 1,360.8 | 472.0 (35 %) |
+| Stage 2 dry (with adapter) | 304.1 | 279.4 | 544.3 | 264.9 (49 %) |
+| Fairing | 45.9 | 66.8 | 145.1 | 78.3 (54 %) |
+| RatSat | 165.0 | 165.0 | 165.0 | 0 |
+| Propellant held at the fills | 21,534 + 4,062 | the same | 21,491 + 4,037 (usable) | the tanks hold the loads at 97.5 / 94 % and 97 % |
+| Lift-off | 27,013 | 26,996 | 27,743 (D) | 747 (2.7 %) |
+
+**What PARTS-4 changed (each a law or a data set, D138):** the COPVs are filament-wound by netting on the fibre's strength (part-laws 3.1: stage 1's two bottles 95.2 → 55.7 kg, stage 2's 68.2 → 40.5 kg); the regenerative channels are sized from the coolant's velocity and aspect so the Merlin's throat holds 996 K (part-laws 4.11: its channels 6.3 mm deep, the jacket's structure 19 kg heavier); the Merlin has its jacket's inlet and outlet rings and its pump discharge ducts (4.12: 7.4 kg); the Kestrel's two electromechanical actuators come from the flown-actuator fit (4.7: 0.23 → 3.2 kg); the fairing is skin and stringer with its 5 cm blanket (2.3: 45.9 → 66.8 kg). Net: stage 1 −13 kg (bottles −40, Merlin +27), stage 2 −25 kg (bottles −28, actuators +3), fairing +21 kg. The bottles moved the other way from the residual: the laminate was the wrong law, not a hidden gap.
 | Nozzle exit to fairing tip | 21.60 m | 22.0 m (D, drawing) | 0.4 m: the fairing stands on the adapter's base, 0.3 m below the real separation plane |
 
 **Why, item by item** (derived; this sheet's budget of 3.3-3.4, E; the reason):
 
 | Item | Derived | Budget (E) | Why they differ |
 |---|---|---|---|
-| Merlin 1C | 299.3 | 468 (D) | Turbopump 134.7 by the 1955-1973 fit at 1.6 MW (twice Wikipedia's 68 kg, E: the fit's machines are older; the field level should move it). Thrust chamber 138.3, of it the regenerative nozzle 101.7 (jacket hoop at 1.5 Pc). Missing, not hidden: the regenerative manifolds, the pump-to-chamber ducts, the hydraulic supply, brackets. The TVC actuators (0.2 kg each) and the gimbal block (1.5 kg) are static-strength floors (part-laws 4.7-4.8). |
+| Merlin 1C | 326.0 (PARTS-3: 299.3) | 468 (D) | Turbopump 134.7 by the 1955-1973 fit at 1.6 MW (twice Wikipedia's 68 kg, E: the fit's machines are older; the field level should move it). Thrust chamber 157.5, of it the regenerative nozzle 117.1 (jacket hoop at 1.5 Pc over channels 6.3 mm deep: 4.11). Jacket rings 4.6 and discharge ducts 2.8 (4.12, gauge-bound). Missing, not hidden: the rings' and ducts' flanges and castings, the hydraulic supply, brackets. The TVC actuators (0.2 kg each) and the gimbal block (1.5 kg) are static-strength floors (part-laws 4.7-4.8): no hydraulic actuator data set was found (part-laws 5). |
 | Tank walls, domes, bulkhead, frames | 374.8 | 430 | The barrel sits at the designer's 2 mm handling gauge everywhere; the real "graduated" skin thickens aft where the bending is (2.1). One design load for the whole barrel. |
-| Helium bottles, stage 1 | 95.2 | 40 | 0.4 m³ at 31 MPa with `materials.ron`'s quasi-isotropic carbon as the overwrap (part-laws 3.1: conservative against a filament-wound overwrap, by about 2-3 times). |
+| Helium bottles, stage 1 | 55.7 (PARTS-3: 95.2) | 40 | 0.4 m³ at 31 MPa, filament-wound T700 by netting over a 0.8 mm Inconel liner (part-laws 3.1); the liner is 22 kg of it (the designer's thickness, E). |
 | Lines, stage 1 | 16.2 | 40 | Line walls only: no fill, drain, vent, bleed or pressurisation lines. |
 | Interstage | 72.6 | 85 | Close: Z stringers at the gauge, seven frames. |
 | Thrust structure | 37.3 | 65 | A shell (and its two frames) for the real four-leg truss; no launch-mount ring or engine fittings. The part's 45.3 kg also holds the bay's battery, distribution unit and feed lines (counted in their rows). |
 | Avionics and power, stage 1 | 6.2 | 50 | The data sets are 2024 small-spacecraft units (GNSS, radios, power units), not 2008 launcher boxes; only the power harness to the engine; no signal, sensor or pyro harness; no flight termination. |
 | Recovery kit | 0 | 80 (U whether flown) | No parachute type in the catalogue yet. |
 | Separation, stage joint | 6.7 | 20 | The bolts' stated 2.4 kg and four springs standing in for the pneumatic pushers (no pusher gas or bottle). |
-| Kestrel 2 | 37.8 | 50 | Niobium extension 17.2, ablative chamber and case 12.2, injector 1.7; missing the helium heat exchanger and manifolds; actuators and gimbal as floors. |
+| Kestrel 2 | 40.8 (PARTS-3: 37.8) | 50 | Niobium extension 17.2, ablative chamber and case 12.2, injector 1.7; its two electromechanical actuators 1.6 kg each by the flown-actuator fit (4.7; 2 kN, extrapolated below the data's 3.3 kN); missing the helium heat exchanger and manifolds; the gimbal a floor. |
 | Tank, stage 2 | 144.8 | 185 | Pressure governs at 2.81 mm (1.4 MPa, 1.4); the machined integral flanges and ports (2.2) are not modelled. |
-| Helium bottles, stage 2 | 68.2 | 30 | As stage 1. |
+| Helium bottles, stage 2 | 40.5 (PARTS-3: 68.2) | 30 | As stage 1. |
 | Cold-gas RCS | 12.1 | 12 | Close (its own 50 L helium bottle: the real stage shares its pressurant, which the catalogue cannot route across the tank yet). |
 | Avionics bay contents | 12.0 | 70 | As stage 1 (one more battery in the engine bay for the Kestrel's actuators and controller); no C-band transponder (no type), cameras or signal harness. |
 | Adapter and bay structure | 11.7 | 55 | A 1.2 mm cone at the gauge; the drawing's avionics bay, isogrid cone, equipment plates and brackets are not modelled. |
 | Stage 2 aft skirt | 12.8 | (in the 55) | A buckling-sized cylinder. |
-| Fairing | 45.9 | 145 (P) | The catalogue has only the sandwich ogive (2.95 kg/m²); the real one is aluminium skin and stringer (13.9 kg/m² all in, 2.3), with a 5 cm acoustic blanket (P) not modelled and its separation system (pneumatic) not counted. |
+| Fairing | 66.8 (PARTS-3: 45.9) | 145 (P) | Now skin and stringer as the real one (2.3): a 1.2 mm 7075 skin at its gauge (the 50 kN max-q load needs 0.3 mm of stringers smeared), eight half frames, the 5 cm blanket (6.3 kg the pair): 4.4 kg/m² over 14.0 m² (the ogive's area; the real biconic's 10.4 m²) against the real 13.9 kg/m². Missing: the separation rails and their pneumatic system, the frames' real section (sized here by Shanley's floor), the access door, the nose cap, the base ring. |
 
-**What would close it, in order of mass** (each a law, a type or a data set, never an allowance, D138): launcher-era avionics data (both stages, about 100 kg) and the signal harness by routing; the fairing's skin-and-stringer construction and the acoustic blanket (about 90 kg); the engine's manifolds and ducts and a flown TVC actuator data set (about 150 kg on the Merlin, offset by the turbopump fit's 65 kg excess, which the field level should cut); equipment bays and the thrust truss (about 70 kg); the recovery kit if it flew (80 kg, U); the overwrap's fibre-direction strength (minus about 70 kg on the bottles).
+**What would close it, in order of mass** (each a law, a type or a data set, never an allowance, D138): launcher-era avionics data (both stages, about 100 kg: the public sets are 2024 small-spacecraft boxes; a launcher's flight termination, telemetry encoders and C-band transponder are not tabulated) and the signal harness by routing (session 3); the equipment bays (decks: the `plate.flat` type exists, sized by its thickness only) and the thrust truss (about 70 kg); the fairing's separation system and real frames (about 70 kg); a hydraulic TVC actuator data set (the Merlin's two actuators are 0.2 kg floors; flown units weigh tens of kg at 15 kN); the recovery kit if it flew (80 kg, U; the `parachute.canopy` type now exists). Done by PARTS-4: the overwrap's fibre strength, the skin-and-stringer fairing and blanket, the jacket's rings and ducts, the electromechanical actuators' data set.
 
 ## 11. Gaps, ranked by how much they would move the flight
 

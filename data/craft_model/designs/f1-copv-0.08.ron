@@ -5,8 +5,8 @@
     id: "f1-copv-0.08",
     of: "bottle.pressurant",
     geometry: {
-        "volume": 0.08, "pressure": 3.1e7, "safety_factor": 1.5, "construction": "overwrapped",
-        "shell": "cfrp", "liner": "inconel-718", "liner_thickness": 0.0008, "gas": "He",
+        "volume": 0.08, "pressure": 3.1e7, "safety_factor": 1.5, "construction": "wound",
+        "shell": "cfrp-wound", "liner": "inconel-718", "liner_thickness": 0.0008, "gas": "He",
     },
     labels: {"volume": E("falcon1.md 5.2: 0.2-0.25 m³ in all for 9.8 kg"), "pressure": E("31 MPa assumed")},
 )

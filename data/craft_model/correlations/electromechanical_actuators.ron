@@ -1,0 +1,33 @@
+// Linear electromechanical actuators of launch vehicles (part-laws 4.7;
+// D138): mass against stall load. Source: Moog, "Electromechanical
+// Actuators" datasheet, Form 500-1022 (2019), linear actuators'
+// performance characteristics (flight-proven TVC on Antares, Delta IV,
+// Centaur and Vega), read with pdftotext 2026-12-08: stall load (lbf) and
+// actuator weight (lb), converted at 4.448222 N/lbf and 0.45359237 kg/lb.
+// Classes: thrust vector control (`tvc`, 6 units) or flight control
+// surfaces (`surface`, 1). Each unit is the whole flown actuator: motor,
+// gearing, ball screw, brake, feedback, housing and end fittings.
+(
+    id: "electromechanical_actuators",
+    what: "linear electromechanical actuators of launch vehicles (thrust vector control, control surfaces)",
+    y: "mass",
+    y_unit: "kg",
+    x: Some("stall load"),
+    x_unit: "N",
+    rows: [
+        (name: "Moog linear EMA, TVC stage 1, 26.5 hp", class: Some("tvc"), x: Some(180597.8), y: 56.699,
+         source: "Moog Form 500-1022 (2019): 40,600 lbf stall, 125 lb; ±2.01 in, 5.83 in/s at 30,000 lbf, 280 V"),
+        (name: "Moog linear EMA, TVC stage 1, 20.5 hp", class: Some("tvc"), x: Some(96646.5), y: 25.855,
+         source: "Moog Form 500-1022 (2019): 21,727 lbf stall, 57 lb; ±1.16 in, 6.78 in/s at 20,000 lbf, 280 V"),
+        (name: "Moog linear EMA, TVC upper stage, 3.4 hp", class: Some("tvc"), x: Some(52489.0), y: 14.515,
+         source: "Moog Form 500-1022 (2019): 11,800 lbf stall, 32 lb; ±0.85 in, 2.49 in/s at 8,892 lbf, 140 V"),
+        (name: "Moog linear EMA, TVC stage 1, 2.1 hp", class: Some("tvc"), x: Some(20613.1), y: 5.897,
+         source: "Moog Form 500-1022 (2019): 4,634 lbf stall, 13 lb; ±1.96 in, 20 in/s at 4,634 lbf, 270 V"),
+        (name: "Moog linear EMA, TVC upper stage redundant, 0.4 hp", class: Some("tvc"), x: Some(14189.8), y: 8.165,
+         source: "Moog Form 500-1022 (2019): 3,190 lbf stall, 18 lb; ±0.85 in, 2.18 in/s at 1,100 lbf, 28 V"),
+        (name: "Moog linear EMA, flight control surfaces, 0.94 hp", class: Some("surface"), x: Some(13344.7), y: 3.629,
+         source: "Moog Form 500-1022 (2019): 3,000 lbf stall, 8 lb; ±1.35 in, 3.10 in/s at 2,000 lbf, 150 V"),
+        (name: "Moog linear EMA, TVC upper stage, 0.23 hp", class: Some("tvc"), x: Some(3313.9), y: 3.629,
+         source: "Moog Form 500-1022 (2019): 745 lbf stall, 8 lb; ±1.14 in, 3.0 in/s at 500 lbf, 55 V"),
+    ],
+)

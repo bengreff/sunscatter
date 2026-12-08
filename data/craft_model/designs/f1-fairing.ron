@@ -11,6 +11,8 @@
         "diameter": 1.524, "cylinder_length": 1.545, "nose_length": 1.896, "face_thickness": 0.0006,
         "core_thickness": 0.01, "face_material": "cfrp", "core_material": "al-honeycomb",
         "design_pressure": 2.5e4, "base": "hinge",
+        "construction": "stringer", "skin_material": "al-7075", "skin_thickness": 0.0012, "design_load": 5.0e4,
+        "ring_spacing": 0.5, "blanket_thickness": 0.05,
     },
     production: (
         fills: {
@@ -25,5 +27,9 @@
         "cylinder_length": P("falcon1.md 1.2: stations 756.36 to 817.20"),
         "nose_length": P("falcon1.md 1.2: stations 817.20 to 891.83"),
         "design_pressure": E("the designer's load case at max-q"),
+        "construction": P("Falcon 1 PUG Rev 7, Table 2-1: aluminium skin and stringer"),
+        "skin_thickness": E("falcon1.md 2.3: thickness U; a 1.2 mm 7075 skin, the designer's gauge"),
+        "design_load": E("the designer's max-q case: about 16 kN of drag and 37 kN of bending's equivalent at 5 degrees"),
+        "blanket_thickness": P("Falcon 1 PUG Rev 7, Table 3-9: a nominal 5 cm blanket"),
     },
 )

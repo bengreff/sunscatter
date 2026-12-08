@@ -30,6 +30,20 @@
         // tangent farthest from the seam (part-laws 2.3) and lets the half
         // go at the end of its range (deg); its stiffness against the swing
         // (0: free, the seam's pushers swing it).
+        // The wall (part-laws 2.3): a composite sandwich (the faces and core
+        // above), or an aluminium skin with stringers and ring frames sized
+        // against the design load (axial plus bending's equivalent at max-q,
+        // the designer's load case).
+        (name: "construction", class: Geometry, kind: Choice(["sandwich", "stringer"]), default: "sandwich"),
+        (name: "skin_material", class: Geometry, kind: Material(["al-7075", "al-2219", "al-6061"]), default: "al-7075"),
+        (name: "skin_thickness", class: Geometry, kind: Number(unit: "m", min: Fixed(0.0003), max: Fixed(0.006)), default: 0.001),
+        (name: "design_load", class: Geometry, kind: Number(unit: "N", min: Fixed(0.0), max: Fixed(5.0e6)), default: 0.0),
+        (name: "stiffener_efficiency", class: Geometry, kind: Number(unit: "1", min: Fixed(0.5), max: Fixed(0.95)), default: 0.81),
+        (name: "ring_spacing", class: Geometry, kind: Number(unit: "m", min: Fixed(0.1), max: Fixed(5.0)), default: 0.5),
+        (name: "ring_depth", class: Geometry, kind: Number(unit: "m", min: Fixed(0.01), max: Fixed(0.3)), default: 0.04),
+        // An acoustic blanket inside (0: none).
+        (name: "blanket_thickness", class: Geometry, kind: Number(unit: "m", min: Fixed(0.0), max: Fixed(0.3)), default: 0.0),
+        (name: "blanket_material", class: Geometry, kind: Material(["melamine-foam"]), default: "melamine-foam"),
         (name: "base", class: Geometry, kind: Choice(["hinge", "ring"]), default: "hinge"),
         (name: "hinge_range", class: Geometry, kind: Number(unit: "deg", min: Fixed(1.0), max: Fixed(180.0)), default: 30.0),
         (name: "hinge_stiffness", class: Geometry, kind: Number(unit: "N·m/rad", min: Fixed(0.0), max: Fixed(1.0e6)), default: 0.0),

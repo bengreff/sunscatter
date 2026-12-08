@@ -1,8 +1,10 @@
-// An electromechanical linear actuator (thrust vector control): a ball
-// screw against buckling, its nut, a housing and a servomotor of the rated
-// force times the slew speed (part-laws 4.7). Its power draw is the
-// design's rated `power` (a load on the power bus); gearing, brake and
-// controller are not counted.
+// An electromechanical linear actuator (thrust vector control): its mass by
+// the fit over flown launch-vehicle actuators against their stall load
+// (`electromechanical_actuators`, Moog's datasheet, 7 units, E; part-laws
+// 4.7), the whole unit (motor, gearing, ball screw, brake, feedback, end
+// fittings); the law of a ball screw, nut, housing and motor (the old
+// static-strength floor) still derives the motor's power. Its draw is the
+// design's rated `power` (a load on the power bus).
 (
     id: "actuator.electromechanical",
     family: "actuator",
@@ -18,7 +20,7 @@
         (name: "power", class: Geometry, kind: Number(unit: "W", min: Fixed(0.0), max: Fixed(20000.0))),
     ],
     envelope: Cylinder(radius: Lit(0.04), length: Lit(0.3)),
-    mass: Law(ElectromechanicalActuator),
+    mass: Fit(set: "electromechanical_actuators", x: Some("force"), law: Some(ElectromechanicalActuator)),
     elements: [
         (name: "servo", domain: Data, role: Node, model: "actuator", terminals: ["bus"]),
         (name: "motor", domain: Power, role: Node, model: "load", terminals: ["in"]),

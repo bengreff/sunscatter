@@ -96,6 +96,10 @@
         (name: "gimbal", fits: ["gimbal.*"], region: Volume, min: 0, max: 1),
         (name: "actuators", fits: ["actuator.*"], region: Volume, min: 0, max: 2),
         (name: "igniters", fits: ["igniter.*"], region: Volume, min: 0, max: 2),
+        // The regenerative jacket's inlet and outlet manifolds (part-laws
+        // 4.12) and the ducts from the pumps or tanks to the main valves.
+        (name: "manifolds", fits: ["manifold.*"], region: Volume, min: 0, max: 4),
+        (name: "ducts", fits: ["line.*"], region: Volume, min: 0, max: 4),
         (name: "sensors", fits: ["sensor.*"], region: Wall, min: 0, max: 8),
     ],
     elements: [

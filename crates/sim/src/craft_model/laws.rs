@@ -143,6 +143,25 @@ pub fn sphere_thickness(p: f64, r: f64, sf: f64, sigma: f64) -> f64 {
     sf * p * r / (2.0 * sigma)
 }
 
+/// A thin toroidal manifold's wall at `sf` times `p`: the hoop stress is
+/// greatest at the inner equator, p·a/t·(2R − a)/(2(R − a)) (Roark, thin
+/// shells of revolution, the torus), for a tube of radius `a` bent round a
+/// ring of radius `big_r`; never below `min_gauge`. Its wall and mass
+/// 4π²·R·a·t·ρ.
+pub fn torus(p: f64, big_r: f64, a: f64, sf: f64, m: &Material, min_gauge: f64) -> (Wall, f64) {
+    let t = sf * p * a / ultimate(m) * (2.0 * big_r - a) / (2.0 * (big_r - a));
+    let w = wall(t, 0.0, min_gauge);
+    (w, 4.0 * PI * PI * big_r * a * w.t * m.density)
+}
+
+/// A filament-wound sphere's wall at `sf` times `p` by netting analysis:
+/// fibres laid evenly in every direction of the surface carry an equal
+/// biaxial membrane stress at half their strength along the fibre σ₁, so
+/// p·r/2 = σ₁·t/2 and t = sf·p·r/σ₁ (twice a metal wall of strength σ₁).
+pub fn netting_thickness(p: f64, r: f64, sf: f64, sigma_fibre: f64) -> f64 {
+    sf * p * r / sigma_fibre
+}
+
 /// A tube's wall and mass: hoop stress at `sf` times `p` over the inner
 /// diameter `d`, never below `min_gauge`; mass π·(d + t)·t·L·ρ.
 pub fn tube(d: f64, length: f64, p: f64, sf: f64, m: &Material, min_gauge: f64) -> (Wall, f64) {
@@ -719,6 +738,9 @@ pub enum Law {
     /// A CO₂ sorbent bed for a crew over a mission, in its canister
     /// (part-laws 3.10).
     SorbentBed,
+    /// A toroidal manifold: its wall against pressure at the inner equator
+    /// (part-laws 4.12).
+    Torus,
 }
 
 impl Law {
@@ -796,6 +818,7 @@ impl Law {
                 "bag_areal_mass",
             ],
             Law::BodyCells => &["area", "cell_areal_mass"],
+            Law::Torus => &["ring_diameter", "diameter", "pressure", "safety_factor", "material", "min_gauge"],
             Law::SorbentBed => &[
                 "crew",
                 "days",
@@ -824,6 +847,7 @@ impl Law {
             Law::GimbalBlock => &["pin"],
             Law::Parachute => &["cd_area", "max_load", "design_load", "side"],
             Law::BodyCells => &[],
+            Law::Torus => &["wall"],
             Law::SorbentBed => &["sorbent", "side"],
         }
     }
@@ -843,6 +867,7 @@ impl Law {
             Law::GimbalBlock => "gimbal cross, pins and lugs (part-laws 4.8)",
             Law::Parachute => "parachute cloth, lines, riser and bag by opening load (part-laws 3.8)",
             Law::BodyCells => "solar cells by area (part-laws 3.9)",
+            Law::Torus => "toroidal manifold wall (part-laws 4.12)",
             Law::SorbentBed => "CO2 sorbent by crew-days, and its canister (part-laws 3.10)",
         }
     }
@@ -867,11 +892,30 @@ impl Law {
                         let t = wall(sphere_thickness(p, r, sf, ultimate(shell)), 0.0, gauge).t;
                         (t, area * n("liner_thickness")? * liner.density)
                     }
-                    other => return Err(format!("construction: {other:?} is not metal or overwrapped")),
+                    // A filament-wound overwrap by netting analysis: fibres
+                    // in every direction of the sphere's surface carry its
+                    // biaxial membrane stress at half their strength along
+                    // the fibre, t = SF·p·r/σ₁ (part-laws 3.1).
+                    "wound" => {
+                        let liner = mat("liner")??;
+                        let t = wall(netting_thickness(p, r, sf, ultimate(shell)), 0.0, gauge).t;
+                        (t, area * n("liner_thickness")? * liner.density)
+                    }
+                    other => return Err(format!("construction: {other:?} is not metal, overwrapped or wound")),
                 };
                 out.insert("radius".into(), Value::Num(r + wall_t));
                 out.insert("wall".into(), Value::Num(wall_t));
                 area * wall_t * shell.density + liner_mass
+            }
+            Law::Torus => {
+                let (big_r, a) = (n("ring_diameter")? / 2.0, n("diameter")? / 2.0);
+                if a >= big_r {
+                    return Err(format!("a manifold of tube radius {a} m round a ring of {big_r} m is not a torus"));
+                }
+                let (w, mass) =
+                    torus(n("pressure")?, big_r, a, n("safety_factor")?, mat("material")??, n("min_gauge")?);
+                out.insert("wall".into(), Value::Num(w.t));
+                mass
             }
             Law::Tube => {
                 let (w, mass) = tube(
@@ -1153,9 +1197,14 @@ impl Mass {
                     Some(c) => format!("fit over {set} ({c}, {} units, E)", fit.n),
                     None => format!("fit over {set} ({} units, E)", fit.n),
                 };
-                let what = match law {
-                    Some(l) => format!("{what}, its {} by the {}", x.as_deref().unwrap_or("x"), l.name()),
-                    None => what,
+                // Say the law only when it derives the x (a turbopump's
+                // shaft power); a law that derives other values (an
+                // actuator's motor power) adds nothing to the fit's words.
+                let what = match (law, x) {
+                    (Some(l), Some(x)) if l.outputs().contains(&x.as_str()) => {
+                        format!("{what}, its {x} by the {}", l.name())
+                    }
+                    _ => what,
                 };
                 // Outside the data's x range the law is extrapolated: said.
                 let what = if fit.b != 0.0 && (at < fit.x_min || at > fit.x_max) {
@@ -1333,6 +1382,50 @@ mod tests {
             + PI * d * d / 2.0 * (2.0 * d + 2.0 * tl))
             * ti.density;
         assert!(close(pin, d, 1e-12) && close(gmass, want, 1e-9), "{gmass} {want}");
+    }
+
+    /// A torus by hand (part-laws 4.12): the inner equator's hoop.
+    #[test]
+    fn toroidal_manifolds() {
+        let inco = materials().get("inconel-718").unwrap();
+        let (w, m) = torus(9.0e6, 0.45, 0.04, 1.4, inco, 0.0003);
+        let t = 1.4 * 9.0e6 * 0.04 / ultimate(inco) * 0.86 / (2.0 * 0.41);
+        assert!(close(w.t, t, 1e-12) && close(m, 4.0 * PI * PI * 0.45 * 0.04 * t * inco.density, 1e-12));
+        assert_eq!(torus(1.0e5, 0.45, 0.04, 1.4, inco, 0.0005).0.t, 0.0005, "the gauge at low pressure");
+    }
+
+    /// A wound overwrap by netting (part-laws 3.1): t = SF·p·r/σ₁ on the
+    /// fibre's strength, so a T700 overwrap is about half the quasi-isotropic
+    /// laminate's: a 0.2 m³ bottle at 31 MPa.
+    #[test]
+    fn wound_vessels() {
+        let m = materials();
+        let (wound, laminate, inco) =
+            (m.get("cfrp-wound").unwrap(), m.get("cfrp").unwrap(), m.get("inconel-718").unwrap());
+        let v = |construction: &str, shell: &str| {
+            let p: Params = [
+                ("volume", Value::Num(0.2)),
+                ("pressure", Value::Num(3.1e7)),
+                ("safety_factor", Value::Num(1.5)),
+                ("construction", Value::Text(construction.into())),
+                ("shell", Value::Text(shell.into())),
+                ("liner", Value::Text("inconel-718".into())),
+                ("liner_thickness", Value::Num(0.0008)),
+                ("min_gauge", Value::Num(0.0008)),
+            ]
+            .into_iter()
+            .map(|(k, x)| (k.to_string(), x))
+            .collect();
+            Law::Vessel.eval(&p, m).unwrap().0
+        };
+        let r = sphere_radius(0.2);
+        let area = 4.0 * PI * r * r;
+        let liner = area * 0.0008 * inco.density;
+        let t = 1.5 * 3.1e7 * r / ultimate(wound);
+        assert!(close(v("wound", "cfrp-wound"), area * t * wound.density + liner, 1e-12));
+        let t_lam = 1.5 * 3.1e7 * r / (2.0 * ultimate(laminate));
+        assert!(close(v("overwrapped", "cfrp"), area * t_lam * laminate.density + liner, 1e-12));
+        assert!(v("wound", "cfrp-wound") < 0.7 * v("overwrapped", "cfrp"));
     }
 
     /// A landing leg by hand (part-laws 2.7): Euler governs a long thin
