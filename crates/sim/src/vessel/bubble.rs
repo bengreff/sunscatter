@@ -44,6 +44,14 @@
 //! Everything is on the tick lattice and every sum is in a fixed order
 //! (members by index, pairs by index), so frames change nothing: chunked
 //! equals single pass once the bubble's members are on its lattice.
+//!
+//! **Where a bubble forms** is the same at every warp too (D129;
+//! warp-invariance.md D3): [`frame_target`] caps each frame at the first
+//! epoch where a controllable craft may go live (its next order, program,
+//! setting arrival or atmosphere entry) while another flying craft may be
+//! within the rule's reach of it. No craft passes that epoch before the
+//! rule is judged there, so a neighbour joins at the same lattice epoch
+//! whatever the frames.
 
 use super::live::{Substeps, TickStart};
 use super::{attitude, Controls, Destruction, Phase, Vessel, TICK};
@@ -125,6 +133,46 @@ fn state_about(world: &World, vessel: &Vessel, t: Epoch, anchor: NodeId) -> (DVe
     (r + k.r, v + k.v)
 }
 
+/// A frame's target capped at the first epoch where a controllable craft
+/// of `fleet` that is not live may go live (its next order, program or
+/// setting arrival, or its atmosphere entry) with another flying craft
+/// that may come within the rule's reach of it by then (see the module):
+/// the fleet stops there, the craft goes live at it, and the next frame's
+/// [`advance`] judges the bubble with every neighbour at that epoch.
+pub fn frame_target(world: &World, fleet: &[Vessel], target: Epoch) -> Epoch {
+    let mut cap = target;
+    for (i, v) in fleet.iter().enumerate() {
+        if matches!(v.phase, Phase::Powered { .. }) || !v.controllable() {
+            continue;
+        }
+        let entry = v.trajectory().and_then(|t| t.entry_from(v.time)).map(|x| x.0);
+        let Some(wake) = [v.order_stop(), entry].into_iter().flatten().reduce(|a, b| if b < a { b } else { a }) else {
+            continue;
+        };
+        let wake = if wake < v.time { v.time } else { wake };
+        if wake >= cap {
+            continue;
+        }
+        let span = wake.seconds_since(v.time);
+        if fleet.iter().enumerate().any(|(j, u)| j != i && flying(u) && within_reach(world, v, u, span)) {
+            cap = wake;
+        }
+    }
+    cap
+}
+
+/// Whether `b` may come within the rule's reach of `a` within `span` (s)
+/// of `a`'s time (and a second more): their distance less their relative
+/// speed over it, 5 g and 1 km, through the frame tree.
+fn within_reach(world: &World, a: &Vessel, b: &Vessel, span: f64) -> bool {
+    let t = a.time;
+    let span = span.max(0.0) + NEXT_FRAME;
+    let anchor = a.state_at(world, t).0;
+    let (ra, va) = state_about(world, a, t, anchor);
+    let (rb, vb) = state_about(world, b, t, anchor);
+    (rb - ra).length() - (vb - va).length() * span - 0.5 * MAX_ACCEL * span * span - SEARCH_SLACK < BUBBLE.leave
+}
+
 /// One bubble a frame of [`advance`] stepped.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Stepped {
@@ -175,14 +223,7 @@ pub fn advance(world: &World, fleet: &mut [Vessel], controls: ControlsOf, target
     }
     // Whether `b` may come within the rule's reach of `a` this frame or
     // the next (through the frame tree).
-    let reach = |a: &Vessel, b: &Vessel| {
-        let t = a.time;
-        let span = target.seconds_since(t).max(0.0) + NEXT_FRAME;
-        let anchor = a.state_at(world, t).0;
-        let (ra, va) = state_about(world, a, t, anchor);
-        let (rb, vb) = state_about(world, b, t, anchor);
-        (rb - ra).length() - (vb - va).length() * span - 0.5 * MAX_ACCEL * span * span - SEARCH_SLACK < BUBBLE.leave
-    };
+    let reach = |a: &Vessel, b: &Vessel| within_reach(world, a, b, target.seconds_since(a.time));
     // Engines starting near another craft go live now, as their own
     // advance would at this time.
     for k in 0..cores.len() {

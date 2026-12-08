@@ -377,6 +377,9 @@ impl SimState {
         deadline: Option<std::time::Instant>,
     ) -> Epoch {
         let target = if target > self.world.end() { self.world.end() } else { target };
+        // No craft passes an epoch where a craft near it may go live before
+        // the bubble is judged there (D129).
+        let target = sim::vessel::bubble::frame_target(&self.world, &self.fleet, target);
         let rails = self.effective_warp() > MAX_PHYSICS_WARP;
         let mut acting = sim::vessel::fleet_controls(&mut self.fleet, self.clock, delay_of);
         if rails {

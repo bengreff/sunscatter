@@ -127,6 +127,9 @@ impl Game {
         let span = if self.last > 0.0 { wanted.min(GROWTH * self.last) } else { wanted };
         let target = self.clock.add_seconds(span);
         let target = if target > end { end } else { target };
+        // No craft passes an epoch where a craft near it may go live
+        // (`bubble::frame_target`, the game's `step`).
+        let target = bubble::frame_target(w, &self.fleet, target);
         // A target hold's target path through the frame (the game's
         // `feed_hold`, `Vessel::set_target_path`).
         if let Some((a, b)) = self.target_of {
@@ -705,13 +708,13 @@ fn d2_an_uncrewed_setting_acts_at_its_arrival_at_every_warp() {
 }
 
 /// D3: a craft 2 km behind another that lights its engines at an order's
-/// epoch joins its 10 km bubble (D082) at the next tick at 1×; at 10⁵× it
-/// was already advanced to the end of the frame where the other went live,
-/// and `bubble::epoch` judges a craft past the lattice epoch only later,
-/// so it joins late (or, as here, never: the leader is gone by then). It
-/// flies live ticks at 1× and a coast at 10⁵×.
+/// epoch joins its 10 km bubble (D082) at that epoch at every warp: each
+/// frame is capped where a craft may go live near another
+/// (`bubble::frame_target`), so no neighbour passes it before the rule is
+/// judged there. Before the fix, at 10⁵× the neighbour was already advanced
+/// to the end of the frame where the other went live and never joined
+/// (0.152 m apart after 300 s, a coast against live ticks).
 #[test]
-#[ignore = "D129 divergence D3: a bubble's neighbour ahead of the lattice joins late (warp-invariance.md)"]
 fn d3_a_neighbour_joins_the_bubble_at_the_same_epoch_at_every_warp() {
     let w = world();
     let (mut a, b) = (small_at(&w, 1, 0.000_3), small_at(&w, 2, 0.0));
@@ -728,9 +731,11 @@ fn d3_a_neighbour_joins_the_bubble_at_the_same_epoch_at_every_warp() {
         g.members.iter().map(|(id, t)| format!("{id:?} at +{:.3} s", t.seconds_since(t0()))).collect::<Vec<_>>()
     };
     println!(
-        "bubble: the neighbour {d:.6} m apart at 1× and 10⁵× after 300 s; held at 1×: {:?}; at 10⁵×: {:?}",
+        "bubble: the neighbour {d:.6} m apart at 1× and 10⁵× after 300 s; first seen in a bubble at a frame's end at 1×: {:?}; at 10⁵×: {:?}",
         joined(&x),
         joined(&y)
     );
-    assert_eq!(bx.state(&w), by.state(&w), "{d} m apart");
+    assert!(!x.members.is_empty() && !y.members.is_empty(), "a bubble formed at both warps");
+    let (mut x, mut y) = (x, y);
+    assert_same_course(&w, &mut x, &mut y, "1× against 10⁵×");
 }
