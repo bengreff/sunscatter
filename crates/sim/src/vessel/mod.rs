@@ -34,6 +34,7 @@
 
 mod aerothermal;
 mod anchor;
+mod ascent;
 mod attitude;
 mod breakage;
 pub mod bubble;

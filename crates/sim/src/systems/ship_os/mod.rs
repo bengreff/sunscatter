@@ -104,6 +104,10 @@ pub struct Software {
     /// The risks at the last check and a stop not yet taken.
     #[serde(default)]
     pub watch: warp_stop::Watch,
+    /// The ascent guidance (`systems::ascent`), once started: it flies the
+    /// vessel's own piece only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ascent: Option<crate::systems::ascent::Program>,
 }
 
 impl Default for Software {
@@ -115,6 +119,7 @@ impl Default for Software {
             programs: Vec::new(),
             warp_stop: None,
             watch: Default::default(),
+            ascent: None,
         }
     }
 }

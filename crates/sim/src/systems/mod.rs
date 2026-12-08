@@ -18,6 +18,7 @@
 //! clock, and the vessel steps the ship's slow systems at each of its
 //! points ([`ship::lattice`], live ticks step them every tick instead).
 
+pub mod ascent;
 pub mod coast_law;
 pub mod command;
 pub mod crew;

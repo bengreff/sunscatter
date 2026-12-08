@@ -135,6 +135,9 @@ pub struct Commands {
     pub ignite: Vec<u32>,
     /// Ship commands now, through the native boundary.
     pub ship: Vec<ShipCommand>,
+    /// The next stage of the sequence now (the player's Space), as an
+    /// order from aboard (`OrderKind::Stage`).
+    pub stage: bool,
     /// The next epoch it asks to run at ([`Schedule::At`]).
     pub wake: Option<Epoch>,
 }

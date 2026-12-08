@@ -110,6 +110,9 @@ impl Vessel {
         let cx = command::Context { at, sequence: false };
         let mut effects = Vec::new();
         for (name, c) in out {
+            if c.stage {
+                state.order(at, crate::craft::state::OrderKind::Stage);
+            }
             let ignite =
                 c.ignite.iter().map(|&i| ShipCommand::Ignite(def.owner_id(def.engines[i as usize].owner).to_string()));
             for cmd in c.ship.into_iter().chain(ignite) {

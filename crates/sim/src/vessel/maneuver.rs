@@ -209,13 +209,20 @@ impl Vessel {
         self.program.as_ref().filter(|p| p.step == Step::Wait).map(|p| p.wake)
     }
 
-    /// Whether a program flies the craft now (it needs live ticks).
     /// The controls the vessel flies with the pilot's `pilot`: a flying
-    /// program's laid over them (`Program::flown`); the navball shows these.
+    /// program's laid over them (`Program::flown`; the ascent guidance's
+    /// while no planned burn flies); the navball shows these.
     pub fn flown_controls(&self, pilot: &super::Controls) -> super::Controls {
-        self.program.as_ref().map_or(*pilot, |p| p.flown(pilot))
+        match (&self.program, &self.software.ascent) {
+            (Some(p), _) if p.step.flying() => p.flown(pilot),
+            (_, Some(a)) => a.flown(pilot),
+            (Some(p), None) => p.flown(pilot),
+            (None, None) => *pilot,
+        }
     }
 
+    /// Whether a planned burn's program flies the craft now (it needs live
+    /// ticks).
     pub(super) fn program_flying(&self) -> bool {
         self.program.as_ref().is_some_and(|p| p.step.flying())
     }
@@ -259,7 +266,8 @@ impl Vessel {
     pub(super) fn tick_controls(&mut self, world: &World, controls: &super::Controls) -> super::Controls {
         let controls = &self.helm.current(controls);
         if !self.program_flying() {
-            return *controls;
+            // The ascent guidance, while no planned burn flies.
+            return self.ascent_controls(world, controls);
         }
         let mut p = self.program.take().expect("flying");
         let (Some(node), Some(def)) = (self.nodes.get(p.node).copied(), self.ship_def()) else {
@@ -351,9 +359,11 @@ impl Vessel {
         }
     }
 
-    /// The maneuver hold's direction from a flying program (inertial).
+    /// The maneuver hold's direction from a flying program (inertial): a
+    /// planned burn's, else the ascent guidance's.
     pub(super) fn program_direction(&self) -> Option<DVec3> {
-        self.program.as_ref().filter(|p| p.step.flying()).and_then(|p| p.dir)
+        let burn = self.program.as_ref().filter(|p| p.step.flying()).and_then(|p| p.dir);
+        burn.or_else(|| self.software.ascent.as_ref().filter(|p| p.phase.flying()).and_then(|p| p.dir))
     }
 
     /// What the planner shows of node `i` before it is flown (see

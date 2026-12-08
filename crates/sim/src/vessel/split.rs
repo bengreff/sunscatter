@@ -340,7 +340,7 @@ impl Vessel {
             launch,
             nodes,    // the vessel's, as its plan
             program,  // ended: its engines were the whole's; the kept piece's next node is scheduled anew
-            software, // each piece's computers run the same software
+            software, // each piece's computers run the same software (the ascent the vessel's piece's)
         } = self;
         let own = id.is_none();
         let design = craft.design();
@@ -388,7 +388,11 @@ impl Vessel {
             launch: *launch,
             nodes: if own { nodes.clone() } else { Vec::new() },
             program: None,
-            software: software.clone(),
+            // The ascent guidance flies the vessel's piece only.
+            software: crate::systems::ship_os::Software {
+                ascent: if own { software.ascent.clone() } else { None },
+                ..software.clone()
+            },
         };
         if own {
             piece.reschedule(program.as_ref());
