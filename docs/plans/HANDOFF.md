@@ -8,7 +8,7 @@ A SessionStart hook loads this file automatically after `/clear` or at startup. 
 
 **This session leads** (owner, 2026-12-07; not the Director this week): one lead plus up to 3 agents, up to ~60% of the weekly usage limit. The owner's goals: a full Falcon 1 orbital flight, the generalized ship model, and full spec physics (the D133 networks at the spec's fidelity).
 
-**Read first:** [overview.md](../overview.md) (the whole simulation: every system, its status, how they connect, the procedural part principle), then [week-2026-12-07.md](week-2026-12-07.md) (the plan: TYPES, NETWORKS and FLIGHT streams; done-on-Friday; the cut order), then [interview-2026-12-07.md](interview-2026-12-07.md) (94 questions with defaults, 26 starred; the owner answers in the evening design session; answers become D137 onward).
+**Read first:** [overview.md](../overview.md) (the whole simulation: every system, its status, how they connect, the procedural part principle), then [week-2026-12-07.md](week-2026-12-07.md) (the plan: TYPES, NETWORKS and FLIGHT streams; done-on-Friday; the cut order), then [interview-2026-12-07.md](interview-2026-12-07.md) (the owner's answers, b4ff1bb: the parts model first, Falcon 1 built from it like a player would and close rather than exact; CRUCIBLE will own engine performance; exterior physics is half the work).
 
 **The owner's correction (2026-12-07):** "procedural part based, NOT blindly based on a real rocket's parameters". Falcon 1 is the exam, not the source: its craft file holds only its designers' choices, every property is derived by the types' laws, and its published numbers only validate (D134's calibration log). The morning's plan (networks hosted on today's craft through an adapter) is replaced by the procedural model on the critical path (interview question 84).
 
@@ -39,9 +39,8 @@ A SessionStart hook loads this file automatically after `/clear` or at startup. 
 
 ## Next steps
 
-1. The evening design session: the interview, then decisions D137 onward and the canon updates in the same commits (rule 9).
-2. Briefs for TYPES, NETWORKS and FLIGHT from the answers; launch them (the plan's section 2), the lead reviewing every commit.
-3. The plan's day-by-day (section 3), checked each morning; its State section rewritten at each hand-off.
+1. **Tonight (2026-12-07 night):** PARTS, NETWORKS and FLIGHT run from [brief-parts.md](brief-parts.md), [brief-networks.md](brief-networks.md) and [brief-flight.md](brief-flight.md) (the owner: three agents, at most 20 % of the weekly limit). The lead writes decisions D137 onward from the owner's answers (b4ff1bb) with the canon rewrites, reviews and pushes.
+2. The plan's day-by-day ([week-2026-12-07.md](week-2026-12-07.md) section 4), checked each morning; its State section rewritten at each hand-off.
 
 ## Open for the owner
 

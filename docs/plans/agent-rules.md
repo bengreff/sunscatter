@@ -4,7 +4,7 @@ Each agent has one brief (`brief-<name>.md`); these rules apply to all of them. 
 
 ## The shared checkout
 
-- Work in the main checkout on `main`. No branches, no worktrees. Up to two agents share the tree; `git status` shows their unfinished files.
+- Work in the main checkout on `main`. No branches, no worktrees. Up to three agents share the tree (the week of 2026-12-07; two before), each owning the paths its brief lists; `git status` shows their unfinished files. Shared files (`crates/sim/src/lib.rs`, `craft_model/mod.rs`) take one-line hunks only.
 - **Commit only your own paths, through a private index**, from a tree whose base is the current HEAD (check right before): `GIT_INDEX_FILE=<scratchpad>/index git read-tree HEAD; GIT_INDEX_FILE=… git update-index --add <paths>; GIT_INDEX_FILE=… git commit …`, then push at once (the pre-push hook runs CI's checks), then `git reset -q -- <paths>` so the shared index matches. A local commit is public: the other agent's push sends it.
 - Do not edit a file the other agent has uncommitted changes in. If you need one, do your other work first and edit it after they commit it, keeping your hunks small. Never revert or reformat someone else's work; use `cargo fmt -p <crate>` or `rustfmt <your files>`, not `cargo fmt --all`.
 - Temporary files go in your own scratchpad subfolder.
@@ -12,7 +12,7 @@ Each agent has one brief (`brief-<name>.md`); these rules apply to all of them. 
 
 ## The machine
 
-- Your own target dir: `CARGO_TARGET_DIR=target/agents/<name>`. `cargo -j 4`, one cargo command at a time. Release builds only to run the game.
+- Your own target dir: `CARGO_TARGET_DIR=target/agents/<name>`, unless your brief names a shared one (the week of 2026-12-07: sim builds share `target/agents/sim` to save disk; cargo's lock takes turns, so expect "Blocking waiting for file lock"). `cargo -j 4`, one cargo command at a time. Release builds only to run the game.
 - Check `df -h .` before long builds; under 10 GB free, delete `target/agents/<name>/*/incremental`. Never point `CARGO_TARGET_DIR` at `target/debug`. Shots and logs go to your scratchpad. The lead deletes your target dir when your work has landed (disk hygiene: `docs/process.md`).
 - **Running the game is allowed** (owner, 2026-10-27: fewer than 10 windows in a burst is fine), headless preferred (`./run headless <port>`, D122: no window, works with the screen locked), **one game at a time on the machine**: take the lock with `mkdir target/demo.lock` (the old name, kept; if it fails, do other work and try later; a lock older than an hour with no `game` process running is stale and can be removed), `rmdir target/demo.lock` when done. Run nothing unless your own `mkdir` succeeded, and remove only the lock you made. Drive it through the MCP tools ([mcp.md](../technical/mcp.md)): `pause`, `step` and `run_until` keep runs short, and `shoot` with a `path` in your scratchpad writes the shots there. Look at them with the Read tool. Kill your own leftover game or cargo processes.
 - No sub-agents.
