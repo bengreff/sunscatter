@@ -687,9 +687,9 @@ The rulings are numbered in [part-schema.md](design/foundation/part-schema.md) (
 - Each failure mode declares its breakup (ruling 35): a burst gives 3-8 shell fragments plus the released contents; an overload split gives 2 pieces at the failed ring; a melt gives progressive mass loss, then a split. Fragment masses and velocities come from the stored energy. Each component goes with the fragment it sat in, and small fragments become short-lived debris.
 - A component's failure damages its host: a COPV burst is a component failure (CRS-7). A jettisoned component leaves as a lump-of-mass debris object (ruling 18).
 
-**D136: The craft core is rebuilt inside `sim` as new modules beside the old ones, and the test fixtures move to the new types before anything old is deleted.** *Decided, 2026-11-04 (Director, reported; answer 68; part-schema ruling 6, [module-map.md](design/foundation/module-map.md)).*
-- About 63.7k lines are kept as they are, about 33k adapted, and about 20k rebuilt as new modules (the catalog, the craft's build, ship and state, the systems, the ship side of the vessel). The frozen interface (20.6k lines) reads the model through a thin adapter. (Line counts measured by `wc -l` in the module map.)
-- The 21 integration-test files that build today's fixtures (20 on `small::rocket`, 5 on `falcon9-crew`) are rebuilt on the new types first, so the determinism checks are never lost.
+**D136: The craft core is rebuilt inside `sim` as new modules, and then the old model is deleted fully.** *Decided, 2026-11-04 (Director, reported; answer 68; part-schema ruling 6, [module-map.md](design/foundation/module-map.md)); the end state changed 2026-12-07 by the owner (D147).*
+- Module map's count (measured by `wc -l`): about 63.7k lines are kept as they are (the physics runtime: frames, motion, aero cells, contact, the thermal solver, mesh, cells, mass properties), about 33k adapted, and about 20k rebuilt as new modules (the catalogue, the craft's build, ship and state, the systems, the ship side of the vessel). The frozen interface (20.6k lines) reads the model through a thin adapter.
+- The old model is not kept beside the new one, nor migrated: it is deleted (D147). The tests that build today's fixtures are re-pointed to craft built from the procedural catalogue, keeping what each proves (determinism, chunked equals single pass, warp invariance, staging, contact).
 
 ## The foundation week (interview 2026-12-07)
 
@@ -795,6 +795,12 @@ The owner's answers are in [interview-2026-12-07.md](plans/interview-2026-12-07.
   - A turbopump's shaft couples its pumps and turbine inside the component, not through a sixth network.
 - **Domain gaps.** Micrometeoroid flux comes in v0.2, granular mechanics later (16.22).
 - **The module name.** `sim::craft_model` is renamed `craft` when the old model is deleted.
+
+**D147: The old craft model is deleted fully; Falcon 9 and Dragon return only when built from the procedural part generators.** *Decided, 2026-12-07 (owner: "Delete the old model fully. Falcon 9 and dragon should only be built using the game's actual FROM SCRATCH procedural part generators. PROCEDURAL PART GENERATORS. Also make sure the physics the rocket flies in is actually bug free and high fidelity."). Refines D136 and D137.*
+- Deleted, not migrated: the old catalogue (`sim::catalog`, `data/parts`, `data/craft`), the old craft build and `ShipDef`'s per-kind vectors, the `systems/` modules the networks replace, and the old fixtures (Falcon 9, Dragon, the old small rocket). The physics runtime stays (D136).
+- A vessel runs a `craft_model` build natively: its parts, joints, components and networks (D133, D141), with no conversion into the old craft model.
+- Falcon 9 and Dragon come back only as craft files that pick parts from the procedural catalogue, as Falcon 1 does (D137), once the catalogue has the types they need (capsule, crew, parachutes, landing).
+- The exterior physics the craft flies in is verified as bug-free and high-fidelity (D144): each law against analytic cases or published data, with its known gaps in [exterior-physics-audit.md](technical/exterior-physics-audit.md).
 
 ## Open questions
 
