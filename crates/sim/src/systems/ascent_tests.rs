@@ -95,6 +95,12 @@ struct Flown {
 /// by the program's guided phase to `target` in 20 ms ticks (the thrust
 /// along its hold at once; a cut engine stops in the next tick).
 fn fly_upper_stage(target: Target) -> Flown {
+    fly_settings(Settings::new(target))
+}
+
+/// [`fly_upper_stage`] with the program's `settings`.
+fn fly_settings(settings: Settings) -> Flown {
+    let target = settings.target;
     let (thrust, ve, dry) = (150e3, 340.0 * 9.806_65, 1_500.0);
     let r0 = at(10.0 * DEG, 0.2) * (RE + 80e3);
     let n = plane(r0, at(0.0, 1.0), DVec3::Z, target.inclination);
@@ -103,7 +109,7 @@ fn fly_upper_stage(target: Target) -> Flown {
     v += n * 30.0;
     let mut mass = 12_000.0;
     let t0 = Epoch::new(100_000_000, 0.0);
-    let mut p = Program::new(Settings::new(target), crate::frame::NodeId(3), false, t0, Controls::default());
+    let mut p = Program::new(settings, crate::frame::NodeId(3), false, t0, Controls::default());
     p.phase = Phase::Guided;
     let dt = 0.02;
     let (mut status, mut level) = (EngineStatus::Running, 1.0);
@@ -179,6 +185,46 @@ fn closed_loop_steering_reaches_the_target_orbit() {
         assert!(f.mass > 1_500.0, "propellant left");
         assert_eq!(fly_upper_stage(target), f, "the same bits twice");
     }
+}
+
+/// A lofted insertion (`Settings::fpa`): to a 200 × 1,000 km orbit at 30°
+/// entered 2° below the horizontal, diving toward its perigee (at true
+/// anomaly −39.6°, about 83 km above it: `Target::insertion_at`), the
+/// steering's terminal radial speed held: the orbit within 1 km of its
+/// perigee and 2 km of its apogee, the flight-path angle at cutoff within
+/// 0.05° of −2°, the insertion above the perigee. The insertion point by
+/// hand: e = 800/(2·6,378.137 + 1,200) = 0.05733, ν = γ + asin(sin γ/e).
+#[test]
+fn a_lofted_insertion_dives_to_its_perigee() {
+    let target = Target { perigee: 200e3, apogee: 1_000e3, inclination: 30.0 * DEG };
+    let fpa = -2.0 * DEG;
+    let (rp, ra) = target.radii(RE);
+    let e = (ra - rp) / (ra + rp);
+    let nu = fpa + math::asin(math::sin(fpa) / e);
+    let (r_i, vr, vh) = target.insertion_at(MU, RE, fpa);
+    let a = 0.5 * (rp + ra);
+    assert!((r_i - a * (1.0 - e * e) / (1.0 + e * math::cos(nu))).abs() < 1e-6, "{r_i}");
+    assert!((math::atan2(vr, vh) - fpa).abs() < 1e-12, "the angle at the insertion");
+    assert!((vr * vr + vh * vh - target.speed_at(MU, RE, r_i).powi(2)).abs() < 1e-6, "on the orbit");
+    assert_eq!(target.insertion_at(MU, RE, 0.0), (rp, 0.0, target.insertion(MU, RE).1));
+    let f = fly_settings(Settings { fpa, ..Settings::new(target) });
+    assert_eq!(f.phase, Phase::Done);
+    let el = Elements::from_state(f.r, f.v, MU);
+    let (hp, ha) = (el.a * (1.0 - el.e) - RE, el.a * (1.0 + el.e) - RE);
+    let gamma = math::asin(f.r.normalize().dot(f.v.normalize())) / DEG;
+    let height = f.r.length() - RE;
+    println!(
+        "lofted: cut off at {:.1} s at {:.3} km, γ {gamma:.4}° (insertion by hand {:.3} km at ν {:.2}°): {:.3} × {:.3} km",
+        f.t,
+        height / 1e3,
+        (r_i - RE) / 1e3,
+        nu / DEG,
+        hp / 1e3,
+        ha / 1e3
+    );
+    assert!((hp - target.perigee).abs() < 1e3 && (ha - target.apogee).abs() < 2e3, "{hp} × {ha}");
+    assert!((gamma + 2.0).abs() < 0.05, "γ {gamma}°");
+    assert!((height - (r_i - RE)).abs() < 5e3 && height > target.perigee + 50e3, "{height}");
 }
 
 /// The phases by their inputs: nothing on the pad; up at liftoff; the

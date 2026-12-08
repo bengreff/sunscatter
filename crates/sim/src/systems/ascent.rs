@@ -19,7 +19,10 @@
 //!   gravity less the centrifugal term), so the radius and the radial speed
 //!   reach the insertion's at the time to go `T`, and `T` is the burn whose
 //!   horizontal thrust gives the angular momentum of the target orbit at
-//!   its perigee (the Space Shuttle's powered explicit guidance in its
+//!   the insertion: its perigee, or the point of the orbit where its
+//!   flight-path angle is [`Settings::fpa`] ([`Target::insertion_at`]: a
+//!   lofted insertion, climbing above the perigee and diving back to it)
+//!   (the Space Shuttle's powered explicit guidance in its
 //!   plane form, with the rocket's acceleration `a(t) = vₑ/(τ − t)`
 //!   integrated exactly for `A` and `B` and the moment by Simpson's rule
 //!   for `T`, [`horizontal_moment`]). Solved every [`Settings::cycle`] and held over
@@ -88,6 +91,28 @@ impl Target {
         (rp, math::sqrt_pos(mu * (2.0 / rp - 2.0 / (rp + ra))))
     }
 
+    /// The insertion at the point of its orbit near perigee where the
+    /// flight-path angle is `fpa` (rad; negative: diving toward the
+    /// perigee, positive: climbing past it; 0: the perigee itself, exactly
+    /// [`Self::insertion`]): the radius, the radial and the horizontal
+    /// speed there (m, m/s, m/s). The true anomaly ν = γ + asin(sin γ / e)
+    /// (from e·sin ν = tan γ·(1 + e·cos ν)); |sin γ| is held under the
+    /// orbit's largest, e (a circular orbit is entered level).
+    pub fn insertion_at(&self, mu: f64, radius: f64, fpa: f64) -> (f64, f64, f64) {
+        if fpa == 0.0 {
+            let (r, v) = self.insertion(mu, radius);
+            return (r, 0.0, v);
+        }
+        let (rp, ra) = self.radii(radius);
+        let e = (ra - rp) / (ra + rp);
+        let h = math::sqrt_pos(mu * 2.0 * rp * ra / (rp + ra));
+        let s = math::sin(fpa).clamp(-0.999 * e, 0.999 * e);
+        let gamma = math::asin(s);
+        let nu = gamma + if e > 0.0 { math::asin(s / e) } else { 0.0 };
+        let r = h * h / (mu * (1.0 + e * math::cos(nu)));
+        (r, mu / h * e * math::sin(nu), h / r)
+    }
+
     /// The speed its orbit has at radius `r` (vis-viva, m/s).
     pub fn speed_at(&self, mu: f64, radius: f64, r: f64) -> f64 {
         let (rp, ra) = self.radii(radius);
@@ -113,6 +138,11 @@ pub struct Settings {
     pub cycle: f64,
     /// ... held over the burn's last seconds (s; [`FREEZE`]).
     pub freeze: f64,
+    /// The flight-path angle at insertion (rad; 0: at the perigee, level;
+    /// negative: a lofted insertion diving toward the perigee): the
+    /// terminal constraint of the steering ([`Target::insertion_at`]).
+    #[serde(default)]
+    pub fpa: f64,
 }
 
 impl Settings {
@@ -126,6 +156,7 @@ impl Settings {
             stage_wait: STAGE_WAIT,
             cycle: CYCLE,
             freeze: FREEZE,
+            fpa: 0.0,
         }
     }
 
@@ -136,7 +167,7 @@ impl Settings {
         let t = &self.target;
         let finite = [t.perigee, t.apogee, t.inclination, self.pitch_time, self.pitch_angle, self.stage_wait]
             .into_iter()
-            .chain([self.cycle, self.freeze])
+            .chain([self.cycle, self.freeze, self.fpa])
             .all(f64::is_finite);
         if !finite {
             return Err("a setting is not a number".into());
@@ -152,6 +183,9 @@ impl Settings {
         }
         if self.pitch_time < 0.0 || self.stage_wait < 0.0 || self.freeze < 0.0 || self.cycle <= 0.0 {
             return Err("times of 0 s or more, and a cycle over 0 s".into());
+        }
+        if self.fpa.abs() >= math::PI / 2.0 {
+            return Err(format!("an insertion's flight-path angle under 90°, not {} rad", self.fpa));
         }
         Ok(())
     }
@@ -367,7 +401,7 @@ pub fn plane(r: DVec3, v: DVec3, pole: DVec3, inclination: f64) -> DVec3 {
 
 /// One solution of the closed-loop steering (see the module) for the
 /// state `(r, v)` about a body of `mu`, in the plane of normal `n`, to the
-/// insertion `(r_t, v_t)` (radius, horizontal speed; no radial speed), at
+/// insertion `(r_t, vr_t, v_t)` (radius, radial and horizontal speed), at
 /// acceleration `accel` (m/s²) and exhaust speed `ve` (m/s), from the last
 /// time to go `t_go` (s; 0: none, taken from the speed wanting). `None`:
 /// no thrust to steer with, or nothing it can solve.
@@ -375,7 +409,7 @@ pub fn solve(
     (r, v): (DVec3, DVec3),
     n: DVec3,
     mu: f64,
-    (r_t, v_t): (f64, f64),
+    (r_t, vr_t, v_t): (f64, f64, f64),
     (accel, ve): (f64, f64),
     t_go: f64,
 ) -> Option<Solution> {
@@ -391,7 +425,7 @@ pub fn solve(
     let mut t = if t_go > 0.0 {
         t_go
     } else {
-        let dv = math::sqrt_pos((v_t - vh) * (v_t - vh) + rdot * rdot);
+        let dv = math::sqrt_pos((v_t - vh) * (v_t - vh) + (vr_t - rdot) * (vr_t - rdot));
         tau * -math::expm1(-dv / ve)
     };
     let mut out = None;
@@ -405,7 +439,7 @@ pub fn solve(
         if det == 0.0 || !det.is_finite() {
             break;
         }
-        let (y0, y1) = (-rdot, r_t - rr - rdot * t);
+        let (y0, y1) = (vr_t - rdot, r_t - rr - rdot * t);
         let a = (y0 * k1 - b1 * y1) / det;
         let b = (b0 * y1 - k0 * y0) / det;
         let ct = (mu / (r_t * r_t) - v_t * v_t / r_t) * (1.0 - t / tau) / accel;
@@ -591,7 +625,7 @@ fn guided(x: &Inputs, p: &mut Program, r: DVec3, v: DVec3) -> Commands {
         return Commands { hold: p.dir, throttle: Some(1.0), ..Commands::default() };
     }
     let n = plane(r, v, x.pole, s.target.inclination);
-    let insertion = s.target.insertion(x.mu, x.radius);
+    let insertion = s.target.insertion_at(x.mu, x.radius, s.fpa);
     let elapsed = p.solution.map(|(_, at)| x.t.seconds_since(at));
     let held = p.solution.zip(elapsed).is_some_and(|((sol, _), e)| sol.t_go - e <= s.freeze);
     if !held && elapsed.is_none_or(|e| e >= s.cycle) {
