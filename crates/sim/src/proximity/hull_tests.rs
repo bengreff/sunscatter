@@ -1,6 +1,15 @@
 use super::*;
 use crate::craft::mesh::contains;
-use crate::craft::{small, stress};
+use crate::craft::{craft_of, from_model, small, stress, Craft};
+use std::sync::Arc;
+
+/// The generic launcher built from the catalogue (`small-launcher`, D147).
+/// The surface and penetration tests stay on the old small rocket: on the
+/// launcher the sample points' areas sum to 118.3 m² against its union
+/// surface's 88.2 m² (tear-out.md 4.2).
+fn launcher() -> Arc<Craft> {
+    craft_of(&from_model::id("small-launcher"))
+}
 
 fn shapes_of(def: &CraftDef) -> Vec<Shape> {
     def.geometry.primitives.iter().map(|p| p.shape).collect()
@@ -13,7 +22,7 @@ fn shapes_of(def: &CraftDef) -> Vec<Shape> {
 /// samples' spacing).
 #[test]
 fn signed_distance_is_the_distance_to_each_solid() {
-    let defs = [small::rocket_ref().def(), stress::def(40)];
+    let defs = [launcher().def(), stress::def(40)];
     let mut checked = 0;
     for def in &defs {
         for shape in shapes_of(def) {

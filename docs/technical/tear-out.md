@@ -112,6 +112,8 @@ What the re-pointing found (FOUNDATION-2, 2026-12-07; for FLIGHT, NETWORKS and V
 - **The launcher's stages do not start in free fall**: its upper stage lit by name at 20,200 km fails at once ("fluid island 1: the solver failed (Cap(6.92)); its engines and valves shut"); the whole launcher's first stage in orbit never goes live. In-orbit burns use CORE's `model-small` meanwhile.
 - **A hold on a build is `Free`** (no attitude authority: the thruster fixture's cold-gas thrusters sit on the fluid network but are not flown), so every test of holds, planned burns and regime restarts waits for them.
 - **Fixed** (c7b00cb): a coasting build ran its fluid closures every frame (40 times the old craft's frame).
+- **`proximity::Hull` on the launcher**: its sample points' areas sum to 118.3 m² against its union surface's 88.2 m² (the test allows 10 %; the old rocket passes), so `sample_points_cover_the_union_surface` stays on the old rocket; `signed_distance_is_the_distance_to_each_solid` passes on the launcher's shapes and moved. For VERIFY (contact between vessels).
+- Unit tests in KEEP modules moved so far: `vessel::tests`' two coasts (the ephemeris end, a horizon's continuation), `proximity::hull`'s signed distance.
 - **The game** flies the launcher from its pad (FOUNDATION-2, headless: ignition, release, lift-off, 618 m at 85.6 m/s after 15 s), but the frozen interface reads `ShipDef`'s engines and tanks, empty for a build: the stage bar hides the ignition stages, the engine and tank lists are empty, no plume. That is module-map step 8's read adapter.
 
 ### 4.3 Tests deleted as Falcon 9 or Dragon specific

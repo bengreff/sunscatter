@@ -12,6 +12,13 @@ fn world() -> World {
     World::sol(Arc::new(Ephemeris::from_bytes(&std::fs::read(path).unwrap()).unwrap()))
 }
 
+/// The generic launcher built from the catalogue (`small-launcher`, D147).
+/// The attitude tests below stay on the old small rocket until a build's
+/// thrusters are flown (tear-out.md 4.2).
+fn launcher() -> Arc<crate::craft::Craft> {
+    crate::craft::craft_of(&crate::craft::from_model::id("small-launcher"))
+}
+
 /// A 400 km orbit about Earth.
 fn leo(w: &World) -> (NodeId, DVec3, DVec3) {
     let earth = w.find("Earth").unwrap();
@@ -26,7 +33,7 @@ fn a_coast_started_near_the_ephemeris_end_stops_at_the_end() {
     let (earth, r, v) = leo(&w);
     let t0 = w.end().add_seconds(-6.0 * 3600.0);
     PAST_END_CALLS.with(|c| c.set(0));
-    let mut ship = Vessel::coasting(&w, VesselId(1), t0, earth, r, v, crate::craft::small::rocket_ref());
+    let mut ship = Vessel::coasting(&w, VesselId(1), t0, earth, r, v, &launcher());
     let reached = ship.advance(&w, w.end().add_seconds(86_400.0), &Controls::default(), usize::MAX);
     assert!(reached.seconds_since(w.end()).abs() < 1e-6, "stopped {} s from the end", reached.seconds_since(w.end()));
     assert!(reached <= w.end());
@@ -58,7 +65,7 @@ fn a_segment_ended_at_its_horizon_is_continued() {
     let w = world();
     let (earth, r, v) = leo(&w);
     let t0 = sol::sol_epoch().add_seconds(86_400.0);
-    let mut ship = Vessel::coasting(&w, VesselId(1), t0, earth, r, v, crate::craft::small::rocket_ref());
+    let mut ship = Vessel::coasting(&w, VesselId(1), t0, earth, r, v, &launcher());
     let start = CoastStart {
         anchor: earth,
         r,
