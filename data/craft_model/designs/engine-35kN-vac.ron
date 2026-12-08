@@ -1,0 +1,30 @@
+// A generic upper-stage engine on the interim engine type: a 35 kN class
+// vacuum LOX/RP-1 engine's chamber and a niobium nozzle (throat 0.08 m, area
+// ratio 100: about 35 kN at 4 MPa with a vacuum thrust coefficient near 1.8,
+// by hand). Its mass is its shells, valves and controller only until the
+// engine type exists (part-laws 4); its thrust comes through the engine
+// boundary (NETWORKS), so it is rated here only as the designer's target.
+(
+    id: "engine-35kN-vac",
+    of: "engine.liquid_bipropellant",
+    geometry: {
+        "chamber_radius": 0.07, "chamber_length": 0.2, "throat_radius": 0.04, "exit_radius": 0.4,
+        "nozzle_length": 1.0, "wall": 0.002, "mount_diameter": 0.4, "oxidizer": "LOX", "fuel": "RP-1",
+    },
+    rated: {"thrust_vac": (value: 3.5e4, spread: 0.01)},
+    production: (
+        params: {"material": "niobium-c103"},
+        fills: {
+            "ox_valve": [(name: "ox_valve", pick: Sized(of: "valve.propellant", params: {"diameter": 0.03, "kind": "ball", "mass": 1.2}))],
+            "fuel_valve": [(name: "fuel_valve", pick: Sized(of: "valve.propellant", params: {"diameter": 0.025, "kind": "ball", "mass": 1.0}))],
+            "controller": [(name: "controller", pick: Design("ecu-dual"))],
+        },
+        routes: [
+            ("ox_valve:valve.out", "chamber.ox_in"),
+            ("fuel_valve:valve.out", "chamber.fuel_in"),
+            ("controller:bus.port", "ox_valve:actuator.bus"),
+            ("controller:bus.port", "fuel_valve:actuator.bus"),
+        ],
+    ),
+    labels: {"thrust_vac": E("the designer's target; performance comes through the engine boundary"), "wall": E("given until the engine type sizes it")},
+)

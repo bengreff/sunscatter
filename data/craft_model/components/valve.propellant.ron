@@ -1,0 +1,23 @@
+// A propellant valve (ball, butterfly or poppet) with its actuator.
+// Its mass is stated by the design (E) until its correlation data set is
+// collected (answer 6; part-laws 5 lists what to collect); the fit then
+// replaces the parameter, no code change (laws::Mass::Fit).
+(
+    id: "valve.propellant",
+    family: "valve",
+    version: 1,
+    make: Parametric,
+    params: [
+        (name: "diameter", class: Geometry, kind: Number(unit: "m", min: Fixed(0.003), max: Fixed(0.3))),
+        (name: "kind", class: Geometry, kind: Choice(["ball", "butterfly", "poppet"])),
+        (name: "mass", class: Geometry, kind: Number(unit: "kg", min: Fixed(0.001), max: Fixed(200.0))),
+        (name: "state", class: Operational, kind: Choice(["open", "closed"]), default: "closed"),
+    ],
+    envelope: Sphere(radius: Param("diameter")),
+    mass: Param("mass"),
+    elements: [
+        (name: "valve", domain: Fluids, role: Link, model: "valve", terminals: ["in", "out"]),
+        (name: "actuator", domain: Data, role: Node, model: "actuator", terminals: ["bus"]),
+    ],
+    failures: [(name: "stuck", kind: Fatigue)],
+)

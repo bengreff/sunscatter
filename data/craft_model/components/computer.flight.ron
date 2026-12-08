@@ -1,0 +1,21 @@
+// A flight or engine computer of one to three channels.
+// Its mass is stated by the design (E) until its correlation data set is
+// collected (answer 6; part-laws 5 lists what to collect); the fit then
+// replaces the parameter, no code change (laws::Mass::Fit).
+(
+    id: "computer.flight",
+    family: "computer",
+    version: 1,
+    make: Designed,
+    params: [
+        (name: "channels", class: Geometry, kind: Count(min: 1, max: 3)),
+        (name: "mass", class: Geometry, kind: Number(unit: "kg", min: Fixed(0.001), max: Fixed(200.0))),
+    ],
+    envelope: Box(x: Lit(0.25), y: Lit(0.2), z: Lit(0.12)),
+    mass: Param("mass"),
+    elements: [
+        (name: "bus", domain: Data, role: Node, model: "computer", terminals: ["port"]),
+        (name: "power", domain: Power, role: Node, model: "load", terminals: ["in"]),
+    ],
+    failures: [],
+)

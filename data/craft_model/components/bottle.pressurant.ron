@@ -1,0 +1,25 @@
+// A pressurant bottle: a sphere at its design pressure, metal, or a
+// composite overwrap carrying all the pressure over a thin metal liner
+// (part-laws 3.1). Sized freely (ruling 2).
+(
+    id: "bottle.pressurant",
+    family: "bottle",
+    version: 1,
+    make: Parametric,
+    params: [
+        (name: "volume", class: Geometry, kind: Number(unit: "m3", min: Fixed(0.0005), max: Fixed(2.0))),
+        (name: "pressure", class: Geometry,
+         kind: Number(unit: "Pa", min: Fixed(1.0e6), max: ByLevel(field: "F5", table: [(0.0, 2.0e7), (1.0, 3.5e7), (2.0, 4.5e7), (3.0, 7.0e7)]))),
+        (name: "safety_factor", class: Geometry, kind: Number(unit: "1", min: Fixed(1.25), max: Fixed(4.0)), default: 1.5),
+        (name: "construction", class: Geometry, kind: Choice(["metal", "overwrapped"])),
+        (name: "shell", class: Geometry, kind: Material(["ti-6al-4v", "inconel-718", "stainless-301", "al-6061", "cfrp", "kevlar-49"])),
+        (name: "liner", class: Geometry, kind: Material(["al-6061", "ti-6al-4v", "stainless-301"]), default: "al-6061"),
+        (name: "liner_thickness", class: Geometry, kind: Number(unit: "m", min: Fixed(0.0003), max: Fixed(0.005)), default: 0.001),
+        (name: "min_gauge", class: Geometry, kind: Number(unit: "m", min: Fixed(0.0003), max: Fixed(0.005)), default: 0.0008),
+        (name: "gas", class: Geometry, kind: Choice(["He", "N2"])),
+    ],
+    envelope: Sphere(radius: Param("radius")),
+    mass: Law(Vessel),
+    elements: [(name: "bottle", domain: Fluids, role: Node, model: "gas_volume", terminals: ["port"])],
+    failures: [(name: "burst", kind: Burst)],
+)

@@ -19,12 +19,15 @@
 //!   groups); [`load`]: RON loading, errors naming the file and field.
 //! * [`build`]: craft file and library to a built craft: placed parts,
 //!   surfaces, components, port pairs, networks, the calibration log.
-//! * [`small`]: the first fixture, a two-part test rocket.
+//! * [`small`]: the first fixture, a two-part test rocket;
+//!   [`catalogue`]: the parts catalogue in `data/craft_model/` and its
+//!   generic launcher, with the mass breakdown report.
 //! * [`network`]: one netlist per domain (D133): elements with terminals,
 //!   nets of joined terminals, islands. Structure only, no solvers.
 
 pub mod build;
 pub mod calibration;
+pub mod catalogue;
 pub mod design;
 pub mod file;
 pub mod laws;

@@ -1,0 +1,33 @@
+// A generic payload adapter and equipment bay: a cone from 1.6 m to the
+// 937 mm interface, the upper stage's flight computer, IMU and battery
+// inside, the payload's release and pushers at its top. Load case: a payload
+// of up to 300 kg at 6 g plus margin, 20 kN (the designer's); the minimum
+// gauge governs.
+(
+    id: "adapter-1.6m-937",
+    of: "adapter.payload",
+    geometry: {
+        "bottom_diameter": 1.6, "top_diameter": 0.94, "length": 0.5, "material": "al-7075",
+        "design_load": 2.0e4, "safety_factor": 1.4, "min_gauge": 0.0012, "fairing_diameter": 1.6,
+    },
+    production: (
+        fills: {
+            "avionics": [(name: "computer", pick: Design("fc-triple"))],
+            "batteries": [(name: "battery", pick: Design("battery-ves16-8s2p"))],
+            "sensors": [(name: "imu", pick: Design("imu-tactical"))],
+            "release": [(name: "payload_bolts", pick: Sized(of: "release.pyro_bolt", params: {"count": 4, "mass": 1.2}))],
+            "pushers": [
+                (name: "spring_1", pick: Sized(of: "pusher.spring", params: {"energy": 15.0, "stroke": 0.03})),
+                (name: "spring_2", pick: Sized(of: "pusher.spring", params: {"energy": 15.0, "stroke": 0.03})),
+                (name: "spring_3", pick: Sized(of: "pusher.spring", params: {"energy": 15.0, "stroke": 0.03})),
+                (name: "spring_4", pick: Sized(of: "pusher.spring", params: {"energy": 15.0, "stroke": 0.03})),
+            ],
+        },
+        routes: [
+            ("battery:battery.out", "computer:power.in"),
+            ("battery:battery.out", "imu:power.in"),
+            ("computer:bus.port", "imu:out.bus"),
+            ("computer:bus.port", "payload_bolts:firing.bus"),
+        ],
+    ),
+)

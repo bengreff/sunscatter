@@ -1,0 +1,21 @@
+// A pressure transducer: a tap on a fluid volume, a reading on the data bus.
+// Its mass is stated by the design (E) until its correlation data set is
+// collected (answer 6; part-laws 5 lists what to collect); the fit then
+// replaces the parameter, no code change (laws::Mass::Fit).
+(
+    id: "sensor.pressure",
+    family: "sensor",
+    version: 1,
+    make: Parametric,
+    params: [
+        (name: "range", class: Geometry, kind: Number(unit: "Pa", min: Fixed(1.0e4), max: Fixed(1.0e8))),
+        (name: "mass", class: Geometry, kind: Number(unit: "kg", min: Fixed(0.001), max: Fixed(200.0))),
+    ],
+    envelope: Cylinder(radius: Lit(0.015), length: Lit(0.08)),
+    mass: Param("mass"),
+    elements: [
+        (name: "tap", domain: Fluids, role: Node, model: "pressure_tap", terminals: ["port"]),
+        (name: "out", domain: Data, role: Node, model: "sensor", terminals: ["bus"]),
+    ],
+    failures: [],
+)

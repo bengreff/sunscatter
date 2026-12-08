@@ -1,0 +1,6 @@
+// A 150 kg mass simulator (answer 77) on the 937 mm interface.
+(
+    id: "mass-sim-150kg",
+    of: "payload.mass_simulator",
+    geometry: {"diameter": 0.9, "height": 0.8, "mass": 150.0},
+)

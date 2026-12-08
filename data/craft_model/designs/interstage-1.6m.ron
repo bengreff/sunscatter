@@ -1,0 +1,23 @@
+// A generic interstage: 1.8 m, long enough for the upper stage's nozzle;
+// it stays with the first stage. Eight release bolts at its top and four
+// springs of 250 J: 1 kJ gives about 1 m/s between a 6 t upper stage and a
+// 2.5 t spent first stage (½·μ·v², μ = 1.8 t; the designer's sizing).
+(
+    id: "interstage-1.6m",
+    of: "shell.interstage",
+    geometry: {
+        "bottom_diameter": 1.6, "top_diameter": 1.6, "length": 1.8, "material": "al-2219",
+        "design_load": 4.0e5, "safety_factor": 1.4, "min_gauge": 0.0012,
+    },
+    production: (
+        fills: {
+            "release": [(name: "bolts", pick: Sized(of: "release.pyro_bolt", params: {"count": 8, "mass": 2.4}))],
+            "pushers": [
+                (name: "spring_1", pick: Sized(of: "pusher.spring", params: {"energy": 250.0, "stroke": 0.08})),
+                (name: "spring_2", pick: Sized(of: "pusher.spring", params: {"energy": 250.0, "stroke": 0.08})),
+                (name: "spring_3", pick: Sized(of: "pusher.spring", params: {"energy": 250.0, "stroke": 0.08})),
+                (name: "spring_4", pick: Sized(of: "pusher.spring", params: {"energy": 250.0, "stroke": 0.08})),
+            ],
+        },
+    ),
+)

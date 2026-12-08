@@ -1,0 +1,20 @@
+// Pyrotechnic release bolts (or separation nuts) round a joint: the count holds the joint, firing all releases it.
+// Its mass is stated by the design (E) until its correlation data set is
+// collected (answer 6; part-laws 5 lists what to collect); the fit then
+// replaces the parameter, no code change (laws::Mass::Fit).
+(
+    id: "release.pyro_bolt",
+    family: "release",
+    version: 1,
+    make: Parametric,
+    params: [
+        (name: "count", class: Geometry, kind: Count(min: 1, max: 48)),
+        (name: "mass", class: Geometry, kind: Number(unit: "kg", min: Fixed(0.001), max: Fixed(200.0))),
+    ],
+    envelope: Box(x: Lit(0.05), y: Lit(0.05), z: Lit(0.1)),
+    mass: Param("mass"),
+    elements: [
+        (name: "firing", domain: Data, role: Node, model: "actuator", terminals: ["bus"]),
+    ],
+    failures: [],
+)

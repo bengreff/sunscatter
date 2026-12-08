@@ -1,0 +1,9 @@
+// A three-channel flight computer (a premade design). Its mass is E until
+// the avionics data set is collected (part-laws 5).
+(
+    id: "fc-triple",
+    of: "computer.flight",
+    geometry: {"channels": 3, "mass": 6.0},
+    rated: {"power": (value: 60.0, spread: 0.05)},
+    labels: {"mass": E("three channels in one chassis, until the data set"), "power": E("as the mass")},
+)

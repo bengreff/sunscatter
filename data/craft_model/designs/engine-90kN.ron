@@ -1,0 +1,30 @@
+// A generic first-stage engine on the interim engine type: a 90 kN class
+// LOX/RP-1 gas-generator engine's chamber and nozzle (throat 0.12 m, area
+// ratio 16: about 90 kN at 5 MPa with a thrust coefficient near 1.6, by
+// hand). Its mass is its shells, valves and controller only until the
+// engine type exists (part-laws 4); its thrust comes through the engine
+// boundary (NETWORKS), so it is rated here only as the designer's target.
+(
+    id: "engine-90kN",
+    of: "engine.liquid_bipropellant",
+    geometry: {
+        "chamber_radius": 0.1, "chamber_length": 0.25, "throat_radius": 0.06, "exit_radius": 0.24,
+        "nozzle_length": 0.5, "wall": 0.003, "mount_diameter": 0.4, "oxidizer": "LOX", "fuel": "RP-1",
+    },
+    rated: {"thrust_sl": (value: 9.0e4, spread: 0.01)},
+    production: (
+        params: {"material": "inconel-718"},
+        fills: {
+            "ox_valve": [(name: "ox_valve", pick: Sized(of: "valve.propellant", params: {"diameter": 0.05, "kind": "ball", "mass": 2.5}))],
+            "fuel_valve": [(name: "fuel_valve", pick: Sized(of: "valve.propellant", params: {"diameter": 0.04, "kind": "ball", "mass": 2.0}))],
+            "controller": [(name: "controller", pick: Design("ecu-dual"))],
+        },
+        routes: [
+            ("ox_valve:valve.out", "chamber.ox_in"),
+            ("fuel_valve:valve.out", "chamber.fuel_in"),
+            ("controller:bus.port", "ox_valve:actuator.bus"),
+            ("controller:bus.port", "fuel_valve:actuator.bus"),
+        ],
+    ),
+    labels: {"thrust_sl": E("the designer's target; performance comes through the engine boundary"), "wall": E("given until the engine type sizes it")},
+)

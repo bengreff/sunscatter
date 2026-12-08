@@ -1,0 +1,33 @@
+// A generic first-stage tank (a premade design, not any vehicle's): 1.6 m,
+// a 9 m barrel, LOX below the common bulkhead (62 % of the barrel by volume,
+// the volume share of LOX/RP-1 at a mixture ratio of 2.3), about 19.7 m³.
+// Load case (the designer's, by hand): the upper stage, adapter, fairing
+// and payload, about 6.5 t, at 5.5 g plus max-q bending ≈ 400 kN; 2 bar
+// held in flight against it.
+(
+    id: "tank-1.6m-cb-9m",
+    of: "tank.common_bulkhead",
+    geometry: {
+        "diameter": 1.6, "barrel_length": 9.0, "dome_ratio": 0.75, "bulkhead_station": 0.675,
+        "material": "al-2219", "design_pressure": 3.5e5, "safety_factor": 1.4, "min_gauge": 0.0012,
+        "design_load": 4.0e5, "stabilising_pressure": 2.0e5, "lower_fluid": "LOX", "upper_fluid": "RP-1",
+    },
+    production: (
+        fills: {
+            "feed_line": [(name: "rp1_line", pick: Sized(of: "line.tube", params: {"diameter": 0.08, "length": 6.6, "pressure": 3.5e5}))],
+            "pressurant": [(name: "he_1", pick: Design("he-bottle-0.12")), (name: "he_2", pick: Design("he-bottle-0.12"))],
+            "sensors": [
+                (name: "p_lox", pick: Sized(of: "sensor.pressure", params: {"range": 1.0e6, "mass": 0.15})),
+                (name: "p_rp1", pick: Sized(of: "sensor.pressure", params: {"range": 1.0e6, "mass": 0.15})),
+            ],
+        },
+        routes: [
+            ("upper.outlet", "rp1_line:line.a"),
+            ("he_1:bottle.port", "lower.pressurant"),
+            ("he_2:bottle.port", "upper.pressurant"),
+            ("lower.sense", "p_lox:tap.port"),
+            ("upper.sense", "p_rp1:tap.port"),
+        ],
+    ),
+    labels: {"design_load": D("the designer's load case, in the header"), "safety_factor": E("NASA-STD-5001's ultimate factor")},
+)

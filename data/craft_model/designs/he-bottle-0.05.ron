@@ -1,0 +1,10 @@
+// A helium bottle: 50 L at 300 bar, a carbon overwrap on a 1 mm aluminium
+// liner, burst at 1.5 × (a premade design; generic).
+(
+    id: "he-bottle-0.05",
+    of: "bottle.pressurant",
+    geometry: {
+        "volume": 0.05, "pressure": 3.0e7, "safety_factor": 1.5, "construction": "overwrapped",
+        "shell": "cfrp", "liner": "al-6061", "liner_thickness": 0.001, "gas": "He",
+    },
+)

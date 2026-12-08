@@ -1,0 +1,26 @@
+// A battery: cylindrical cells in series and parallel in a cubic metal case
+// (part-laws 3.3). The cell's numbers come from its datasheet (a premade
+// design picks a real cell); the specific energy and energy density limits
+// move with electrochemistry (F4). Sized freely (ruling 2).
+(
+    id: "battery.cells",
+    family: "battery",
+    version: 1,
+    make: Parametric,
+    params: [
+        (name: "series", class: Geometry, kind: Count(min: 1, max: 300)),
+        (name: "parallel", class: Geometry, kind: Count(min: 1, max: 100)),
+        (name: "cell_capacity", class: Geometry, kind: Number(unit: "Ah", min: Fixed(0.05), max: Fixed(300.0))),
+        (name: "cell_voltage", class: Geometry, kind: Number(unit: "V", min: Fixed(1.0), max: Fixed(4.2))),
+        (name: "cell_specific_energy", class: Geometry,
+         kind: Number(unit: "Wh/kg", min: Fixed(20.0), max: ByLevel(field: "F4", table: [(0.0, 60.0), (1.0, 150.0), (2.0, 270.0), (3.0, 400.0)]))),
+        (name: "cell_energy_density", class: Geometry,
+         kind: Number(unit: "Wh/L", min: Fixed(40.0), max: ByLevel(field: "F4", table: [(0.0, 150.0), (1.0, 350.0), (2.0, 700.0), (3.0, 1000.0)]))),
+        (name: "case_wall", class: Geometry, kind: Number(unit: "m", min: Fixed(0.0003), max: Fixed(0.005)), default: 0.001),
+        (name: "case_material", class: Geometry, kind: Material(["al-6061", "al-7075"]), default: "al-6061"),
+    ],
+    envelope: Box(x: Param("side"), y: Param("side"), z: Param("side")),
+    mass: Law(Battery),
+    elements: [(name: "battery", domain: Power, role: Node, model: "battery", terminals: ["out"])],
+    failures: [(name: "thermal runaway", kind: Melt)],
+)

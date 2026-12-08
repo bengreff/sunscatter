@@ -1,0 +1,20 @@
+// A rigid tube: its wall from the hoop stress at its design pressure, never
+// below gauge (part-laws 3.2). Sized freely (ruling 2); its routed length
+// comes with routing (session 3), a straight length until then.
+(
+    id: "line.tube",
+    family: "line",
+    version: 1,
+    make: Parametric,
+    params: [
+        (name: "diameter", class: Geometry, kind: Number(unit: "m", min: Fixed(0.003), max: Fixed(0.5))),
+        (name: "length", class: Geometry, kind: Number(unit: "m", min: Fixed(0.05), max: Fixed(80.0))),
+        (name: "pressure", class: Geometry, kind: Number(unit: "Pa", min: Fixed(1.0e5), max: Fixed(7.0e7))),
+        (name: "safety_factor", class: Geometry, kind: Number(unit: "1", min: Fixed(1.25), max: Fixed(4.0)), default: 2.0),
+        (name: "material", class: Geometry, kind: Material(["stainless-301", "al-6061", "ti-6al-4v", "inconel-718"]), default: "stainless-301"),
+        (name: "min_gauge", class: Geometry, kind: Number(unit: "m", min: Fixed(0.0002), max: Fixed(0.005)), default: 0.0007),
+    ],
+    envelope: Cylinder(radius: Param("diameter"), length: Param("length")),
+    mass: Law(Tube),
+    elements: [(name: "line", domain: Fluids, role: Link, model: "line", terminals: ["a", "b"])],
+)

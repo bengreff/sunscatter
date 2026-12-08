@@ -1,0 +1,9 @@
+// A two-channel engine controller (a premade design). Its mass is E until
+// the avionics data set is collected (part-laws 5).
+(
+    id: "ecu-dual",
+    of: "computer.flight",
+    geometry: {"channels": 2, "mass": 3.0},
+    rated: {"power": (value: 30.0, spread: 0.05)},
+    labels: {"mass": E("a two-channel avionics box of a few kg, until the data set"), "power": E("as the mass")},
+)

@@ -1,0 +1,62 @@
+// A propellant tank with a common bulkhead: one part, two compartments, each
+// fixed to the fluid it is designed for (answer 38). Every wall is derived
+// (answer 9; part-laws 2.1): the barrel from hoop stress and buckling under
+// the design load (relieved by the stabilising pressure), the domes and the
+// bulkhead as ellipsoidal heads, the skirts out to the dome tips as
+// unpressurised shells, none below the minimum gauge. Ranges: the small
+// launcher regime (0.6-2.5 m at level 1), widened by process science (F6).
+(
+    id: "tank.common_bulkhead",
+    family: "tank",
+    version: 1,
+    nodes: ["tankage.common_bulkhead"],
+    shape: PropellantTank,
+    params: [
+        (name: "diameter", class: Geometry,
+         kind: Number(unit: "m", min: Fixed(0.3), max: ByLevel(field: "F6", table: [(0.0, 1.0), (1.0, 2.5), (2.0, 4.0), (3.0, 6.0)]))),
+        (name: "barrel_length", class: Geometry,
+         kind: Number(unit: "m", min: Fixed(0.3), max: ByLevel(field: "F6", table: [(0.0, 6.0), (1.0, 15.0), (2.0, 30.0), (3.0, 45.0)]))),
+        // Height over radius: √2/2 is the classic head (no compressive hoop
+        // at the equator); 1 is a hemisphere.
+        (name: "dome_ratio", class: Geometry, kind: Number(unit: "1", min: Fixed(0.5), max: Fixed(1.0)), default: 0.707),
+        // The lower compartment's share of the barrel, at the bulkhead's equator.
+        (name: "bulkhead_station", class: Geometry, kind: Number(unit: "1", min: Fixed(0.05), max: Fixed(0.95))),
+        // The walls derive from the material, so it is the design's (D131).
+        (name: "material", class: Geometry, kind: Material(["al-2219", "al-li-2195", "al-li-2198", "al-6061", "al-7075", "stainless-301"])),
+        // Maximum expected operating pressure (gauge).
+        (name: "design_pressure", class: Geometry, kind: Number(unit: "Pa", min: Fixed(0.5e5), max: Fixed(3.0e6))),
+        // On ultimate strength and on the limit load (1.4: NASA-STD-5001's
+        // ultimate factor for metallic structure, a standard, not a vehicle).
+        (name: "safety_factor", class: Geometry, kind: Number(unit: "1", min: Fixed(1.1), max: Fixed(4.0)), default: 1.4),
+        (name: "min_gauge", class: Geometry,
+         kind: Number(unit: "m", min: ByLevel(field: "F6", table: [(0.0, 0.0015), (1.0, 0.001), (2.0, 0.0008), (3.0, 0.0005)]), max: Fixed(0.01)),
+         default: 0.0012),
+        // The compressive limit load the barrel and skirts carry (axial plus
+        // bending's equivalent): the designer's load case.
+        (name: "design_load", class: Geometry, kind: Number(unit: "N", min: Fixed(0.0), max: Fixed(2.0e7))),
+        // The lowest ullage pressure in flight, counted against buckling.
+        (name: "stabilising_pressure", class: Geometry, kind: Number(unit: "Pa", min: Fixed(0.0), max: Fixed(3.0e6)), default: 0.0),
+        (name: "lower_fluid", class: Geometry, kind: Choice(["LOX", "RP-1", "LH2", "CH4", "N2O4", "MMH"])),
+        (name: "upper_fluid", class: Geometry, kind: Choice(["LOX", "RP-1", "LH2", "CH4", "N2O4", "MMH"])),
+        (name: "lower_fill", class: Operational, kind: Number(unit: "1", min: Fixed(0.0), max: Fixed(1.0)), default: 0.0),
+        (name: "upper_fill", class: Operational, kind: Number(unit: "1", min: Fixed(0.0), max: Fixed(1.0)), default: 0.0),
+    ],
+    surfaces: [
+        (name: "top", anchor: "top", mount: Ring(diameter: Param("diameter"), class: L2)),
+        (name: "bottom", anchor: "bottom", mount: Ring(diameter: Param("diameter"), class: L2), ports: [
+            (name: "lower", kind: Fluid, medium: Param("lower_fluid"), clock_deg: 0.0, offset: Lit(0.3), terminal: "lower.outlet"),
+            (name: "upper", kind: Fluid, medium: Param("upper_fluid"), clock_deg: 180.0, offset: Lit(0.3), terminal: "feed_line:line.b"),
+        ]),
+    ],
+    slots: [
+        // The upper compartment's line down through the lower one.
+        (name: "feed_line", fits: ["line.*"], region: Volume, min: 1, max: 1),
+        (name: "pressurant", fits: ["bottle.*"], region: Volume, min: 0, max: 6),
+        (name: "sensors", fits: ["sensor.*"], region: Wall, min: 0, max: 8),
+    ],
+    elements: [
+        (name: "lower", domain: Fluids, role: Node, model: "tank_compartment", terminals: ["outlet", "pressurant", "vent", "sense"]),
+        (name: "upper", domain: Fluids, role: Node, model: "tank_compartment", terminals: ["outlet", "pressurant", "vent", "sense"]),
+    ],
+    failures: [(name: "burst", kind: Burst), (name: "buckle", kind: Buckle)],
+)

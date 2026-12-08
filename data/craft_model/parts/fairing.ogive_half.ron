@@ -1,0 +1,31 @@
+// One half of a payload fairing: a cylinder under a tangent ogive, a
+// sandwich wall of two face sheets and a core (part-laws 2.3). Two halves
+// stand on an adapter's half rings and meet at their seam; the release and
+// pushers sit at the seam (ruling 22). Its mass is the half's; its
+// primitives are still the whole fairing's (no half-shell primitive yet).
+(
+    id: "fairing.ogive_half",
+    family: "fairing",
+    version: 1,
+    shape: FairingHalf,
+    params: [
+        (name: "diameter", class: Geometry,
+         kind: Number(unit: "m", min: Fixed(0.3), max: ByLevel(field: "F6", table: [(0.0, 1.0), (1.0, 2.5), (2.0, 4.0), (3.0, 6.0)]))),
+        (name: "cylinder_length", class: Geometry, kind: Number(unit: "m", min: Fixed(0.0), max: Fixed(15.0))),
+        (name: "nose_length", class: Geometry, kind: Number(unit: "m", min: Fixed(0.2), max: Fixed(10.0))),
+        (name: "face_thickness", class: Geometry,
+         kind: Number(unit: "m", min: ByLevel(field: "F6", table: [(0.0, 0.001), (1.0, 0.0005), (3.0, 0.0002)]), max: Fixed(0.005))),
+        (name: "core_thickness", class: Geometry, kind: Number(unit: "m", min: Fixed(0.003), max: Fixed(0.06))),
+        (name: "face_material", class: Geometry, kind: Material(["cfrp", "kevlar-49"])),
+        (name: "core_material", class: Geometry, kind: Material(["al-honeycomb"])),
+    ],
+    surfaces: [
+        (name: "base", anchor: "base", mount: PartialRing(diameter: Param("diameter"), arc_deg: Lit(180.0))),
+        (name: "seam", anchor: "seam", mount: Seam(length: Param("length"))),
+    ],
+    slots: [
+        (name: "release", fits: ["release.*"], region: Face("seam"), min: 0, max: 1),
+        (name: "pushers", fits: ["pusher.*"], region: Face("seam"), min: 0, max: 4),
+    ],
+    failures: [(name: "buckle", kind: Buckle), (name: "overheat", kind: Melt)],
+)

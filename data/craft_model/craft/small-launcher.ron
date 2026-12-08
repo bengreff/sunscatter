@@ -1,0 +1,53 @@
+// A generic two-stage small launcher built from the catalogue like a player
+// would (brief-parts step 4): every part a premade design, every mass from
+// the laws. Not any real vehicle. LOX/RP-1, 1.6 m both stages, five 90 kN
+// engines below and one 35 kN vacuum engine above, a 150 kg mass simulator
+// under an ogive fairing. The parts are listed from the first stage's tank
+// (the root) outward; the joints place them breadth-first.
+(
+    name: "Generic small launcher (catalogue)",
+    parts: [
+        (id: "s1_tank", design: "tank-1.6m-cb-9m", operational: {"lower_fill": 0.97, "upper_fill": 0.97}),
+        (id: "s1_thrust", design: "thrust-1.6m-5e"),
+        (id: "s1_engine_0", design: "engine-90kN"),
+        (id: "s1_engine_1", design: "engine-90kN"),
+        (id: "s1_engine_2", design: "engine-90kN"),
+        (id: "s1_engine_3", design: "engine-90kN"),
+        (id: "s1_engine_4", design: "engine-90kN"),
+        (id: "interstage", design: "interstage-1.6m"),
+        (id: "s2_thrust", design: "thrust-1.6m-1e"),
+        (id: "s2_engine", design: "engine-35kN-vac"),
+        (id: "s2_tank", design: "tank-1.6m-cb-2m", operational: {"lower_fill": 0.97, "upper_fill": 0.97}),
+        (id: "adapter", design: "adapter-1.6m-937"),
+        // The fairing's release goes in one half (a production choice).
+        (id: "fairing_a", design: "fairing-1.6m-ogive", production: (fills: {
+            "release": [(name: "seam_bolts", pick: Sized(of: "release.pyro_bolt", params: {"count": 6, "mass": 1.8}))],
+        })),
+        (id: "fairing_b", design: "fairing-1.6m-ogive"),
+        (id: "payload", design: "mass-sim-150kg"),
+    ],
+    joints: [
+        (a: ("s1_tank", "bottom"), b: ("s1_thrust", "top")),
+        (a: ("s1_thrust", "engine.0"), b: ("s1_engine_0", "mount")),
+        (a: ("s1_thrust", "engine.1"), b: ("s1_engine_1", "mount")),
+        (a: ("s1_thrust", "engine.2"), b: ("s1_engine_2", "mount")),
+        (a: ("s1_thrust", "engine.3"), b: ("s1_engine_3", "mount")),
+        (a: ("s1_thrust", "engine.4"), b: ("s1_engine_4", "mount")),
+        (a: ("s1_tank", "top"), b: ("interstage", "bottom")),
+        (a: ("interstage", "top"), b: ("s2_thrust", "bottom")),
+        (a: ("s2_thrust", "engine.0"), b: ("s2_engine", "mount")),
+        (a: ("s2_thrust", "top"), b: ("s2_tank", "bottom")),
+        (a: ("s2_tank", "top"), b: ("adapter", "bottom")),
+        (a: ("adapter", "top"), b: ("payload", "bottom")),
+        (a: ("adapter", "fairing.0"), b: ("fairing_a", "base")),
+        (a: ("adapter", "fairing.1"), b: ("fairing_b", "base")),
+        // Closes the loop: the halves meet at their seam.
+        (a: ("fairing_a", "seam"), b: ("fairing_b", "seam")),
+    ],
+    groups: {
+        "stage 1": (parts: ["s1_tank", "s1_thrust", "s1_engine_0", "s1_engine_1", "s1_engine_2", "s1_engine_3", "s1_engine_4", "interstage"]),
+        "stage 2": (parts: ["s2_thrust", "s2_engine", "s2_tank", "adapter"]),
+        "fairing": (parts: ["fairing_a", "fairing_b"]),
+        "payload": (parts: ["payload"]),
+    },
+)

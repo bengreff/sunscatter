@@ -1,0 +1,20 @@
+// A generic fairing half: 1.6 m, a 1.6 m cylinder under a 1.8 m tangent
+// ogive, carbon face sheets 0.6 mm on a 20 mm aluminium honeycomb core. Two
+// springs of 100 J per half at the seam; the release goes in one half (a
+// production choice of the craft file).
+(
+    id: "fairing-1.6m-ogive",
+    of: "fairing.ogive_half",
+    geometry: {
+        "diameter": 1.6, "cylinder_length": 1.6, "nose_length": 1.8, "face_thickness": 0.0006,
+        "core_thickness": 0.02, "face_material": "cfrp", "core_material": "al-honeycomb",
+    },
+    production: (
+        fills: {
+            "pushers": [
+                (name: "spring_1", pick: Sized(of: "pusher.spring", params: {"energy": 100.0, "stroke": 0.1})),
+                (name: "spring_2", pick: Sized(of: "pusher.spring", params: {"energy": 100.0, "stroke": 0.1})),
+            ],
+        },
+    ),
+)

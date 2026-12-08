@@ -1,0 +1,16 @@
+// A mass simulator (answer 77): a payload of a stated mass and size on a
+// payload interface, for test flights and calibration.
+(
+    id: "payload.mass_simulator",
+    family: "payload",
+    version: 1,
+    shape: MassSimulator,
+    params: [
+        (name: "diameter", class: Geometry, kind: Number(unit: "m", min: Fixed(0.1), max: Fixed(6.0))),
+        (name: "height", class: Geometry, kind: Number(unit: "m", min: Fixed(0.1), max: Fixed(15.0))),
+        (name: "mass", class: Geometry, kind: Number(unit: "kg", min: Fixed(1.0), max: Fixed(50000.0))),
+    ],
+    surfaces: [
+        (name: "bottom", anchor: "bottom", mount: PayloadAdapter("clamp-937")),
+    ],
+)

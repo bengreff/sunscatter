@@ -1,0 +1,50 @@
+// A thrust structure, a shell for now (brief-parts): a cylinder or cone
+// whose design load is the thrust it carries, an engine mount per engine on
+// its bottom face (the engine count and pattern are geometry), and the feed
+// lines from its top ring to every engine (one net each: a manifold).
+(
+    id: "shell.thrust_structure",
+    family: "shell",
+    version: 1,
+    shape: Shell,
+    params: [
+        (name: "bottom_diameter", class: Geometry,
+         kind: Number(unit: "m", min: Fixed(0.3), max: ByLevel(field: "F6", table: [(0.0, 1.0), (1.0, 2.5), (2.0, 4.0), (3.0, 6.0)]))),
+        (name: "top_diameter", class: Geometry,
+         kind: Number(unit: "m", min: Fixed(0.3), max: ByLevel(field: "F6", table: [(0.0, 1.0), (1.0, 2.5), (2.0, 4.0), (3.0, 6.0)]))),
+        (name: "length", class: Geometry, kind: Number(unit: "m", min: Fixed(0.1), max: Fixed(10.0))),
+        (name: "material", class: Geometry, kind: Material(["al-2219", "al-7075", "al-6061", "al-li-2195", "cfrp"])),
+        // The compressive limit load it carries (axial plus bending's
+        // equivalent): the designer's load case (part-laws 2.2).
+        (name: "design_load", class: Geometry, kind: Number(unit: "N", min: Fixed(0.0), max: Fixed(2.0e7))),
+        (name: "safety_factor", class: Geometry, kind: Number(unit: "1", min: Fixed(1.1), max: Fixed(4.0)), default: 1.4),
+        (name: "min_gauge", class: Geometry,
+         kind: Number(unit: "m", min: ByLevel(field: "F6", table: [(0.0, 0.0015), (1.0, 0.001), (2.0, 0.0008), (3.0, 0.0005)]), max: Fixed(0.02)),
+         default: 0.0012),
+        (name: "engine_count", class: Geometry, kind: Count(min: 1, max: 30)),
+        // 1: an engine on the axis, the rest round the circle.
+        (name: "centre_engines", class: Geometry, kind: Count(min: 0, max: 1), default: 0),
+        (name: "engine_circle", class: Geometry, kind: Number(unit: "m", min: Fixed(0.0), max: Fixed(6.0)), default: 0.0),
+        (name: "engine_mount_diameter", class: Geometry, kind: Number(unit: "m", min: Fixed(0.05), max: Fixed(4.0))),
+        (name: "oxidizer", class: Geometry, kind: Choice(["LOX", "N2O4"])),
+        (name: "fuel", class: Geometry, kind: Choice(["RP-1", "LH2", "CH4", "MMH"])),
+    ],
+    surfaces: [
+        (name: "top", anchor: "top", mount: Ring(diameter: Param("top_diameter"), class: L2), ports: [
+            (name: "ox", kind: Fluid, medium: Param("oxidizer"), clock_deg: 0.0, offset: Lit(0.3), terminal: "ox_feed:line.a"),
+            (name: "fuel", kind: Fluid, medium: Param("fuel"), clock_deg: 180.0, offset: Lit(0.3), terminal: "fuel_feed:line.a"),
+        ]),
+        (name: "bottom", anchor: "bottom", mount: Ring(diameter: Param("bottom_diameter"), class: L2)),
+        (name: "engine", anchor: "engine", each: true, mount: Ring(diameter: Param("engine_mount_diameter"), class: L2), ports: [
+            (name: "ox", kind: Fluid, medium: Param("oxidizer"), clock_deg: 0.0, offset: Lit(0.1), terminal: "ox_feed:line.b"),
+            (name: "fuel", kind: Fluid, medium: Param("fuel"), clock_deg: 180.0, offset: Lit(0.1), terminal: "fuel_feed:line.b"),
+        ]),
+    ],
+    slots: [
+        (name: "ox_feed", fits: ["line.*"], region: Volume, min: 1, max: 1),
+        (name: "fuel_feed", fits: ["line.*"], region: Volume, min: 1, max: 1),
+        (name: "sensors", fits: ["sensor.*"], region: Wall, min: 0, max: 8),
+        (name: "pressurant", fits: ["bottle.*"], region: Volume, min: 0, max: 4),
+    ],
+    failures: [(name: "buckle", kind: Buckle)],
+)

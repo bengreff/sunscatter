@@ -364,6 +364,8 @@ fn propellant_tank(v: &Params, materials: &Materials) -> Result<Shaped, String> 
 /// wall sized against its design load. With an `engine_count`, engine mount
 /// anchors `engine.<i>` on its bottom face: `centre_engines` (0 or 1) on the
 /// axis, the rest evenly round a circle of `engine_circle` diameter from +X.
+/// With a `fairing_diameter`, two half-ring anchors `fairing.0` and
+/// `fairing.1` on its bottom face, facing up, the second turned 180°.
 fn shell(v: &Params, materials: &Materials) -> Result<Shaped, String> {
     let (r0, r1) = (num(v, "bottom_diameter")? / 2.0, num(v, "top_diameter")? / 2.0);
     let length = num(v, "length")?;
@@ -408,6 +410,13 @@ fn shell(v: &Params, materials: &Materials) -> Result<Shaped, String> {
                 DVec3::new(rc * math::cos(a), rc * math::sin(a), 0.0)
             };
             anchors.insert(format!("engine.{i}"), frame(pos, -DVec3::Z));
+        }
+    }
+    if v.contains_key("fairing_diameter") {
+        // A fairing's split base ring on the bottom face, facing up: one
+        // half-ring anchor per half, the second turned half a turn.
+        for (i, roll) in [(0, DVec3::X), (1, -DVec3::X)] {
+            anchors.insert(format!("fairing.{i}"), Frame { pos: DVec3::ZERO, normal: DVec3::Z, roll });
         }
     }
     let law = if r0 == r1 { "cylinder buckling" } else { "cone buckling (SP-8019)" };

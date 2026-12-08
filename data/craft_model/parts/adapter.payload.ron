@@ -1,0 +1,41 @@
+// A payload adapter: a cone (or cylinder) from the upper stage's ring to a
+// payload interface standard, sized like any shell (part-laws 2.2). It is
+// the upper stage's equipment bay, and the fairing's two halves stand on
+// its base (two half rings, facing up).
+(
+    id: "adapter.payload",
+    family: "adapter",
+    version: 1,
+    shape: Shell,
+    params: [
+        (name: "bottom_diameter", class: Geometry,
+         kind: Number(unit: "m", min: Fixed(0.3), max: ByLevel(field: "F6", table: [(0.0, 1.0), (1.0, 2.5), (2.0, 4.0), (3.0, 6.0)]))),
+        (name: "top_diameter", class: Geometry,
+         kind: Number(unit: "m", min: Fixed(0.3), max: ByLevel(field: "F6", table: [(0.0, 1.0), (1.0, 2.5), (2.0, 4.0), (3.0, 6.0)]))),
+        (name: "length", class: Geometry, kind: Number(unit: "m", min: Fixed(0.1), max: Fixed(10.0))),
+        (name: "material", class: Geometry, kind: Material(["al-2219", "al-7075", "al-6061", "al-li-2195", "cfrp"])),
+        // The compressive limit load it carries (axial plus bending's
+        // equivalent): the designer's load case (part-laws 2.2).
+        (name: "design_load", class: Geometry, kind: Number(unit: "N", min: Fixed(0.0), max: Fixed(2.0e7))),
+        (name: "safety_factor", class: Geometry, kind: Number(unit: "1", min: Fixed(1.1), max: Fixed(4.0)), default: 1.4),
+        (name: "min_gauge", class: Geometry,
+         kind: Number(unit: "m", min: ByLevel(field: "F6", table: [(0.0, 0.0015), (1.0, 0.001), (2.0, 0.0008), (3.0, 0.0005)]), max: Fixed(0.02)),
+         default: 0.0012),
+        (name: "fairing_diameter", class: Geometry, kind: Number(unit: "m", min: Fixed(0.3), max: Fixed(6.0))),
+    ],
+    surfaces: [
+        (name: "bottom", anchor: "bottom", mount: Ring(diameter: Param("bottom_diameter"), class: L2)),
+        (name: "top", anchor: "top", mount: PayloadAdapter("clamp-937")),
+        (name: "fairing", anchor: "fairing", each: true, mount: PartialRing(diameter: Param("fairing_diameter"), arc_deg: Lit(180.0))),
+    ],
+    slots: [
+        (name: "release", fits: ["release.*"], region: Face("top"), min: 0, max: 1),
+        (name: "pushers", fits: ["pusher.*"], region: Face("top"), min: 0, max: 8),
+        (name: "avionics", fits: ["computer.*"], region: Volume, min: 0, max: 2),
+        (name: "batteries", fits: ["battery.*"], region: Volume, min: 0, max: 4),
+        (name: "sensors", fits: ["sensor.*"], region: Volume, min: 0, max: 8),
+        (name: "thrusters", fits: ["thruster.*"], region: Wall, min: 0, max: 8),
+        (name: "pressurant", fits: ["bottle.*"], region: Volume, min: 0, max: 4),
+    ],
+    failures: [(name: "buckle", kind: Buckle)],
+)

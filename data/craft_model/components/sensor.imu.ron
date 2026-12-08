@@ -1,0 +1,21 @@
+// An inertial measurement unit: rates and accelerations on the data bus.
+// Its mass is stated by the design (E) until its correlation data set is
+// collected (answer 6; part-laws 5 lists what to collect); the fit then
+// replaces the parameter, no code change (laws::Mass::Fit).
+(
+    id: "sensor.imu",
+    family: "sensor",
+    version: 1,
+    make: Designed,
+    params: [
+        (name: "grade", class: Geometry, kind: Choice(["consumer", "industrial", "tactical", "navigation"])),
+        (name: "mass", class: Geometry, kind: Number(unit: "kg", min: Fixed(0.001), max: Fixed(200.0))),
+    ],
+    envelope: Box(x: Lit(0.15), y: Lit(0.15), z: Lit(0.12)),
+    mass: Param("mass"),
+    elements: [
+        (name: "out", domain: Data, role: Node, model: "sensor", terminals: ["bus"]),
+        (name: "power", domain: Power, role: Node, model: "load", terminals: ["in"]),
+    ],
+    failures: [],
+)

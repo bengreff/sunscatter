@@ -1,0 +1,16 @@
+// A separation pusher: a helical spring sized by the energy it stores
+// (part-laws 3.4). The separation velocity follows from the energy and the
+// two bodies' masses (FLIGHT's separation by components).
+(
+    id: "pusher.spring",
+    family: "pusher",
+    version: 1,
+    make: Parametric,
+    params: [
+        (name: "energy", class: Geometry, kind: Number(unit: "J", min: Fixed(0.1), max: Fixed(10000.0))),
+        (name: "stroke", class: Geometry, kind: Number(unit: "m", min: Fixed(0.005), max: Fixed(0.5))),
+        (name: "material", class: Geometry, kind: Material(["stainless-301", "ti-6al-4v", "inconel-718"]), default: "stainless-301"),
+    ],
+    envelope: Cylinder(radius: Lit(0.03), length: Param("stroke")),
+    mass: Law(Spring),
+)

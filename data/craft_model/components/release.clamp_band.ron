@@ -1,0 +1,20 @@
+// A clamp band round a ring joint: one release opens it.
+// Its mass is stated by the design (E) until its correlation data set is
+// collected (answer 6; part-laws 5 lists what to collect); the fit then
+// replaces the parameter, no code change (laws::Mass::Fit).
+(
+    id: "release.clamp_band",
+    family: "release",
+    version: 1,
+    make: Parametric,
+    params: [
+        (name: "diameter", class: Geometry, kind: Number(unit: "m", min: Fixed(0.2), max: Fixed(6.0))),
+        (name: "mass", class: Geometry, kind: Number(unit: "kg", min: Fixed(0.001), max: Fixed(200.0))),
+    ],
+    envelope: Cylinder(radius: Param("diameter"), length: Lit(0.05)),
+    mass: Param("mass"),
+    elements: [
+        (name: "firing", domain: Data, role: Node, model: "actuator", terminals: ["bus"]),
+    ],
+    failures: [],
+)
