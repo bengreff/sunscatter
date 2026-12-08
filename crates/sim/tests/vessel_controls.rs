@@ -36,11 +36,15 @@ fn scene(w: &World, gap: f64) -> Vec<Vessel> {
     let (r, v) =
         Elements { a: 6_778_137.0, e: 0.0005, i: 0.9, raan: 1.0, argp: 0.5, mean_anomaly: 0.0 }.to_state(earth.gm);
     let along = (v - r * (v.dot(r) / r.length_squared())).normalize();
-    let craft = sim::craft::small::rocket();
+    // The thruster fixture (`craft/upper-stage.ron`, FOUNDATION-3): the
+    // catalogue's upper stage, its 35 kN engine gimballed, its cold-gas
+    // thrusters opened.
+    let craft = sim::craft::craft_of(&sim::craft::from_model::id("upper-stage"));
     let active = Vessel::coasting(w, VesselId(1), start, earth.node, r, v, &craft);
     let mut probe = Vessel::coasting(w, VesselId(2), start, earth.node, r + along * gap, v, &craft);
     probe.set_crew(0);
-    assert_eq!(probe.next_stage(w).unwrap().0, "Ignition");
+    probe.command(w, &sim::craft::command::ShipCommand::Rcs("*".into(), true)).unwrap();
+    assert_eq!(probe.next_stage(w).unwrap().0, "ignition");
     *probe.controls_mut() = Controls { throttle: 0.4, ..Controls::idle() };
     let mut fleet = vec![active, probe];
     fly(w, &mut fleet, start, t0(), 0.1, &mut |_| {});
@@ -95,7 +99,7 @@ fn check(gap: f64, bubbled: bool) {
     assert_eq!(fleet[1].attitude, chunked[1].attitude);
     // The probe burned and turned to prograde; the active vessel did not.
     assert!(fleet[1].propellant() < fuel, "the probe burns");
-    // The active vessel only boils off (its LOX on the coast law).
+    // The active vessel only coasts (a build's tanks hold on a coast).
     assert!((coast - fleet[0].propellant()).abs() < 1.0, "the active vessel coasts");
     let off = off_prograde(&w, &fleet[1]);
     println!("gap {gap} m: the probe {off:.2} deg off prograde; the active vessel held live: {held}");

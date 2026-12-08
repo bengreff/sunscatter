@@ -619,7 +619,8 @@ pub(super) fn interior_command(def: &ShipDef, state: &mut ShipState, cmd: &ShipC
 
 /// Steps a build's interior over a tick of `dt` from `at` under the proper
 /// acceleration `accel` (body axes) at ambient pressure `p` with the pilot's
-/// `throttle`, logging what happened in the ship's events.
+/// `throttle`, its power circuit in the sunlight `sun` (W/m², body axes),
+/// logging what happened in the ship's events.
 ///
 /// Its launch commit (the pad's, generic): with its release armed by the
 /// sequence, the clamps let go once every engine started has been lit
@@ -631,11 +632,11 @@ pub(super) fn step_interior(
     def: &ShipDef,
     state: &mut ShipState,
     (at, dt): (crate::time::Epoch, f64),
-    (accel, p, throttle): (DVec3, f64, f64),
+    (accel, p, throttle, sun): (DVec3, f64, f64, DVec3),
     mass: f64,
 ) -> Vec<Effect> {
     let (Some(i), Some(s)) = (def.interior.as_deref(), state.interior.as_mut()) else { return Vec::new() };
-    let log = i.step(s, dt, accel, p, throttle);
+    let log = i.step_in(s, dt, (accel, p, throttle), &crate::net::power::PowerEnv { sun });
     let armed = s.release_armed && state.clamped;
     let (settled, any) = (i.settled(s, COMMIT_SETTLE), s.lit() || !s.starting.is_empty());
     let enough = i.output(s, p).thrust > mass * accel.length();

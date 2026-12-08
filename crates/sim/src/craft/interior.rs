@@ -90,6 +90,9 @@ pub struct Interior {
     /// the vessel's holds and translation through [`Interior::couples`]
     /// and [`Interior::fire`]).
     pub thrusters: Vec<Thruster>,
+    /// Its crew cabin's scrubber (`net::scrubber`): the bed, its part and its
+    /// fan's load on the power circuit (FOUNDATION-3).
+    pub cabin: Option<Cabin>,
     /// Its power circuit (`net::power`, NETWORKS-3): the whole build's, a
     /// piece's state switching off what it does not hold.
     pub power: Option<Arc<power::Circuit>>,
@@ -173,6 +176,16 @@ pub struct Thruster {
     pub id: String,
 }
 
+/// A crew cabin's life support on the interior: its scrubber, the part
+/// holding it and the element of its fan's load (by name on the power
+/// circuit).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Cabin {
+    pub scrubber: crate::net::scrubber::Scrubber,
+    pub part: u32,
+    pub fan: String,
+}
+
 /// A thruster's push at full duty from a state ([`Interior::couples`]):
 /// where it acts and its force (craft axes, N), zero when nothing feeds it.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -223,6 +236,10 @@ pub struct InteriorState {
     /// then from loading at its next step).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub power: Option<PowerState>,
+    /// Its cabin's air as the scrubber sees it (none without a cabin, or in
+    /// an older save: then clean air at its next step).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cabin: Option<crate::net::scrubber::CabinAir>,
     /// The contents last asked of this state ([`Interior::contents`]; not
     /// saved, never compared).
     #[serde(skip)]
@@ -405,8 +422,15 @@ impl Interior {
             }
         }
         let power = power::Circuit::of(b, lib)?.map(Arc::new);
-        let mut interior =
-            Interior { name: b.name.clone(), islands: Vec::new(), engines: Vec::new(), thrusters: Vec::new(), power };
+        let cabin = cabin_of(b);
+        let mut interior = Interior {
+            name: b.name.clone(),
+            islands: Vec::new(),
+            engines: Vec::new(),
+            thrusters: Vec::new(),
+            cabin,
+            power,
+        };
         for (id, elems) in groups.into_iter().enumerate() {
             if elems.is_empty() {
                 continue;
@@ -443,7 +467,8 @@ impl Interior {
                 Some(Thruster { island: islands.iter().position(|i| i.id == id)?, ..t.clone() })
             })
             .collect();
-        Some(Interior { name: self.name.clone(), islands, engines, thrusters, power: self.power.clone() })
+        let cabin = self.cabin.clone().filter(|c| kept.contains(&c.part));
+        Some(Interior { name: self.name.clone(), islands, engines, thrusters, cabin, power: self.power.clone() })
     }
 
     /// The state at loading.
@@ -455,6 +480,7 @@ impl Interior {
             starting: Vec::new(),
             release_armed: false,
             power: self.power.as_ref().map(|c| c.solver.initial(0.0)),
+            cabin: self.cabin.as_ref().map(|_| Default::default()),
             cache: ContentsCache::default(),
         }
     }
@@ -488,6 +514,7 @@ impl Interior {
             starting,
             release_armed: false,
             power,
+            cabin: self.cabin.as_ref().and(s.cabin),
             cache: ContentsCache::default(),
         }
     }
@@ -506,7 +533,9 @@ impl Interior {
         let starting = parts.iter().flat_map(|(_, s)| s.starting.iter().copied()).collect();
         let states: Vec<&PowerState> = parts.iter().filter_map(|(_, s)| s.power.as_ref()).collect();
         let power = whole.power.as_ref().map(|c| c.solver.merge(&states));
-        InteriorState { islands, throttle, starting, release_armed: false, power, cache: ContentsCache::default() }
+        let cabin = whole.cabin.as_ref().and(parts.iter().find_map(|(_, s)| s.cabin));
+        let cache = ContentsCache::default();
+        InteriorState { islands, throttle, starting, release_armed: false, power, cabin, cache }
     }
 
     /// Whether island `k` is busy in `s`: a chamber lit, or a commanded
@@ -541,7 +570,29 @@ impl Interior {
             let ps = s.power.get_or_insert_with(|| c.solver.initial(0.0));
             c.step(ps, dt, env, true, &mut log);
         }
+        self.scrub(s, dt);
         log
+    }
+
+    /// The cabin's air over `dt` (`net::scrubber`): its bed takes CO₂ while
+    /// its fan's load is powered (the power circuit as it now stands).
+    fn scrub(&self, s: &mut InteriorState, dt: f64) {
+        let Some(cabin) = &self.cabin else { return };
+        let fan = match (&self.power, &s.power) {
+            (Some(c), Some(ps)) => c.solver.load(&c.net, &cabin.fan).is_some_and(|k| c.solver.powered(ps, k)),
+            _ => false,
+        };
+        let air = s.cabin.get_or_insert_with(Default::default);
+        *air = cabin.scrubber.step(air, fan, dt);
+    }
+
+    /// Whether a load on one of `parts` (build part ids) is powered now:
+    /// D083's "powered" for a build, read at its control parts (none
+    /// without a power circuit).
+    pub fn powers(&self, s: &InteriorState, parts: &[u32]) -> bool {
+        let (Some(c), Some(ps)) = (&self.power, &s.power) else { return false };
+        (0..c.solver.loads())
+            .any(|k| parts.contains(&c.solver.part_of(c.solver.load_element(k))) && c.solver.powered(ps, k))
     }
 
     /// The parts with a load switched on and unpowered (D083's powered and
@@ -718,6 +769,18 @@ impl Interior {
     /// yet: an engine runs at its feed's flow). Returns what happened, for
     /// the ship's log (text, alarm).
     pub fn step(&self, s: &mut InteriorState, dt: f64, accel: DVec3, p: f64, throttle: f64) -> Vec<(String, bool)> {
+        self.step_in(s, dt, (accel, p, throttle), &PowerEnv::default())
+    }
+
+    /// [`Self::step`] with the power circuit in the sunlight `env` (craft
+    /// axes): the vessel's live tick.
+    pub fn step_in(
+        &self,
+        s: &mut InteriorState,
+        dt: f64,
+        (accel, p, throttle): (DVec3, f64, f64),
+        env: &PowerEnv,
+    ) -> Vec<(String, bool)> {
         let mut log = Vec::new();
         for k in 0..self.islands.len() {
             if !self.island_busy(k, s, true) {
@@ -763,11 +826,13 @@ impl Interior {
                 }
             }
         }
-        // Power each tick (in the dark until the vessel passes its sunlight).
+        // Power each tick, in the sunlight the vessel passes; then the
+        // cabin's air.
         if let Some(c) = &self.power {
             let ps = s.power.get_or_insert_with(|| c.solver.initial(0.0));
-            c.step(ps, dt, &PowerEnv::default(), false, &mut log);
+            c.step(ps, dt, env, false, &mut log);
         }
+        self.scrub(s, dt);
         if s.throttle > 0.0 && throttle <= 0.0 && s.lit() {
             log.push(("the throttle closed: engines shut down".to_string(), false));
             self.command(s, "*", false);
@@ -1124,6 +1189,22 @@ fn island(
         chambers: chambers.into_iter().map(|(_, p)| p).collect(),
         axis: axis.unwrap_or(DVec3::Z),
         watch,
+    })
+}
+
+/// A build's crew cabin with life support ([`Cabin`]): the first
+/// `life_support.sorbent` in a part holding a `cabin` volume; its bed takes
+/// its crew's CO₂ for its days (crew × days × `co2_rate`, the type's law
+/// read back), for the crew it was sized for (E: the crew aboard until a
+/// mission says who flies), in the cabin's air volume.
+fn cabin_of(b: &Built) -> Option<Cabin> {
+    b.parts.iter().enumerate().find_map(|(p, bp)| {
+        let volume = *bp.shape.volumes.get("cabin")?;
+        let bed = bp.components.iter().find(|c| c.type_id == "life_support.sorbent")?;
+        let n = |k: &str| bed.values.get(k).and_then(Value::num);
+        let (crew, days, rate) = (n("crew")?, n("days")?, n("co2_rate")?);
+        let scrubber = crate::net::scrubber::Scrubber::new(crew * days * rate, crew, rate / 86_400.0, volume);
+        Some(Cabin { scrubber, part: p as u32, fan: format!("{}:{}/fan", bp.id, bed.name) })
     })
 }
 

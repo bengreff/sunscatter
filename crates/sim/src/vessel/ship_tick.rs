@@ -230,7 +230,8 @@ impl Vessel {
             let (throttle, com) = (controls.throttle, props.com);
             let env = sys::TickEnv { at, dt: TICK, p, throttle, accel, omega, alpha, com, sun, air_k, debug, bodies };
             effects.extend(sys::tick(&def, state, &env, &out.draws, &[]));
-            effects.extend(super::ship::step_interior(&def, state, (at, TICK), (accel, p, throttle), props.mass));
+            let lit = (accel, p, throttle, sun);
+            effects.extend(super::ship::step_interior(&def, state, (at, TICK), lit, props.mass));
             self.advance_grounded(world, at.add_seconds(TICK));
             self.after_command(world, &effects);
             if effects.contains(&Effect::ReleaseClamps) {
@@ -300,7 +301,7 @@ impl Vessel {
         if let (Some(i), Some(s)) = (thrusters, state.interior.as_mut()) {
             i.fire(s, &tick.duties);
         }
-        effects.extend(super::ship::step_interior(&def, state, (at, m.dt), (accel, p, throttle), mass));
+        effects.extend(super::ship::step_interior(&def, state, (at, m.dt), (accel, p, throttle, sun), mass));
         if let (Some(i), Some(s)) = (thrusters, state.interior.as_mut()) {
             i.fire(s, &vec![0.0; i.thrusters.len()]);
         }
@@ -336,10 +337,20 @@ pub(super) fn ship_lattice(
         None => DVec3::ZERO,
     };
     let env = crate::systems::plumbing::Surroundings { sun, air_k };
+    // A build's power circuit on its quiet law since the last step (live or
+    // lattice), in the lattice point's sunlight (`Interior::coast`).
+    let since = state.stepped.map_or(0.0, |s| e.seconds_since(s));
     match law {
         Some(law) => sys::coast_lattice(def, state, e, &env, law),
         None => {
             sys::lattice(def, state, e, &env, accel);
         }
+    }
+    let log = match (def.interior.as_deref(), state.interior.as_mut()) {
+        (Some(i), Some(s)) if since > 0.0 => i.coast(s, since, &crate::net::power::PowerEnv { sun }),
+        _ => Vec::new(),
+    };
+    for (text, alarm) in log {
+        state.event(e, text, alarm);
     }
 }

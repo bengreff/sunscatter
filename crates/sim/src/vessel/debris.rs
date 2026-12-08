@@ -27,10 +27,19 @@ pub fn deletable(controllable: bool, dead: bool, nearest: Option<f64>) -> bool {
 }
 
 impl Vessel {
-    /// Whether the vessel has power: its ship's buses
-    /// (`systems::power::powered`).
+    /// Whether the vessel has power: a build's power circuit at its control
+    /// parts (FOUNDATION-3), an old craft's buses (`systems::power::powered`).
     pub fn powered(&self) -> bool {
-        self.ship_parts().is_some_and(|(def, state)| crate::systems::power::powered(def, state))
+        self.ship_parts().is_some_and(|(def, state)| match (def.interior.as_deref(), state.interior.as_ref()) {
+            // A build with a power circuit: a load on a control part (its
+            // flight computer's) is powered (`Interior::powers`).
+            (Some(i), Some(s)) if i.power.is_some() => {
+                let control: Vec<u32> =
+                    self.craft.design().parts.iter().filter(|q| q.control).map(|q| q.id).collect();
+                i.powers(s, &control)
+            }
+            _ => crate::systems::power::powered(def, state),
+        })
     }
 
     /// Whether the vessel can be commanded (D083): intact, with a control

@@ -121,6 +121,84 @@ fn a_year_of_drag_decay_and_systems_is_the_same_at_every_warp() {
     assert!(charge > 0.0, "{charge} J");
 }
 
+/// The catalogue's capsule (`craft/capsule.ron`) coasting on `el` (Earth).
+fn capsule(w: &World, el: Elements) -> Vessel {
+    let earth = w.find("Earth").unwrap();
+    let (r, v) = el.to_state(earth.gm);
+    let craft = sim::craft::craft_of(&sim::craft::from_model::id("capsule"));
+    let s = Vessel::coasting(w, VesselId(1), t0(), earth.node, r, v, &craft);
+    assert!(matches!(s.phase, Phase::Coasting { .. }));
+    s
+}
+
+/// A build's battery's state of charge (0 to 1).
+fn soc(v: &Vessel) -> f64 {
+    let (i, s) = v.interior().unwrap();
+    let (c, p) = (i.power.as_ref().unwrap(), s.power.as_ref().unwrap());
+    c.solver.battery(p, 0).0
+}
+
+/// A build's body-mounted cells on its power circuit (FOUNDATION-3): the
+/// capsule held still with its +X cell panel facing the Sun keeps its
+/// battery up through three hours at 400 km (0.5 m² at its efficiency in
+/// sunlight outweighs its loads: computer 60 W, IMU 15, radio 15, the
+/// scrubber's fan 40, distribution 3), stepped on the coast's lattice the
+/// same at every warp; nose to the Sun its side panels see nothing and the
+/// loads drain it.
+#[test]
+fn the_capsules_cells_charge_its_battery_on_the_lattice() {
+    let w = world();
+    let snap = w.snapshot(t0());
+    let earth = w.find("Earth").unwrap().node;
+    let to_sun = snap.relative_r(w.find("Sun").unwrap().node, earth).normalize();
+    let held = |q: glam::DQuat| {
+        let mut v = capsule(&w, circular(400_000.0, 0.9));
+        v.set_attitude(sim::vessel::Attitude { q, omega: DVec3::ZERO });
+        v
+    };
+    // Body +X onto body +Z (a quarter turn about Y), then +Z to the Sun.
+    let x_to_z = glam::DQuat::from_xyzw(0.0, -std::f64::consts::FRAC_1_SQRT_2, 0.0, std::f64::consts::FRAC_1_SQRT_2);
+    let face = held(sim::vessel::quat_z_to(to_sun) * x_to_z);
+    let nose = held(sim::vessel::quat_z_to(to_sun));
+    let lit = same_at_every_warp(&w, &face, 3.0 * 3_600.0, &[1_000.0 / 60.0], &Controls::default());
+    let mut dark = nose.clone();
+    dark.advance(&w, t0().add_seconds(3.0 * 3_600.0), &Controls::default(), usize::MAX);
+    println!("three hours at 400 km: battery {:.4} facing the Sun, {:.4} nose to it", soc(&lit), soc(&dark));
+    assert!(soc(&lit) > 0.8 && soc(&dark) < 0.5, "{} {}", soc(&lit), soc(&dark));
+}
+
+/// A build's life support (FOUNDATION-3, `net::scrubber`): the capsule's
+/// LiOH bed, its fan on the capsule's power, takes its three crew's CO₂ on the
+/// coast's lattice, holding the cabin near its equilibrium (149 Pa, by
+/// hand in `net::scrubber`'s test);
+/// what it took is what they made less what the air holds; the bed is
+/// spent after its five days and the CO₂ climbs.
+#[test]
+fn the_capsules_bed_scrubs_its_cabin_on_the_lattice() {
+    let w = world();
+    let mut v = capsule(&w, circular(400_000.0, 0.9));
+    let controls = Controls::default();
+    let air = |v: &Vessel| v.interior().unwrap().1.cabin.unwrap();
+    let cabin = v.interior().unwrap().0.cabin.clone().unwrap();
+    v.advance(&w, t0().add_seconds(DAY), &controls, usize::MAX);
+    let a = air(&v);
+    let made = 3.0 * 1.04;
+    let p = cabin.scrubber.partial_pressure(&a, 295.0);
+    println!(
+        "a day: CO2 {:.4} kg ({p:.0} Pa at 295 K), the bed took {:.3} kg of {:.2}; it lasts {:.2} days more",
+        a.co2,
+        a.taken,
+        cabin.scrubber.capacity,
+        cabin.scrubber.left(&a) / DAY
+    );
+    assert!((p - 148.9).abs() < 2.0, "{p} Pa");
+    assert!((a.taken + a.co2 - made).abs() < 1e-3 * made, "{} + {}", a.taken, a.co2);
+    v.advance(&w, t0().add_seconds(6.0 * DAY), &controls, usize::MAX);
+    let spent = air(&v);
+    println!("six days: CO2 {:.2} kg, the bed took {:.3} kg", spent.co2, spent.taken);
+    assert!((spent.taken - cabin.scrubber.capacity).abs() < 1e-9 && spent.co2 > 2.0, "{spent:?}");
+}
+
 #[test]
 fn systems_continue_bit_for_bit_after_a_save_between_lattice_points() {
     let w = world();
