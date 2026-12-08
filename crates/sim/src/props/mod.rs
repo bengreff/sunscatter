@@ -22,6 +22,7 @@
 
 pub mod combustion;
 pub mod hermite;
+pub mod standin;
 #[cfg(test)]
 mod tests;
 
@@ -469,6 +470,8 @@ pub fn mix(species: &[(&Fluid, f64)], e: f64, t0: f64, iters: usize) -> (f64, f6
 pub struct Props {
     pub fluids: Vec<Fluid>,
     pub combustion: Vec<combustion::Table>,
+    /// Gas generators' stand-in gases (answer 48), by propellant pair.
+    pub gas_generators: Vec<standin::GgTable>,
 }
 
 impl Props {
@@ -478,7 +481,13 @@ impl Props {
         let m: Manifest = ron::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
         let fluids = m.fluids.iter().map(|h| Fluid::load(dir, h)).collect::<Result<Vec<_>, _>>()?;
         let combustion = m.combustion.into_iter().map(|h| combustion::Table::load(dir, h)).collect::<Result<_, _>>()?;
-        Ok(Props { fluids, combustion })
+        // Published data entered by hand, not generated (no manifest entry).
+        let gg = dir.join("gas_generator.ron");
+        let gas_generators = match std::fs::read_to_string(&gg) {
+            Ok(text) => vec![standin::GgTable::parse(&text)?],
+            Err(_) => Vec::new(),
+        };
+        Ok(Props { fluids, combustion, gas_generators })
     }
 
     /// The repository's tables (`data/tables/`).
@@ -499,6 +508,11 @@ impl Props {
     /// The index of `name` in [`Props::fluids`].
     pub fn fluid_id(&self, name: &str) -> Option<usize> {
         self.fluids.iter().position(|f| f.name == name)
+    }
+
+    /// The gas generator stand-in for a propellant pair (table names).
+    pub fn gas_generator(&self, oxidizer: &str, fuel: &str) -> Option<&standin::GgTable> {
+        self.gas_generators.iter().find(|g| g.oxidizer == oxidizer && g.fuel == fuel)
     }
 
     pub fn combustion(&self, oxidizer: &str, fuel: &str) -> Option<&combustion::Table> {

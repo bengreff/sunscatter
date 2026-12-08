@@ -1,0 +1,40 @@
+// The gas generator's gas: a stand-in table (answer 48; D139), not CEA.
+// CEA's equilibrium does not describe a fuel-rich LOX/kerosene gas
+// generator: at O/F 0.3 and 5 MPa it predicts 1,147 K with 43 % of the mass
+// as solid graphite (network-solvers.md 7.3, measured); real gas generators
+// are kinetically frozen, with unburned hydrocarbons in the gas.
+//
+// Source: Huzel and Huang, "Design of Liquid Propellant Rocket Engines",
+// NASA SP-125 (1967), the fuel-rich LOX/RP-1 gas properties, as tabulated
+// (converted to SI, 1,100-1,700 °F in 50 °F steps) by T. Çopuroğlu, "Static
+// modelling of an open-cycle liquid-propellant rocket engine", M.Sc. thesis,
+// Istanbul Technical University (January 2026), Table 3.2. Published (P),
+// through a secondary source; to check against SP-125 itself.
+//
+// One correction (E): the thesis prints R = 315.287 J/(kg·K) at O/F 0.354,
+// out of sequence between 253.4 and 271.2 (and γ = cp/(cp − R) there gives
+// 270); taken as its neighbours' mean, 262.29.
+//
+// No pressure axis: the source gives one set (pressure dependence of a
+// frozen fuel-rich gas is weak, E). Outside the O/F range the network holds
+// the end values' slope for one span, then the values (props::standin).
+(
+    oxidizer: "oxygen",
+    fuel: "rp-1",
+    // (O/F, T in K, cp in J/(kg·K), γ, R in J/(kg·K))
+    rows: [
+        (0.308, 866.4833, 2658.618, 1.097, 232.96787574),
+        (0.320, 894.2611, 2675.3652, 1.100, 242.65245257),
+        (0.337, 922.0389, 2692.1124, 1.106, 253.41309348),
+        (0.354, 949.8167, 2704.6728, 1.111, 262.29062223),
+        (0.372, 977.5944, 2713.0464, 1.115, 271.16815098),
+        (0.390, 1005.372, 2725.6068, 1.119, 278.70059962),
+        (0.408, 1033.15, 2733.9804, 1.124, 288.38517644),
+        (0.425, 1060.928, 2742.354, 1.128, 298.06975326),
+        (0.443, 1088.706, 2750.7276, 1.132, 312.05858645),
+        (0.460, 1116.483, 2759.1012, 1.137, 317.4389069),
+        (0.478, 1144.261, 2763.288, 1.140, 326.58545168),
+        (0.497, 1172.039, 2767.4748, 1.144, 335.73199645),
+        (0.516, 1199.817, 2771.6616, 1.1448, 344.34050918),
+    ],
+)
