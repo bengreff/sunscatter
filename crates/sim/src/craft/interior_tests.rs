@@ -129,3 +129,33 @@ fn the_contents_are_cached_and_follow_the_state() {
     stale.cache = s.cache.clone();
     assert_eq!(i.contents(&stale), first);
 }
+
+/// The catalogue's engines gimbal by their mounts' ranges at their
+/// actuators' rates (`gimbal`): the rate is the actuator's speed over the
+/// lever arm its stroke spans the range with, stroke / (2·sin range). The
+/// generic launcher's 90 kN engines (hydraulic, 5 cm stroke, the type's
+/// unstated speed taken as `ACTUATOR_SPEED`) turn about 20°/s, its 35 kN
+/// vacuum engine and Falcon 1's Kestrel (electromechanical, 4 cm at
+/// 5 cm/s) about 12.5°/s, Falcon 1's Merlin (hydraulic, 10 cm) about
+/// 10°/s; CORE's fixture's engine (no gimbal mount) does not gimbal.
+#[test]
+fn the_catalogues_engines_gimbal_at_their_actuators_rate() {
+    let five = 5f64.to_radians();
+    let rate = |speed: f64, stroke: f64| speed * 2.0 * crate::math::sin(five) / stroke;
+    let cases = [
+        ("small-launcher", "s1_engine_0", rate(ACTUATOR_SPEED, 0.05)),
+        ("small-launcher", "s2_engine", rate(0.05, 0.04)),
+        ("falcon1-flight4", "s1_engine", rate(ACTUATOR_SPEED, 0.1)),
+        ("falcon1-flight4", "s2_engine", rate(0.05, 0.04)),
+    ];
+    for (craft, engine, expected) in cases {
+        let (b, lib) = from_model::built(craft).unwrap_or_else(|e| panic!("{e}"));
+        let (range, got) = gimbal(&b.parts[b.part(engine).unwrap() as usize], &lib);
+        println!("{craft} {engine}: ±{:.2}° at {:.2}°/s", range.to_degrees(), got.to_degrees());
+        assert!((range - five).abs() < 1e-12, "{craft} {engine}: range {range}");
+        assert!((got - expected).abs() < 1e-12, "{craft} {engine}: {got} against {expected}");
+    }
+    let (b, lib, i) = fixture();
+    assert_eq!(gimbal(&b.parts[b.part("engine").unwrap() as usize], &lib), (0.0, 0.0));
+    assert_eq!((i.engines[0].gimbal, i.engines[0].rate), (0.0, 0.0));
+}

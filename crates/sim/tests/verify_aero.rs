@@ -150,49 +150,34 @@ fn the_launchers_normal_force_and_moment_match_slender_body_theory() {
     );
 }
 
-const GIMBAL_PARAM: &str = r#"(name: "gimbal_range", class: Geometry, kind: Number(unit: "deg", min: Fixed(0.0), max: Fixed(15.0)), default: 0.0)"#;
-
-/// The generic launcher on its pad, its engines on a `gimbal`° TVC (FLIGHT-3's
-/// test variant: the catalogue's engine types have no gimbal yet).
-fn launcher_with_tvc(gimbal: f64) -> sim::craft::CraftId {
-    use sim::craft_model::load::{load_craft, parse, Library};
-    use sim::craft_model::param::{ParamSpec, Value};
-    let dir = from_model::data_dir();
-    let mut lib = Library::load(&dir).unwrap();
-    let spec: ParamSpec = parse(std::path::Path::new("verify_aero.rs"), GIMBAL_PARAM).unwrap();
-    lib.parts.get_mut("engine.liquid_gas_generator").unwrap().params.push(spec);
-    for d in ["engine-90kN", "engine-35kN-vac"] {
-        lib.designs.get_mut(d).unwrap().geometry.insert("gimbal_range".into(), Value::Num(gimbal));
-    }
-    let file = load_craft(&dir.join("craft/small-launcher.ron")).unwrap();
-    let b = sim::craft_model::build::build(&file, &lib, &sim::craft_model::param::Levels::Sandbox).unwrap();
-    let def = from_model::craft_def(&b, &lib).unwrap();
-    let def = from_model::with_pad(&b, def, "s1_thrust", "bottom").unwrap();
-    let id = sim::craft::CraftId(format!("verify-launcher-tvc{gimbal}"));
-    sim::craft::registry::register(&id, def);
-    id
+/// The generic launcher on its pad, as the catalogue builds it (its engines'
+/// 5° gimbals and hydraulic actuators are the designs').
+fn launcher() -> sim::craft::CraftId {
+    from_model::pad_id("small-launcher", "s1_thrust", "bottom")
 }
 
-/// **Fails today (the attitude hold, FLIGHT's):** the generic launcher with
-/// a 5° gimbal, from Omelek under the generic guidance, keeps its angle of
-/// attack under 3° through max-q. Measured (2026-12-07): the angle grows
-/// from 0.1° at +33 s to 18° at +42 s (q 30 kPa, Mach 0.9) and it tumbles,
-/// while the aero moment at 2° is 43 kN·m against 292 kN·m of gimbal
-/// authority. The cause: SAS's hold is a PD loop of fixed natural frequency
-/// `HOLD_OMEGA` = 1 rad/s (stiffness I·ω²), and the launcher's aerodynamic
-/// negative stiffness (dM/dα)/I passes ω² = 1 s⁻² at +29 s (q 15 kPa) and
-/// reaches 2.0 s⁻² at max-q; the closed loop ë + 2ωė + (ω² − M_α/I)e = 0
-/// diverges from there. The aero moment itself matches slender-body
-/// theory within 3 % (above). About 3 minutes:
-/// `cargo test -p sim --test verify_aero -- --ignored max_q`.
+/// The generic launcher, from Omelek under the generic guidance, keeps its
+/// angle of attack under 3° through max-q. It failed before the hold's gains
+/// were scheduled on the flight condition (FLIGHT-4, `vessel::attitude::
+/// limits`): the angle grew from 0.1° at +33 s to 18° at +42 s and it
+/// tumbled, while the aero moment at 2° was 43 kN·m against 292 kN·m of
+/// gimbal authority. SAS held at a fixed natural frequency of 1 rad/s
+/// (stiffness I·ω²), and the launcher's aerodynamic negative stiffness
+/// (dM/dα)/I passes ω² = 1 s⁻² at +29 s (q 15 kPa) and reaches 2.0 s⁻² at
+/// max-q; the closed loop ë + 2ωė + (ω² − M_α/I)e = 0 diverged from there.
+/// The hold's stiffness is now I·ω² plus the aero stiffness the craft
+/// estimates from its own model, with ω² ≥ M_α/I where its authority
+/// allows. The aero moment itself matches slender-body theory within 3 %
+/// (above). The CSV's last column is the scheduled law's stiffness per
+/// inertia uncapped, ω² + M_α/I with ω = max(1, √(M_α/I)). About 2
+/// minutes in a debug build.
 #[test]
-#[ignore]
 fn the_launcher_holds_its_attitude_through_max_q() {
     use sim::craft::state::OrderKind;
     use sim::systems::ascent::{Settings, Target};
     use sim::vessel::Controls;
     let w = world();
-    let craft = craft_of(&launcher_with_tvc(5.0));
+    let craft = craft_of(&launcher());
     let mut x = Vessel::landed_at(&w, VesselId(1), "Earth", 9.048, 167.743, t0(), &craft);
     let target = Target { perigee: 200e3, apogee: 250e3, inclination: 10.0 * DEG };
     let pilot = Controls { throttle: 1.0, sas: true, ..Default::default() };
@@ -223,13 +208,13 @@ fn the_launcher_holds_its_attitude_through_max_q() {
         let aoa = x.attitude.nose().dot(-air.wind.normalize()).clamp(-1.0, 1.0).acos() / DEG;
         // The aerodynamic negative stiffness about the live centre of mass
         // per unit pitch inertia (from the bake at 1°), against the hold's
-        // stiffness per inertia, ω² = 1 s⁻².
+        // scheduled stiffness per inertia (uncapped), ω² + M_α/I.
         let props = x.mass_props();
         let mach = air.wind.length() / air.speed_of_sound;
         let (f1, m1) = aero_forces(&craft.design().bake, &flow(mach, DEG, air.q()), craft.design().cd0);
         let pitch = props.inertia.x_axis.x.max(props.inertia.y_axis.y);
         let m_alpha = (m1 - props.com.cross(f1)).length() / DEG / pitch;
-        rows.push(vec![x.time.seconds_since(go), mach, air.q(), aoa, m_alpha, 1.0]);
+        rows.push(vec![x.time.seconds_since(go), mach, air.q(), aoa, m_alpha, m_alpha.max(1.0) + m_alpha]);
         if aoa > worst {
             (worst, at_worst) = (aoa, (x.time.seconds_since(go), air.q()));
         }
@@ -264,7 +249,7 @@ fn fly_frames(w: &World, x: &mut Vessel, end: Epoch, frame: f64, pilot: &sim::ve
     }
 }
 
-/// The bug hunt's frame check (rule 4): the generic launcher (5° TVC) lit
+/// The bug hunt's frame check (rule 4): the generic launcher lit
 /// on its pad at Omelek, released, and climbing under the generic guidance
 /// for 12 s (contact, clamps, the fluid network, aero, the attitude hold
 /// all live) ends with the same bits flown in 1/60 s frames, in 0.25 s
@@ -278,7 +263,7 @@ fn the_launcher_lifts_off_the_same_in_any_frames() {
     use sim::systems::ascent::{Settings, Target};
     use sim::vessel::Controls;
     let w = world();
-    let craft = craft_of(&launcher_with_tvc(5.0));
+    let craft = craft_of(&launcher());
     let pilot = Controls { throttle: 1.0, sas: true, ..Default::default() };
     let go = t0().add_seconds(1.0);
     let end = go.add_seconds(12.0);

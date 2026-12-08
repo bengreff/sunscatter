@@ -511,20 +511,27 @@ impl super::Vessel {
 
 /// A craft of parts' attitude limits over a tick of `dt` at dynamic
 /// pressure `q`: the running engines' gimbal actuators at the slowest one's
-/// rate (falcon9.md §2: the Merlins' 20°/s, the MVac's 10°/s) from where
-/// the gimbal holds now, and the turn cap, under the rate the thrusters'
-/// gas affords (`gas`, rad/s).
+/// rate from where the gimbal holds now (a build's from its engines' actuators,
+/// `interior::gimbal`; an old craft's from its catalog data, falcon9.md §2:
+/// the Merlins' 20°/s, the MVac's 10°/s), their bandwidth (rate over range),
+/// and the turn cap, under the rate the thrusters' gas affords (`gas`,
+/// rad/s). The air's stiffness is the tick's ([`super::attitude::aero_stiffness`]).
 fn limits(def: &ShipDef, state: &ShipState, t: &ShipThrust, dt: f64, q: f64, gas: f64) -> super::attitude::Limits {
-    let rate = (def.engines.iter().zip(&t.per_engine))
-        .filter(|(e, &f)| f > 0.0 && e.data.gimbal_rate_dps > 0.0)
-        .map(|(e, _)| e.data.gimbal_rate_dps)
-        .fold(f64::INFINITY, f64::min);
-    let step = if rate.is_finite() { rate * crate::math::PI / 180.0 * dt } else { f64::INFINITY };
-    super::attitude::Limits {
-        gimbal_from: state.thrust_dir.unwrap_or(t.dir),
-        gimbal_step: step,
-        max_rate: turn_cap(q).min(gas),
-    }
+    let (rate, bandwidth) = match (def.interior.as_deref(), state.interior.as_ref()) {
+        (Some(i), Some(s)) => i.gimbal_limits(s),
+        _ => {
+            let dps = (def.engines.iter().zip(&t.per_engine))
+                .filter(|(e, &f)| f > 0.0 && e.data.gimbal_rate_dps > 0.0)
+                .map(|(e, _)| e.data.gimbal_rate_dps)
+                .fold(f64::INFINITY, f64::min);
+            let rate = dps * crate::math::PI / 180.0;
+            (rate, if t.gimbal > 0.0 { rate / t.gimbal } else { f64::INFINITY })
+        }
+    };
+    let step = if rate.is_finite() { rate * dt } else { f64::INFINITY };
+    let mut l = super::attitude::Limits::new(state.thrust_dir.unwrap_or(t.dir), step, turn_cap(q).min(gas));
+    l.bandwidth = bandwidth;
+    l
 }
 
 /// Every command of `stages` checked against the craft; the errors by stage.

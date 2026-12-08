@@ -137,7 +137,7 @@ pub struct Actuators {
 }
 
 mod limits;
-pub use limits::Limits;
+pub use limits::{aero_stiffness, Limits};
 use limits::{alpha_along, hold_omega, target_free, LINEAR_ERROR};
 
 /// SAS natural frequency for attitude hold (rad/s), critically damped.
@@ -284,15 +284,17 @@ pub fn command(
                 *inertia * ((w_target + closing_rate(e, alpha, HOLD_OMEGA, f64::INFINITY) - w) * (2.0 * HOLD_OMEGA))
                     + gyro
             }
-            // A craft of parts: its angular acceleration along the error.
+            // A craft of parts: gains from its own state (`limits`): its
+            // angular acceleration along the error, the air's stiffness fed
+            // forward (at any error: the turn cap must not let the air win).
             (Some(target), Some(l)) => {
                 let e = rotvec_of(att.q.inverse() * target);
                 let a = alpha_along(inertia, auth, e);
-                let omega = hold_omega(Some(&l), a);
-                *inertia * ((w_target + closing_rate(e, a, omega, l.max_rate) - w) * (2.0 * omega)) + gyro
+                let omega = hold_omega(Some(&l), inertia, auth, e);
+                *inertia * ((w_target + closing_rate(e, a, omega, l.max_rate) - w) * (2.0 * omega)) + l.aero * e + gyro
             }
             // Damping: in a tick (test craft), at the hold's frequency (parts).
-            (None, Some(l)) => *inertia * (-w * (2.0 * hold_omega(Some(&l), alpha_along(inertia, auth, w)))) + gyro,
+            (None, Some(l)) => *inertia * (-w * (2.0 * hold_omega(Some(&l), inertia, auth, w))) + gyro,
             (None, None) => *inertia * (-w / dt) + gyro,
         };
         let u = DVec3::select(auth.cmpgt(DVec3::ZERO), wanted / auth, DVec3::ZERO);
@@ -681,6 +683,57 @@ mod tests {
         }
         assert_eq!(a.omega, DVec3::ZERO);
         assert_eq!(control.hold, Some(a.q));
+    }
+
+    /// The closed loop through an unstable air (VERIFY's finding: the
+    /// launcher's max-q): a stack of pitch inertia 5.6e5 kg·m² whose air
+    /// turns it from the wind with 1.07e6 N·m/rad (μ_α 1.9 s⁻², above the
+    /// fixed hold's ω² = 1), on a 5° gimbal of 463 kN 7.2 m behind its
+    /// centre of mass, the turn cap of max-q (0.5°/s), aiming along the
+    /// wind from 0.5° off it. With the air's stiffness fed forward
+    /// (`Limits::aero`, estimated each tick from the torque) it settles
+    /// onto the wind; without, the hold is too soft and the angle grows.
+    #[test]
+    fn the_hold_scheduled_on_the_air_holds_an_unstable_stack() {
+        let inertia = DMat3::from_diagonal(DVec3::new(5.6e5, 5.6e5, 2.0e4));
+        let k = 1.07e6;
+        // The air's torque (body axes) at attitude q: k times the turn from
+        // the wind (inertial +Z) to the nose, about pitch and yaw.
+        let air = |q: DQuat| {
+            let n = q * DVec3::Z;
+            let axis = DVec3::Z.cross(n);
+            let s = axis.length();
+            let turn = if s > 0.0 { axis / s * math::atan2(s, DVec3::Z.dot(n)) } else { DVec3::ZERO };
+            let body = q.inverse() * turn;
+            DVec3::new(k * body.x, k * body.y, 0.0)
+        };
+        let gimbal =
+            Gimbal { lever: DVec3::new(0.0, 0.0, -7.2), dir: DVec3::Z, thrust: 463e3, max_angle: 5f64.to_radians() };
+        let controls = Controls { sas: true, ..Controls::default() };
+        let aim = Aim::Direction { dir: DVec3::Z, axis: DVec3::Z, key: key() };
+        let fly = |scheduled: bool| {
+            let mut a = Attitude { q: quat_from_rotvec(DVec3::new(0.5f64.to_radians(), 0.0, 0.0)), omega: DVec3::ZERO };
+            let mut control = AttitudeControl::default();
+            let mut from = DVec3::Z;
+            let mut worst = 0.0f64;
+            for _ in 0..1_000 {
+                let mut l = Limits::new(from, 20f64.to_radians() * 0.02, 0.5f64.to_radians());
+                l.bandwidth = 4.0;
+                if scheduled {
+                    l.aero = aero_stiffness(air, a.q);
+                }
+                let act = Actuators { torque: DVec3::ZERO, gimbal: Some(gimbal), limits: Some(l) };
+                let cmd = command(&a, &inertia, &mut control, &controls, &act, &aim, 0.02);
+                from = cmd.thrust_dir;
+                a = finish(rigid::tick(&a, &inertia, cmd.torque + air(a.q), 0.02), &mut control, &cmd, false);
+                worst = worst.max(math::acos(a.nose().z.clamp(-1.0, 1.0)).to_degrees());
+            }
+            (worst, math::acos(a.nose().z.clamp(-1.0, 1.0)).to_degrees())
+        };
+        let (worst, end) = fly(true);
+        assert!(worst <= 0.5 + 1e-9 && end < 1e-3, "scheduled: worst {worst}°, after 20 s {end}°");
+        let (worst, _) = fly(false);
+        assert!(worst > 10.0, "the fixed hold: worst {worst}°");
     }
 
     #[test]

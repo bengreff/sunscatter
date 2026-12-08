@@ -21,8 +21,11 @@
 //!   every chamber unlit.
 //! * **Engines** (layer 1, D128): a chamber on an engine part is an engine,
 //!   at its part's `mount` surface (the gimbal point), thrusting along the
-//!   mount's outward normal, gimballing by the part's `gimbal_range` (deg;
-//!   none without one). `Ignite` opens the part's valves and lights its
+//!   mount's outward normal. It gimbals when that surface is an articulated
+//!   gimbal of non-zero range and the part carries actuators ([`gimbal`]):
+//!   by the surface's range, at the slowest actuator's rate (its speed over
+//!   the lever arm its stroke spans the range with); a fixed mount does not
+//!   gimbal. `Ignite` opens the part's valves and lights its
 //!   chamber; `Shutdown` shuts them; a compartment's liquid falling to
 //!   [`RESIDUAL`] of its loading shuts every engine of its island (the
 //!   depletion cutoff), located inside the step.
@@ -135,10 +138,13 @@ pub struct Engine {
     pub chambers: Vec<usize>,
     pub valves: Vec<usize>,
     pub shafts: Vec<usize>,
-    /// Its gimbal point and thrust direction (craft axes) and gimbal range (rad).
+    /// Its gimbal point and thrust direction (craft axes), gimbal range
+    /// (rad) and the rate its actuators turn it (rad/s; zero without a
+    /// gimbal).
     pub pos: DVec3,
     pub dir: DVec3,
     pub gimbal: f64,
+    pub rate: f64,
 }
 
 /// The engines' summed output at a state: what the vessel flies.
@@ -524,6 +530,16 @@ impl Interior {
         let (pos, dir) =
             if thrust > 0.0 { (pos / thrust, dir.normalize_or(DVec3::Z)) } else { (DVec3::ZERO, DVec3::Z) };
         Thrust { thrust, mdot, pos, dir, gimbal: if gimbal.is_finite() { gimbal } else { 0.0 } }
+    }
+
+    /// The gimbals of the engines lit at the state: the slowest one's rate
+    /// (rad/s) and the smallest rate over range (s⁻¹: how fast the thrust
+    /// can sweep its range, the actuators' bandwidth); both infinite when
+    /// no lit engine gimbals.
+    pub fn gimbal_limits(&self, s: &InteriorState) -> (f64, f64) {
+        (self.engines.iter())
+            .filter(|e| e.gimbal > 0.0 && s.islands[e.island].lit[e.chamber].is_some())
+            .fold((f64::INFINITY, f64::INFINITY), |(r, b), e| (r.min(e.rate), b.min(e.rate / e.gimbal)))
     }
 
     /// Each engine's thrust at its gimbal point on its part (body axes),
@@ -918,7 +934,7 @@ fn island(
             Some(m) => (bp.pose.point(m.frame.pos), bp.pose.dir(m.frame.normal).normalize_or(DVec3::Z)),
             None => (centre(b, p), bp.pose.dir(DVec3::Z).normalize_or(DVec3::Z)),
         };
-        let gimbal = num(bp.value("gimbal_range")).unwrap_or(0.0) * PI / 180.0;
+        let (gimbal, rate) = gimbal(bp, lib);
         interior.engines.push(Engine {
             id: bp.id.clone(),
             part: p,
@@ -930,6 +946,7 @@ fn island(
             pos,
             dir,
             gimbal,
+            rate,
         });
     }
     Ok(Island {
@@ -944,6 +961,47 @@ fn island(
         axis: axis.unwrap_or(DVec3::Z),
         watch,
     })
+}
+
+/// A hydraulic actuator's rated speed when its type states none (m/s, E:
+/// a TVC servo-actuator's no-load rate, 0.1-0.25 m/s; with a small engine's
+/// 5 cm stroke over ±5° it turns the gimbal about 20°/s, the Merlins' rate).
+pub const ACTUATOR_SPEED: f64 = 0.1;
+
+/// An engine part's gimbal: its range (rad) and the rate its actuators turn
+/// it (rad/s), or (0, 0) when it cannot gimbal. The range is its `mount`
+/// surface's when that surface is an articulated gimbal (a fixed mount has
+/// none); the rate is the slowest of its actuators' (components of the
+/// `actuator` family): each one's `speed` (m/s; [`ACTUATOR_SPEED`] when it
+/// states none) over the lever arm its `stroke` spans the whole range with,
+/// stroke / (2·sin range) (derived). A gimbal with no actuator does not
+/// turn.
+pub fn gimbal(bp: &BuiltPart, lib: &Library) -> (f64, f64) {
+    use crate::craft_model::mount::{Motion, Mount};
+    let range = (bp.surfaces.iter())
+        .filter(|s| s.name == "mount")
+        .find_map(|s| match s.mount {
+            Mount::Articulated { motion: Motion::Gimbal, range, .. } => Some(range * PI / 180.0),
+            _ => None,
+        })
+        .unwrap_or(0.0);
+    if range <= 0.0 {
+        return (0.0, 0.0);
+    }
+    let rate = (bp.components.iter())
+        .filter(|c| lib.components.get(&c.type_id).is_some_and(|t| t.family == "actuator"))
+        .filter_map(|c| {
+            let value = |k: &str| num(c.values.get(k).or_else(|| c.derived.get(k)));
+            let stroke = value("stroke")?;
+            let speed = value("speed").unwrap_or(ACTUATOR_SPEED);
+            (stroke > 0.0).then(|| speed * 2.0 * crate::math::sin(range) / stroke)
+        })
+        .fold(f64::INFINITY, f64::min);
+    if rate.is_finite() {
+        (range, rate)
+    } else {
+        (0.0, 0.0)
+    }
 }
 
 #[cfg(test)]

@@ -458,10 +458,16 @@ impl Vessel {
             q: f.q,
             mach: f.mach,
         });
-        let (out, act, ship) = self.actuators(controls, (p, fin_flow), dt, &props);
+        let (out, mut act, ship) = self.actuators(controls, (p, fin_flow), dt, &props);
         let before = (self.attitude, self.control);
         // The flight software's view and what it lets SAS fly (F3).
         let (acting, aim, sensed) = self.steer(world, &snap, (anchor, r, v), controls);
+        // The air's stiffness, from the craft's own aero model at the air it
+        // flies in (exact air data until its air-data sensors fly, E): the
+        // hold's gains are scheduled on it.
+        if let (Some(l), Some(a)) = (act.limits.as_mut(), aero.as_ref()) {
+            l.aero = attitude::aero_stiffness(|q| a.torque(q), sensed.q);
+        }
         let mut cmd = attitude::command(&sensed, &props.inertia, &mut self.control, &acting, &act, &aim, dt);
         let (lift, fins_held) = self.ship_effectors(ship.as_ref(), &mut cmd, lift, &props, dt);
         let compensate = self.bubble.member;
