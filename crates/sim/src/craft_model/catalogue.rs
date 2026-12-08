@@ -28,6 +28,49 @@ pub fn craft(name: &str) -> CraftFile {
     load_craft(&dir().join("craft").join(format!("{name}.ron"))).unwrap_or_else(|e| panic!("{e}"))
 }
 
+/// The stress craft of `n` parts (n ≥ 4) on the catalogue, for benchmarks
+/// and many-part tests (tear-out.md 4.2; the old `craft::stress`'s job; its
+/// shape is still the owner's question): a stack of n / 4 generic upper
+/// stages, each a thrust structure, its engine, its tank and an interstage
+/// up to the next, the lowest stage's thrust structure carrying n mod 4
+/// landing legs, so it has exactly n parts. Not a design the game offers.
+pub fn stress(n: usize) -> CraftFile {
+    use super::file::{Joint, PartRef};
+    assert!(n >= 4, "a stress craft has at least one stage of four parts");
+    let (stages, legs) = (n / 4, n % 4);
+    let part = |id: String, design: &str| PartRef {
+        id,
+        design: design.into(),
+        production: Default::default(),
+        operational: Default::default(),
+    };
+    let joint = |a: (&str, &str), b: (&str, &str)| Joint {
+        a: (a.0.to_string(), a.1.to_string()),
+        b: (b.0.to_string(), b.1.to_string()),
+        roll_deg: 0.0,
+    };
+    let (mut parts, mut joints) = (Vec::with_capacity(n), Vec::with_capacity(n));
+    for i in 0..stages {
+        let [t, e, k, s] = ["thrust", "engine", "tank", "interstage"].map(|w| format!("{w}_{i}"));
+        parts.push(part(t.clone(), if i == 0 { "thrust-1.6m-1e-legs" } else { "thrust-1.6m-1e" }));
+        parts.push(part(e.clone(), "engine-35kN-vac"));
+        parts.push(part(k.clone(), "tank-1.6m-cb-2m"));
+        parts.push(part(s.clone(), "interstage-1.6m"));
+        joints.push(joint((&t, "engine.0"), (&e, "mount")));
+        joints.push(joint((&t, "top"), (&k, "bottom")));
+        joints.push(joint((&k, "top"), (&s, "bottom")));
+        if i > 0 {
+            joints.push(joint((&format!("interstage_{}", i - 1), "top"), (&t, "bottom")));
+        }
+    }
+    for j in 0..legs {
+        let id = format!("leg_{j}");
+        parts.push(part(id.clone(), "leg-2m"));
+        joints.push(joint(("thrust_0", &format!("leg.{j}")), (&id, "hinge")));
+    }
+    CraftFile { name: format!("stress-{n} (catalogue)"), parts, joints, groups: Default::default() }
+}
+
 /// One line of a mass breakdown: the part, the piece or component, its
 /// mass (kg) and the law that gave it.
 #[derive(Clone, Debug, PartialEq)]
@@ -579,6 +622,20 @@ mod tests {
         let core = crush / 1.0e6 * 0.15 / 0.7 * m.get("al-honeycomb").unwrap().density;
         assert!(close(lp.shape.lines.iter().find(|l| l.what == "crush core").unwrap().mass, core));
         assert!(lander.warnings.is_empty() && cap.warnings.is_empty(), "{:?} {:?}", lander.warnings, cap.warnings);
+    }
+
+    /// The stress craft has exactly the parts asked for and builds: stages
+    /// of four, the rest legs on the lowest stage.
+    #[test]
+    fn the_stress_craft_has_exactly_n_parts() {
+        let lib = library();
+        for n in [4, 7, 41] {
+            let b = build(&stress(n), &lib, &Levels::Sandbox).unwrap_or_else(|e| panic!("{n}: {e:#?}"));
+            assert_eq!(b.parts.len(), n);
+            assert_eq!(b.joints.len(), n - 1, "a tree");
+            let top = b.parts[b.part(&format!("interstage_{}", n / 4 - 1)).unwrap() as usize].pose.pos.z;
+            assert!(top > (n / 4 - 1) as f64 * 3.0, "{n}: stacked, {top}");
+        }
     }
 
     /// The composability test (brief-parts step 5; spec section 12): a
