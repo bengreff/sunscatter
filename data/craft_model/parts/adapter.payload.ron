@@ -17,6 +17,13 @@
         // The compressive limit load it carries (axial plus bending's
         // equivalent): the designer's load case (part-laws 2.2).
         (name: "design_load", class: Geometry, kind: Number(unit: "N", min: Fixed(0.0), max: Fixed(2.0e7))),
+        // Stiffening (part-laws 2.6): monocoque, or Z stringers (Farrar's
+        // efficiency 0.81, E) between ring frames at most `ring_spacing`
+        // apart; frames at both ends either way, `ring_depth` deep.
+        (name: "construction", class: Geometry, kind: Choice(["monocoque", "stringer"]), default: "monocoque"),
+        (name: "stiffener_efficiency", class: Geometry, kind: Number(unit: "1", min: Fixed(0.5), max: Fixed(0.95)), default: 0.81),
+        (name: "ring_spacing", class: Geometry, kind: Number(unit: "m", min: Fixed(0.1), max: Fixed(5.0)), default: 0.6),
+        (name: "ring_depth", class: Geometry, kind: Number(unit: "m", min: Fixed(0.01), max: Fixed(0.3)), default: 0.04),
         (name: "safety_factor", class: Geometry, kind: Number(unit: "1", min: Fixed(1.1), max: Fixed(4.0)), default: 1.4),
         (name: "min_gauge", class: Geometry,
          kind: Number(unit: "m", min: ByLevel(field: "F6", table: [(0.0, 0.0015), (1.0, 0.001), (2.0, 0.0008), (3.0, 0.0005)]), max: Fixed(0.02)),

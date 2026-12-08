@@ -183,6 +183,50 @@ pub fn battery(n: f64, wh: f64, specific: f64, density: f64, case_t: f64, case: 
 }
 
 // ---------------------------------------------------------------------------
+// Stiffening (part-laws 2.6): stringers, ring frames, weld lands.
+
+/// The smeared thickness (m) of an optimum stringer-stiffened panel that
+/// carries a compressive line load `n` (N/m) between ring frames `l` apart
+/// (m): Farrar's σ = F·√(N·E/L), so t̄ = N/σ = √(N·L/E)/F, with F the
+/// stiffening's efficiency (0.81 for Z stringers; Farrar, J. Royal Aeron.
+/// Soc. 1949; Bruhn, *Analysis and Design of Flight Vehicle Structures*,
+/// C7; E). Zero when nothing presses.
+pub fn stiffened_thickness(n: f64, l: f64, e: f64, efficiency: f64) -> f64 {
+    if n <= 0.0 {
+        0.0
+    } else {
+        math::sqrt_pos(n * l / e) / efficiency
+    }
+}
+
+/// Shanley's frame-stiffness coefficient: a ring frame keeps a stiffened
+/// shell from general instability when EI ≥ C_f·M·D²/L (Shanley, J. Aeron.
+/// Sci. 16, 1949; Bruhn C8; E).
+pub const SHANLEY: f64 = 1.0 / 16000.0;
+
+/// A ring frame's cross-section area (m²) for a shell of diameter `d` in
+/// bending `m` (N·m) with frames `l` apart: Shanley's EI over a Z or hat
+/// section of depth `h`, whose I is A·h²/6 (flanges of h/3 each side, E),
+/// never below that section at the minimum gauge (h + 2h/3 of sheet).
+pub fn ring_area(m: f64, d: f64, l: f64, e: f64, h: f64, gauge: f64) -> f64 {
+    let ei = SHANLEY * m.max(0.0) * d * d / l;
+    (6.0 * ei / (e * h * h)).max(gauge * h * (5.0 / 3.0))
+}
+
+/// The extra mass (kg) of a weld's land: beside a weld of `length` (m), a
+/// band `width` wide (both sides together) thickened from `t` to what the
+/// weld needs, t_req/η (η the weld's strength over the parent metal's);
+/// nothing when the wall is already that thick.
+pub fn land_mass(length: f64, width: f64, t: f64, t_req: f64, efficiency: f64, density: f64) -> f64 {
+    let land = t_req / efficiency;
+    if land <= t {
+        0.0
+    } else {
+        length * width * (land - t) * density
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Correlations (answer 6): a data set of real units and its fit.
 
 /// One unit in a data set: its name, its class (if the set has classes),
@@ -752,6 +796,27 @@ mod tests {
         let box_v = 16.0 * 16.2 / 314.0e3 / (PI / 4.0);
         assert!(close(side, box_v.cbrt(), 1e-12));
         assert!(close(case, 6.0 * side * side * 0.001 * al.density, 1e-12));
+    }
+
+    /// Stiffening by hand: Farrar's smeared panel, Shanley's ring and its
+    /// gauge floor, a weld land only where the weld needs it.
+    #[test]
+    fn stiffening() {
+        let (e, f) = (73.1e9, 0.81);
+        let cases: [(f64, f64); 3] = [(2.0e5, 0.5), (8.0e4, 0.6), (5.0e5, 0.3)];
+        for (n, l) in cases {
+            let want = (n * l / e).sqrt() / f;
+            assert!(close(stiffened_thickness(n, l, e, f), want, 1e-12), "{n} {l}");
+        }
+        assert_eq!(stiffened_thickness(-1.0, 0.5, e, f), 0.0);
+        // A 1.6 m shell in 3e7 N·m with frames 0.5 m apart: EI = M·D²/(16000·L).
+        let (m, d, l, h) = (3.0e7, 1.6, 0.5, 0.05);
+        let ei = m * d * d / (16000.0 * l);
+        assert!(close(ring_area(m, d, l, e, h, 0.0005), 6.0 * ei / (e * h * h), 1e-12));
+        assert!(close(ring_area(1.0, d, l, e, h, 0.0012), 0.0012 * h * 5.0 / 3.0, 1e-12), "the gauge floor");
+        assert_eq!(land_mass(10.0, 0.05, 0.0012, 0.0006, 0.65, 2850.0), 0.0, "the gauge already carries it");
+        let want = 10.0 * 0.05 * (0.0009 / 0.65 - 0.0012) * 2850.0;
+        assert!(close(land_mass(10.0, 0.05, 0.0012, 0.0009, 0.65, 2850.0), want, 1e-12));
     }
 
     /// A turbopump's shaft power is each pump's ṁ·Δp/(ρ·η), the densities

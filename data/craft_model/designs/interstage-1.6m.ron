@@ -2,12 +2,14 @@
 // it stays with the first stage. Eight release bolts at its top and four
 // springs of 250 J: 1 kJ gives about 1 m/s between a 6 t upper stage and a
 // 2.5 t spent first stage (½·μ·v², μ = 1.8 t; the designer's sizing).
+// Z stringers between frames 0.6 m apart: half the monocoque wall's mass.
 (
     id: "interstage-1.6m",
     of: "shell.interstage",
     geometry: {
         "bottom_diameter": 1.6, "top_diameter": 1.6, "length": 1.8, "material": "al-2219",
         "design_load": 4.0e5, "safety_factor": 1.4, "min_gauge": 0.0012,
+        "construction": "stringer", "ring_spacing": 0.6,
     },
     production: (
         fills: {

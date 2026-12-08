@@ -28,7 +28,7 @@ The tank is a barrel between two ellipsoidal heads of height k·r, with a skirt 
 - **Buckling:** the barrel must carry SF·N − p·r/2 per metre of circumference (N = load/(2π·r); the pressure on the head carries p·π·r² of it), against the unpressurised line load γ·0.605·E·t²/r with the knockdown γ = 0.33 (`catalog::KNOCKDOWN`, NASA SP-8007 for r/t near 500) raised by SP-8007's pressure gain Δγ (`systems::structure::pressurised_buckling`, the runtime structure check's own law, so a sized wall passes the check that flies it). Solved for t by bisection. D (E for γ and Δγ's fit, as the runtime check).
 - **Head area:** half a spheroid, π·a²·(1 + (1 − e²)/e·atanh e), e² = 1 − k² (`laws::dome_area`). **Volumes:** single, π·r²·B + 2·(2/3)·π·r²·k·r; with a bulkhead, lower π·r²·s·B, upper π·r²·(1 − s)·B + 2 heads.
 - **Inputs (geometry):** diameter, barrel length, dome ratio (0.5 to 1, default √2/2), material (a design value: the walls derive from it), design pressure, safety factor, minimum gauge (its floor moves with F6), design load, stabilising pressure (at most the design pressure), the fluids (fixed by the design, answer 38).
-- **Holds for:** thin walls (r/t > 10), metallic isotropic walls, unstiffened barrels (no stringers or isogrid yet), pressure from one side at a time on the bulkhead.
+- **Holds for:** thin walls (r/t > 10), metallic isotropic walls, monocoque or stringer barrels (2.6; no isogrid), pressure from one side at a time on the bulkhead.
 - **Tests:** `shape::tests::propellant_tank_by_hand` (every piece by hand; bulkhead volumes; buckling governs under load and pressure relieves it; refusals), `laws::tests::{pressure_walls, buckling_walls, walls_say_what_governs}`.
 
 ### 2.2 Structural shell (`Builder::Shell`; types `shell.interstage`, `shell.thrust_structure`, `adapter.payload`)
@@ -38,7 +38,7 @@ A cylinder or a cone frustum of length l, unstiffened, its wall the thinnest tha
 - cone of half-angle α: SP-8019's equivalent cylinder, P_cr = 2π·γ·0.605·E·t²·cos²α, so the cylinder's t over cos α;
 - never below the minimum gauge. Mass: the lateral area π·(r₀ + r₁)·slant × t × ρ.
 
-Source: NASA SP-8007 (cylinders), SP-8019 (cones). D, γ E. A thrust structure is a shell for now (brief-parts) whose design load is its engines' thrust, with an engine mount per engine on its bottom face (`engine_count`, `centre_engines`, `engine_circle`: geometry). A payload adapter's `fairing_diameter` gives two half-ring anchors for the fairing's halves. Holds for: unstiffened monocoque walls; no ring frames, stringers or isogrid; no local loads at the engine mounts. Tests: `shape::tests::shells_fairings_and_simulators`, `laws::tests::buckling_walls`.
+Source: NASA SP-8007 (cylinders), SP-8019 (cones). D, γ E. A thrust structure is a shell for now (brief-parts) whose design load is its engines' thrust, with an engine mount per engine on its bottom face (`engine_count`, `centre_engines`, `engine_circle`: geometry). A payload adapter's `fairing_diameter` gives two half-ring anchors for the fairing's halves. Holds for: monocoque or stringer walls with ring frames (2.6); no isogrid; no local loads at the engine mounts. Tests: `shape::tests::shells_fairings_and_simulators`, `laws::tests::buckling_walls`.
 
 ### 2.3 Fairing half (`Builder::FairingHalf`; type `fairing.ogive_half`)
 
@@ -51,6 +51,15 @@ A cylinder whose mass is its design value (answer 77): the one part whose mass i
 ### 2.5 The liquid engine
 
 Section 4: the engine is a part type whose thrust chamber is its shape. CORE's fixture keeps its own interim engine (`Builder::Engine`, walls given); the catalogue no longer uses it.
+
+### 2.6 Stiffening: stringers, ring frames, weld lands (`laws::{stiffened_thickness, ring_area, land_mass}`)
+
+Each comes from the type's optional parameters; when a type gives none, there is none (no hidden default in code). The catalogue's tank and shell types give defaults: monocoque, 40 mm frames, weld lands at 0.65.
+
+- **Stringers** (`construction: "stringer"`, `stiffener_efficiency` F, `ring_spacing`): an optimum stringer-stiffened panel between frames L apart carries a line load N at σ = F·√(N·E/L) (Farrar, J. Royal Aeron. Soc. 1949; Bruhn, *Analysis and Design of Flight Vehicle Structures*, C7), so its smeared thickness (skin and stringers) is t̄ = √(N·L/E)/F, F = 0.81 for Z stringers (E). It replaces the monocoque buckling thickness; the skin stays at least the hoop wall and the gauge. A length is split into the fewest bays no longer than the spacing. N is SF·load/(2π·r) (over cos α on a cone's meridian), less p·r/2 on a pressurised barrel.
+- **Ring frames** (`ring_depth` h): one at each end of a shell, at each head's junction and each skirt's end of a tank, and between stiffened bays. Each keeps the shell from general instability by Shanley's criterion EI ≥ M·D²/(16,000·L) (Shanley, J. Aeron. Sci. 16, 1949; Bruhn C8), with the bending M taken as the whole equivalent load, load·r/2 (an upper bound: the design load is axial plus 2M/r), and I = A·h²/6 for a Z or hat section with flanges of h/3 (E); never below that section in sheet of the minimum gauge (h + 2h/3 of it). On the small launcher every frame is at that floor (80 mm² at 40 mm and 1.2 mm).
+- **Weld lands** (`weld_efficiency` η, `land_width`, `panel_length`, `panel_width`, `dome_gores`): a weld is weaker than its parent metal, so the metal beside it is thickened to what the wall needs over η (0.65 for TIG-welded 2219, 0.8 and up friction-stir; its upper bound moves with F6, E), over the land's width. Welds: round the barrel between segments `panel_length` long and at each head, `panel_width` sheets round the barrel (its long welds), `dome_gores` meridians per head (a quarter of the ellipse r by k·r, Ramanujan). Where the gauge already covers the need, no land: the 1.2 mm first-stage barrel needs 0.90/0.65 = 1.39 mm at its welds, 1.7 kg over 62 m; the second stage's needs none.
+- Tests: `laws::tests::stiffening`, `catalogue::tests::the_mass_breakdown_by_hand` (the first-stage tank's frames and lands, the stringer interstage by hand).
 
 ## 3. Component laws (`laws::Law`, named by a component type's `mass: Law(..)`)
 
@@ -146,8 +155,10 @@ Built from the catalogue like a player would: five 90 kN gas-generator engines a
 | fairing, payload | 47, 150 kg | 47, 150 kg |
 | dry total | 878 kg | 1,289 kg |
 
+Then stiffening (2.6) and the regulators (7): the tanks gain frames and lands (first stage 290 → 299 kg with its two 1.4 kg regulators), every shell gains end frames, and the interstage on Z stringers falls from 73 to 45 kg. **Stage 1 878 kg, stage 2 208 kg, dry total 1,284 kg** (measured 2026-12-07, run).
+
 A real launcher of this class is still heavier: Falcon 1, the nearest, has stages of 1,361 kg and 544 kg dry (P, [falcon1.md](../vehicles/falcon1.md) 3.3-3.4; a sanity check only, not a target for any type). What is missing, in the order it matters:
-1. **Stiffening**: ring frames at the head joints and the skirts, stringers or isogrid, weld lands (thicker metal at every weld), the thrust structure's beams and engine mounts. The walls here are unstiffened monocoque at minimum gauge or buckling thickness.
+1. **The thrust structure's beams and engine mounts** (it is still a shell), isogrid, stiffened tank skirts apart from their barrel (one `construction` covers both today).
 2. **The engine's remaining pieces** (4.6): gimbal and TVC actuators, igniter, manifolds.
 3. **The harness and avionics** beyond one computer, one IMU and one battery per stage; insulation; pressurisation plumbing (regulators, valves, lines from the bottles).
 4. **Fairing sizing** against max-q pressure and acoustics (2.3).

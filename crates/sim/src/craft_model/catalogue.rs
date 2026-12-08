@@ -181,16 +181,35 @@ mod tests {
         assert_eq!((barrel_t, &s1.shape.derived["barrel_governs"]), (0.0012, &Value::Text("minimum gauge".into())));
         let crown = (1.4 * 3.5e5 * r / (2.0 * 0.75 * sigma)).max(0.0012);
         let skirt = bare.max(0.0012);
+        // Stiffening (the types' defaults, part-laws 2.6): four ring frames
+        // (the head junctions and the skirts' ends) of the 40 mm section at
+        // gauge, h + 2h/3 of 1.2 mm sheet; weld lands at 0.65 where the hoop
+        // wall over the weld's efficiency passes the gauge: 9 m in 2 m
+        // segments (4 welds) and three heads, 7 round welds, and three 2.5 m
+        // sheets round (3 long welds of 9 m), 50 mm wide.
+        let rings = 4.0 * TAU * r * (0.0012 * 0.04 * 5.0 / 3.0) * rho;
+        let need = hoop.max(held);
+        assert!(need / 0.65 > 0.0012, "{need}");
+        let lands = (7.0 * TAU * r + 3.0 * 9.0) * 0.05 * (need / 0.65 - 0.0012) * rho;
         let tank = TAU * r * 9.0 * barrel_t * rho
             + 3.0 * laws::dome_area(r, h) * crown * rho
-            + 2.0 * TAU * r * h * skirt * rho;
+            + 2.0 * TAU * r * h * skirt * rho
+            + rings
+            + lands;
         assert!(close(s1.shape.shell_mass, tank), "{} vs {tank}", s1.shape.shell_mass);
         // The volumes: 62 % of the barrel below the bulkhead.
         let disc = PI * r * r;
         assert!(close(s1.shape.volumes["lower"], disc * 0.675 * 9.0));
-        // Interstage: 1.8 m of 2219 at the buckling wall of 400 kN × 1.4.
+        // Interstage: 1.8 m of 2219 carrying 400 kN × 1.4 on Z stringers in
+        // three 0.6 m bays (Farrar's √(N·L/E)/0.81), four frames.
         let is = &b.parts[b.part("interstage").unwrap() as usize];
-        assert!(close(is.shape.shell_mass, TAU * r * 1.8 * bare.max(0.0012) * rho));
+        let n = 1.4 * 4.0e5 / (TAU * r);
+        let skin = ((n * 0.6 / e).sqrt() / 0.81).max(0.0012);
+        let shanley = 6.0 * (4.0e5 * r / 2.0 * 1.6 * 1.6 / (16000.0 * 0.6)) / (e * 0.04 * 0.04);
+        let frame = shanley.max(0.0012 * 0.04 * 5.0 / 3.0);
+        let interstage = TAU * r * 1.8 * skin * rho + 4.0 * TAU * r * frame * rho;
+        assert!(close(is.shape.shell_mass, interstage), "{} vs {interstage}", is.shape.shell_mass);
+        assert!(interstage < 0.6 * TAU * r * 1.8 * bare * rho, "stringers beat the monocoque wall");
         // A fairing half: half the area, two 0.6 mm carbon faces on 20 mm core.
         let fa = &b.parts[b.part("fairing_a").unwrap() as usize];
         let areal = 2.0 * 0.0006 * m.get("cfrp").unwrap().density + 0.02 * m.get("al-honeycomb").unwrap().density;
@@ -328,8 +347,10 @@ mod tests {
         let (t0, t1) = (&base.parts[0], &b.parts[0]);
         let wall = t0.shape.derived["barrel_wall"].num().unwrap();
         let rho = materials().get("al-2219").unwrap().density;
+        let barrel =
+            |p: &crate::craft_model::build::BuiltPart| p.shape.lines.iter().find(|l| l.what == "barrel").unwrap().mass;
+        assert!(close(barrel(t1) - barrel(t0), TAU * 0.8 * 2.0 * wall * rho));
         let grown = t1.shape.shell_mass - t0.shape.shell_mass;
-        assert!(close(grown, TAU * 0.8 * 2.0 * wall * rho), "{grown}");
         assert!(close(t1.shape.volumes["lower"] - t0.shape.volumes["lower"], PI * 0.64 * 0.675 * 2.0));
         // Four more engines add four engines' mass; the stack above rises by 2 m.
         let engine = base.parts[2].derived_mass;

@@ -322,6 +322,109 @@ fn derived(items: &[(&str, f64)]) -> Params {
     items.iter().map(|(k, x)| (k.to_string(), Value::Num(*x))).collect()
 }
 
+/// How a barrel or shell is stiffened (part-laws 2.6), from the type's
+/// optional parameters. Absent ones mean none: monocoque, no ring frames,
+/// no weld lands (the type's data gives the defaults, never this code).
+struct Stiffening {
+    /// Stringers: the panel's efficiency (Farrar's F).
+    stringers: Option<f64>,
+    /// The ring frames' greatest spacing (stringer construction).
+    ring_spacing: f64,
+    /// The ring frames' depth (none: no rings).
+    ring_depth: Option<f64>,
+}
+
+fn opt(v: &Params, name: &str) -> Option<f64> {
+    v.get(name).and_then(Value::num).filter(|x| x.is_finite() && *x > 0.0)
+}
+
+impl Stiffening {
+    fn of(v: &Params) -> Result<Stiffening, String> {
+        let stringers = match v.get("construction").and_then(Value::text) {
+            None | Some("monocoque") => None,
+            Some("stringer") => Some(opt(v, "stiffener_efficiency").ok_or("stringers need a stiffener_efficiency")?),
+            Some(other) => return Err(format!("construction {other:?} is not monocoque or stringer")),
+        };
+        let ring_spacing = match stringers {
+            Some(_) => opt(v, "ring_spacing").ok_or("stringers need a ring_spacing between their frames")?,
+            None => f64::INFINITY,
+        };
+        Ok(Stiffening { stringers, ring_spacing, ring_depth: opt(v, "ring_depth") })
+    }
+
+    /// A length `l` split into bays no longer than the ring spacing: their
+    /// count and length.
+    fn bays(&self, l: f64) -> (usize, f64) {
+        let n = if self.ring_spacing.is_finite() { (l / self.ring_spacing).ceil().max(1.0) } else { 1.0 };
+        (n as usize, l / n)
+    }
+
+    /// The buckling thickness (m) against the compressive line load `n`
+    /// (N/m) over bays `bay` long: Farrar's stiffened panel with stringers,
+    /// else `monocoque` (the unstiffened shell's).
+    fn buckling(&self, n: f64, bay: f64, e: f64, monocoque: f64) -> f64 {
+        match self.stringers {
+            Some(f) => laws::stiffened_thickness(n, bay, e, f),
+            None => monocoque,
+        }
+    }
+
+    /// `count` ring frames of radius `r` on a shell carrying `load` (N, its
+    /// equivalent compression, all of it taken as bending for the frames:
+    /// M = load·r/2) with bays `bay` long, by Shanley's criterion.
+    fn rings(&self, count: usize, r: f64, load: f64, bay: f64, m: &Material, gauge: f64) -> Option<MassLine> {
+        let h = self.ring_depth?;
+        if count == 0 {
+            return None;
+        }
+        let a = laws::ring_area(load * r / 2.0, 2.0 * r, bay, m.modulus, h, gauge);
+        Some(MassLine {
+            what: format!("ring frames ({count})"),
+            mass: count as f64 * TAU * r * a * m.density,
+            law: format!("Shanley's frame stiffness, {:.0} mm deep, {:.1} mm² each (part-laws 2.6)", h * 1e3, a * 1e6),
+        })
+    }
+}
+
+/// A propellant tank's weld lands (part-laws 2.6): circumferential welds
+/// between barrel segments `panel_length` long and at each head, `panel_width`
+/// sheets round the barrel (its longitudinal welds), `dome_gores` meridional
+/// welds per head; each weld thickened to what it needs over the weld's
+/// efficiency. None when the type gives no weld efficiency.
+#[allow(clippy::too_many_arguments)]
+fn weld_lands(
+    v: &Params,
+    r: f64,
+    barrel: f64,
+    k: f64,
+    heads: f64,
+    (barrel_t, barrel_req): (f64, f64),
+    (dome_t, dome_req): (f64, f64),
+    rho: f64,
+) -> Result<Option<MassLine>, String> {
+    let Some(eta) = opt(v, "weld_efficiency") else { return Ok(None) };
+    let need = |k: &str| opt(v, k).ok_or(format!("weld lands need a {k}"));
+    let (width, panel_l, panel_w) = (need("land_width")?, need("panel_length")?, need("panel_width")?);
+    let gores = v.get("dome_gores").and_then(Value::num).unwrap_or(0.0);
+    let circ = ((barrel / panel_l).ceil() - 1.0 + heads) * TAU * r;
+    let long = (TAU * r / panel_w).ceil() * barrel;
+    // A head's meridian: a quarter of the ellipse r by k·r (Ramanujan).
+    let (a, b) = (r, k * r);
+    let meridian = PI * (3.0 * (a + b) - math::sqrt_pos((3.0 * a + b) * (a + 3.0 * b))) / 4.0;
+    let mass = laws::land_mass(circ + long, width, barrel_t, barrel_req, eta, rho)
+        + laws::land_mass(gores * heads * meridian, width, dome_t, dome_req, eta, rho);
+    Ok(Some(MassLine {
+        what: "weld lands".into(),
+        mass,
+        law: format!(
+            "{:.1} m of barrel welds and {:.1} m of gores at {eta:.2} efficiency, {:.0} mm wide (part-laws 2.6)",
+            circ + long,
+            gores * heads * meridian,
+            width * 1e3
+        ),
+    }))
+}
+
 /// The catalogue's propellant tank (part-laws 2.1). Frame: z = 0 at the aft
 /// skirt's end (level with the aft dome's tip), the barrel from k·r to
 /// k·r + barrel_length, the forward skirt out to the forward dome's tip.
@@ -340,20 +443,36 @@ fn propellant_tank(v: &Params, materials: &Materials) -> Result<Shaped, String> 
     }
     let sigma = laws::ultimate(m);
     let h = k * r;
-    let barrel_wall = laws::wall(
-        laws::hoop_thickness(p, r, sf, sigma),
+    let stiff = Stiffening::of(v)?;
+    let ((nb, lb), (ns, ls)) = (stiff.bays(barrel), stiff.bays(h));
+    // The line loads: the barrel's relieved by its pressure on the head.
+    let line = sf * load / (TAU * r);
+    let hoop = laws::hoop_thickness(p, r, sf, sigma);
+    let barrel_buckling = stiff.buckling(
+        line - stabilising * r / 2.0,
+        lb,
+        m.modulus,
         laws::buckling_thickness(load, r, m.modulus, sf, stabilising),
-        gauge,
     );
-    let dome_wall = laws::wall(laws::dome_thickness(p, r, k, sf, sigma), 0.0, gauge);
-    let skirt_wall = laws::wall(0.0, laws::buckling_thickness(load, r, m.modulus, sf, 0.0), gauge);
+    let barrel_wall = laws::wall(hoop, barrel_buckling, gauge);
+    let dome_req = laws::dome_thickness(p, r, k, sf, sigma);
+    let dome_wall = laws::wall(dome_req, 0.0, gauge);
+    let skirt_buckling = stiff.buckling(line, ls, m.modulus, laws::buckling_thickness(load, r, m.modulus, sf, 0.0));
+    let skirt_wall = laws::wall(0.0, skirt_buckling, gauge);
     let length = barrel + 2.0 * h;
     let rho = m.density;
+    let (barrel_law, skirt_law) = match stiff.stringers {
+        Some(_) => ("hoop stress and a stringer panel (Farrar)", "a stringer panel (Farrar)"),
+        None => ("hoop stress and buckling with pressure", "unpressurised buckling"),
+    };
     let mut lines = vec![
-        sized("barrel", TAU * r * barrel * barrel_wall.t * rho, barrel_wall, "hoop stress and buckling with pressure"),
+        sized("barrel", TAU * r * barrel * barrel_wall.t * rho, barrel_wall, barrel_law),
         sized("domes (2)", 2.0 * dome_area(r, h) * dome_wall.t * rho, dome_wall, "ellipsoidal head, crown and equator"),
-        sized("skirts (2)", 2.0 * TAU * r * h * skirt_wall.t * rho, skirt_wall, "unpressurised buckling"),
+        sized("skirts (2)", 2.0 * TAU * r * h * skirt_wall.t * rho, skirt_wall, skirt_law),
     ];
+    // Frames: one at each head's junction and at each skirt's end, and
+    // between the bays of a stiffened barrel and skirts.
+    lines.extend(stiff.rings(4 + (nb - 1) + 2 * (ns - 1), r, load, lb.min(ls), m, gauge));
     let (dome_v, disc) = (dome_volume(r, h), PI * r * r);
     let mut bulkhead_wall = 0.0;
     let volumes: BTreeMap<String, f64> = match v.get("bulkhead_station") {
@@ -378,6 +497,9 @@ fn propellant_tank(v: &Params, materials: &Materials) -> Result<Shaped, String> 
             ))
         }
     };
+    let heads = if bulkhead_wall > 0.0 { 3.0 } else { 2.0 };
+    let barrel_req = hoop.max(barrel_buckling);
+    lines.extend(weld_lands(v, r, barrel, k, heads, (barrel_wall.t, barrel_req), (dome_wall.t, dome_req), rho)?);
     let primitive = Primitive {
         name: "tank".into(),
         shape: Shape::Cylinder { base: DVec3::ZERO, axis: DVec3::Z * length, radius: r },
@@ -422,9 +544,18 @@ fn shell(v: &Params, materials: &Materials) -> Result<Shaped, String> {
     let sf = num(v, "safety_factor")?;
     let gauge = num(v, "min_gauge")?;
     let half_angle = math::atan((r1 - r0).abs() / length);
-    let w = laws::wall(0.0, laws::cone_buckling_thickness(load, r0.min(r1), half_angle, m.modulus, sf), gauge);
-    let area = PI * (r0 + r1) * math::sqrt_pos((r1 - r0) * (r1 - r0) + length * length);
+    let slant = math::sqrt_pos((r1 - r0) * (r1 - r0) + length * length);
+    let stiff = Stiffening::of(v)?;
+    let (bays, bay) = stiff.bays(slant);
+    let r = r0.min(r1);
+    // A stiffened cone's panels carry the meridional line load.
+    let monocoque = laws::cone_buckling_thickness(load, r, half_angle, m.modulus, sf);
+    let line = sf * load / (TAU * r * math::cos(half_angle));
+    let w = laws::wall(0.0, stiff.buckling(line, bay, m.modulus, monocoque), gauge);
+    let area = PI * (r0 + r1) * slant;
     let mass = area * w.t * m.density;
+    // Frames at both ends and between bays.
+    let rings = stiff.rings(bays + 1, 0.5 * (r0 + r1), load, bay, m, gauge);
     let shape = if r0 == r1 {
         Shape::Cylinder { base: DVec3::ZERO, axis: DVec3::Z * length, radius: r0 }
     } else {
@@ -467,13 +598,18 @@ fn shell(v: &Params, materials: &Materials) -> Result<Shaped, String> {
             anchors.insert(format!("fairing.{i}"), Frame { pos: DVec3::ZERO, normal: DVec3::Z, roll });
         }
     }
-    let law = if r0 == r1 { "cylinder buckling" } else { "cone buckling (SP-8019)" };
+    let law = match (stiff.stringers, r0 == r1) {
+        (Some(_), _) => "skin and stringers, a stringer panel (Farrar)",
+        (None, true) => "cylinder buckling",
+        (None, false) => "cone buckling (SP-8019)",
+    };
+    let lines: Vec<MassLine> = std::iter::once(sized("shell", mass, w, law)).chain(rings).collect();
     Ok(Shaped {
         primitives: vec![primitive],
         anchors,
-        shell_mass: mass,
+        shell_mass: lines.iter().map(|l| l.mass).sum(),
         volumes: BTreeMap::new(),
-        lines: vec![sized("shell", mass, w, law)],
+        lines,
         derived: derived(&[("wall", w.t)]),
     })
 }

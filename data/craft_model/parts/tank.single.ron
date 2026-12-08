@@ -32,6 +32,24 @@
         // The compressive limit load the barrel and skirts carry (axial plus
         // bending's equivalent): the designer's load case.
         (name: "design_load", class: Geometry, kind: Number(unit: "N", min: Fixed(0.0), max: Fixed(2.0e7))),
+        // Stiffening (part-laws 2.6): monocoque, or Z stringers (Farrar's
+        // efficiency 0.81, E) between ring frames at most `ring_spacing`
+        // apart; frames at both ends either way, `ring_depth` deep.
+        (name: "construction", class: Geometry, kind: Choice(["monocoque", "stringer"]), default: "monocoque"),
+        (name: "stiffener_efficiency", class: Geometry, kind: Number(unit: "1", min: Fixed(0.5), max: Fixed(0.95)), default: 0.81),
+        (name: "ring_spacing", class: Geometry, kind: Number(unit: "m", min: Fixed(0.1), max: Fixed(5.0)), default: 0.6),
+        (name: "ring_depth", class: Geometry, kind: Number(unit: "m", min: Fixed(0.01), max: Fixed(0.3)), default: 0.04),
+        // Weld lands (part-laws 2.6): the weld's strength over the parent
+        // metal's (E: about 0.65 for TIG-welded 2219, 0.8 and up friction
+        // stir), the land's width both sides together, the barrel's segment
+        // length and sheet width (its welds), gores per head (0: spun heads).
+        (name: "weld_efficiency", class: Geometry,
+         kind: Number(unit: "1", min: Fixed(0.3), max: ByLevel(field: "F6", table: [(0.0, 0.65), (1.0, 0.75), (2.0, 0.85), (3.0, 0.9)])),
+         default: 0.65),
+        (name: "land_width", class: Geometry, kind: Number(unit: "m", min: Fixed(0.01), max: Fixed(0.3)), default: 0.05),
+        (name: "panel_length", class: Geometry, kind: Number(unit: "m", min: Fixed(0.3), max: Fixed(20.0)), default: 2.0),
+        (name: "panel_width", class: Geometry, kind: Number(unit: "m", min: Fixed(0.3), max: Fixed(10.0)), default: 2.5),
+        (name: "dome_gores", class: Geometry, kind: Count(min: 0, max: 24), default: 0),
         // The lowest ullage pressure in flight, counted against buckling.
         (name: "stabilising_pressure", class: Geometry, kind: Number(unit: "Pa", min: Fixed(0.0), max: Fixed(3.0e6)), default: 0.0),
         (name: "fluid", class: Geometry, kind: Choice(["LOX", "RP-1", "LH2", "CH4", "N2O4", "MMH"])),
