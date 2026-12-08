@@ -257,6 +257,13 @@ impl Vessel {
         self.helm.reached(self.time, controls)
     }
 
+    /// A live tick's controls ([`Vessel::tick_controls`]) with the
+    /// caller's `controls` as they stand after what reached it by now.
+    pub(super) fn arrived_tick_controls(&mut self, world: &crate::world::World, controls: &Controls) -> Controls {
+        let c = self.reached_controls(controls);
+        self.tick_controls(world, &c)
+    }
+
     /// Whether a setting reaches the vessel at or before its time: a tick
     /// loop returns to its advance, which acts on it from this tick.
     pub(super) fn arrival_due(&self) -> bool {

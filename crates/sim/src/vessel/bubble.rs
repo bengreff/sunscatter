@@ -383,8 +383,7 @@ impl Vessel {
             return;
         }
         let design = self.craft.design().clone();
-        let controls = &self.reached_controls(controls);
-        let controls = &self.tick_controls(world, controls);
+        let controls = &self.arrived_tick_controls(world, controls);
         let Some(start) = self.begin_tick(world, controls, &design, (dt, t)) else { return };
         if let Some(end) = self.fly_tick(world, &start) {
             self.finish_tick(world, start, end, controls);
@@ -511,8 +510,7 @@ fn together(
         // A member is held live: it always starts a tick (a planned burn's
         // program flies first, `maneuver`).
         // Settings that reached it by now act from this tick (`helm`).
-        let c = fleet[i].reached_controls(&controls(i));
-        let c = fleet[i].tick_controls(world, &c);
+        let c = fleet[i].arrived_tick_controls(world, &controls(i));
         let Some(s) = fleet[i].begin_tick(world, &c, &designs[k], (TICK, next)) else { return false };
         starts.push(s);
         flown.push(c);
