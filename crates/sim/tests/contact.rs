@@ -83,6 +83,8 @@ struct Drop {
     /// Every tank's fill (a fraction of its capacity).
     fill: f64,
     debug: bool,
+    /// The craft dropped.
+    craft: fn() -> Arc<Craft>,
 }
 
 impl Default for Drop {
@@ -99,6 +101,7 @@ impl Default for Drop {
             sideways: 0.0,
             fill: 1.0,
             debug: false,
+            craft,
         }
     }
 }
@@ -114,6 +117,17 @@ fn craft() -> Arc<Craft> {
     small::legs_out()
 }
 
+/// The catalogue's lander (`craft/lander.ron`: the upper stage on four
+/// `leg.landing` legs) with its legs swung out on their hinges
+/// (`from_model::legs`, deployed as a configuration).
+fn lander() -> Arc<Craft> {
+    let id = sim::craft::from_model::id("lander");
+    let def = sim::craft::registry::definition(&id).unwrap();
+    let legs: Vec<u32> = def.parts.iter().filter(|p| p.name.starts_with("leg_")).map(|p| p.id).collect();
+    assert_eq!(legs.len(), 4);
+    sim::craft::craft_of(&id.with_deployed(&legs))
+}
+
 /// The lowest contact point along body Z (m): the feet.
 fn feet_z(ship: &Vessel) -> f64 {
     ship.craft.contacts.iter().map(|c| c.pos.z).fold(f64::MAX, f64::min)
@@ -122,7 +136,7 @@ fn feet_z(ship: &Vessel) -> f64 {
 fn drop(w: &World, d: &Drop) -> Vessel {
     let src = w.find(d.body).unwrap();
     let p = src.physical.as_ref().unwrap();
-    let mut ship = Vessel::coasting(w, VesselId(1), t0(), src.node, DVec3::X * 1e9, DVec3::ZERO, &craft());
+    let mut ship = Vessel::coasting(w, VesselId(1), t0(), src.node, DVec3::X * 1e9, DVec3::ZERO, &(d.craft)());
     ship.set_fill(w, d.fill);
     let props = ship.mass_props();
     // Craft axes (body-fixed frame of the body): z along the normal, the
@@ -139,7 +153,7 @@ fn drop(w: &World, d: &Drop) -> Vessel {
     let att_fixed = DQuat::from_mat3(&DMat3::from_cols(x, y, z)).normalize();
     // Height of the centre of mass above the ground along the normal.
     let reach = if d.inverted {
-        craft().surface.positions.iter().map(|q| q.z).fold(f64::MIN, f64::max) - props.com.z
+        (d.craft)().surface.positions.iter().map(|q| q.z).fold(f64::MIN, f64::max) - props.com.z
     } else {
         props.com.z - feet_z(&ship)
     };
@@ -150,7 +164,7 @@ fn drop(w: &World, d: &Drop) -> Vessel {
     let r = b2i * fixed;
     let (east, _, _) = enu(d.lat, d.lon);
     let v = omega.cross(r) - b2i * n * d.speed + b2i * (east - n * east.dot(n)).normalize() * d.sideways;
-    let mut ship = Vessel::coasting(w, VesselId(1), t0(), src.node, r, v, &craft());
+    let mut ship = Vessel::coasting(w, VesselId(1), t0(), src.node, r, v, &(d.craft)());
     ship.set_fill(w, d.fill);
     ship.set_debug(w, d.debug);
     ship.set_attitude(Attitude { q: (DQuat::from_mat3(&b2i) * att_fixed).normalize(), omega });
@@ -382,6 +396,30 @@ fn a_drop_from_two_metres_bounces_then_settles() {
         assert!(rise > 0.05, "sas {sas} debug {debug}: rose {rise} m after the first contact");
         assert!(matches!(ship.phase, Phase::Landed { .. }), "sas {sas} debug {debug}: {:?}", ship.phase);
         assert!(tilt_from(&w, &ship, "Moon", normal(&d)) < 0.5, "sas {sas} debug {debug}");
+    }
+}
+
+/// The catalogue's lander on its own legs (FOUNDATION-3: a build's
+/// `leg.landing` hinges deployed, its feet the contact points, their spring
+/// the leg's derived stiffness, stroke and crush): dropped from 2 m on the
+/// flat Moon at its loading (3.2 t: four times the 800 kg its legs are
+/// designed for, so their crush cores carry its lunar weight with room;
+/// `set_fill` does not reach a build's tanks yet), it lands on its four
+/// feet, upright, and comes to rest.
+#[test]
+fn the_lander_stands_on_its_legs_after_a_drop() {
+    let w = slope_world(0.0);
+    let feet = lander().cells.contacts.iter().filter(|c| c.kind == ContactKind::Foot).count();
+    assert_eq!(feet, 4, "a foot on each leg");
+    for (sas, debug) in CASES {
+        let d = Drop { gap: 2.0, debug, craft: lander, ..Drop::default() };
+        let mut ship = drop(&w, &d);
+        let controls = Controls { sas, ..Controls::default() };
+        fly_watching(&w, &mut ship, 30.0, &controls, |_| {});
+        let tilt = tilt_from(&w, &ship, "Moon", normal(&d));
+        println!("lander, sas {sas} debug {debug}: {:?}, {tilt:.2}° from upright, {:.0} kg", ship.phase, ship.mass());
+        assert!(matches!(ship.phase, Phase::Landed { .. }), "sas {sas} debug {debug}: {:?}", ship.phase);
+        assert!(tilt < 0.5 && impact(&ship).is_none(), "sas {sas} debug {debug}: {tilt}°");
     }
 }
 

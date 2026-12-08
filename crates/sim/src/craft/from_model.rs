@@ -284,7 +284,7 @@ pub fn craft_def(b: &Built, lib: &Library) -> Result<CraftDef, Vec<String>> {
             parent: parent[i],
             dry_mass: b.dry_mass(i as u32),
             engine: None,
-            chute: false,
+            chute: b.parts[i].components.iter().any(|c| c.type_id == "parachute.canopy"),
             control: flight_computer(b, i as u32),
             crew: 0,
             max_load: f64::INFINITY,
@@ -347,12 +347,158 @@ pub fn craft_def(b: &Built, lib: &Library) -> Result<CraftDef, Vec<String>> {
     // a build whose fluids hold elements the solvers do not run yet flies dry).
     let interior = super::interior::Interior::of(b, lib).ok().map(Arc::new);
     let sequence = default_sequence(b, &joints);
-    let ship =
-        ShipDef { name: b.name.clone(), parts: infos, components, joints, interior, sequence, ..Default::default() };
+    // The parachutes' packs, each on its part (a piece holding none has
+    // nothing to arm); the descent model's spec is the whole build's.
+    let spec_chutes = chutes(b);
+    let packs = spec_chutes.as_ref().map_or_else(Vec::new, |c| packs(b, c));
+    let ship = ShipDef {
+        name: b.name.clone(),
+        parts: infos,
+        components,
+        joints,
+        interior,
+        sequence,
+        chutes: packs,
+        mechanisms: legs(b),
+        ..Default::default()
+    };
     let geometry = GeometryFile { skin: super::file::DEFAULT_SKIN, primitives: b.primitives.clone() };
     let mut spec = spec(&b.name);
     spec.dry_mass = parts.iter().map(|p| p.dry_mass).sum();
+    if let Some(c) = spec_chutes {
+        spec.chute = c;
+    }
+    if let Some(foot) = foot_spring(b, &spec.contact.foot) {
+        spec.contact.foot = foot;
+    }
     Ok(CraftDef { spec, geometry, parts, ship: Some(Arc::new(ship)) })
+}
+
+/// A build's parachute packs, each on its part with the build's descent
+/// spec `spec` (a piece holding none has nothing to arm).
+fn packs(b: &Built, spec: &crate::chute::ChuteSpec) -> Vec<super::ship::Owned<crate::chute::ChuteSpec>> {
+    (b.parts.iter().enumerate())
+        .flat_map(|(i, bp)| bp.components.iter().map(move |c| (i as u32, bp, c)))
+        .filter(|(_, _, c)| c.type_id == "parachute.canopy")
+        .map(|(i, bp, c)| super::ship::Owned {
+            id: format!("{}:{}", bp.id, c.name),
+            part: i,
+            owner: super::handle::Owner::Part(i),
+            item: spec.clone(),
+        })
+        .collect()
+}
+
+/// How fast a landing leg swings out on its hinge when its type states no
+/// actuator rate (deg/s, E: a spring-deployed leg's, as the old catalog's
+/// test leg's 30°/s).
+pub const LEG_RATE_DPS: f64 = 30.0;
+
+/// A build's landing legs as mechanisms (the old runtime's deploy,
+/// `craft::configure`, until the vessel moves a build's joints itself): each
+/// joint whose articulated hinge moves a `leg.*` part swings it from as
+/// built (hanging, 0) to its hinge's range at [`LEG_RATE_DPS`], not
+/// retractable, its foot (the leg's `foot` primitive's centre, craft axes)
+/// a contact point once out, crushing its core over its `stroke`.
+pub fn legs(b: &Built) -> Vec<super::ship::Owned<crate::catalog::Mechanism>> {
+    (0..b.joints.len())
+        .filter_map(|j| b.articulation(j).map(|a| (j, a)))
+        .filter(|(_, a)| a.motion == Motion::Hinge && b.parts[a.moving as usize].type_id.starts_with("leg."))
+        .map(|(_, a)| {
+            let bp = &b.parts[a.moving as usize];
+            let foot = (b.primitives.iter().enumerate())
+                .find(|(q, p)| b.primitive_part[*q] == a.moving && p.foot)
+                .and_then(|(_, p)| match p.shape {
+                    Shape::Cylinder { base, axis, .. } => Some(base + axis * 0.5),
+                    _ => None,
+                });
+            let stroke = bp.value("stroke").and_then(Value::num).unwrap_or(0.0);
+            let m = crate::catalog::Mechanism {
+                pos: a.point,
+                axis: a.axis,
+                stowed_deg: 0.0,
+                deployed_deg: a.range,
+                rate_dps: LEG_RATE_DPS,
+                actuator: crate::catalog::Actuator::Spring,
+                retractable: false,
+                foot,
+                stroke,
+            };
+            super::ship::Owned {
+                id: bp.id.clone(),
+                part: a.moving,
+                owner: super::handle::Owner::Part(a.moving),
+                item: m,
+            }
+        })
+        .collect()
+}
+
+/// A build's feet as the contact model flies them: its first landing leg's
+/// strut stiffness, crush stroke and core plateau as its type derives them
+/// (part-laws 2.7), damped at [`LEG_DAMPING`] of critical for its share of
+/// its design mass (`design_mass` over `leg_count`), the friction of
+/// `generic` (E). `None` without legs.
+pub fn foot_spring(b: &Built, generic: &Spring) -> Option<Spring> {
+    let leg = b.parts.iter().find(|p| p.type_id.starts_with("leg."))?;
+    let n = |k: &str| leg.value(k).and_then(Value::num);
+    let k = n("stiffness")?;
+    let share = n("design_mass")? / n("leg_count")?.max(1.0);
+    let damping = 2.0 * LEG_DAMPING * crate::math::sqrt_pos(k * share);
+    Some(Spring { stiffness: k, damping, stroke: n("stroke")?, crush: n("crush")?, ..*generic })
+}
+
+/// A landing leg's damping ratio on its design share of mass (E: the old
+/// catalog's test gear's ζ ≈ 0.3).
+pub const LEG_DAMPING: f64 = 0.3;
+
+/// A build's parachutes as the descent model flies them (`chute::ChuteSpec`;
+/// D146: a packed parachute is a component until deployed, then the
+/// descent model's canopy at its riser's mount): its `parachute.canopy`
+/// components by role, the drogue cluster and the main cluster (the first
+/// of each role), each canopy's fields as the type derives them (part-laws
+/// 3.8: `cd_area` and `max_load` the whole cluster's), one reefed stage when
+/// its `reef_fraction` is under 1. The mount is the main's place (craft
+/// axes), the main opens at its `deploy_height`, and the drogue's
+/// `deploy_height` (if any) is where the computer, switched to arm by
+/// itself, fires them. `None` without a main.
+pub fn chutes(b: &Built) -> Option<crate::chute::ChuteSpec> {
+    let of = |role: &str| {
+        b.parts.iter().find_map(|bp| {
+            (bp.components.iter())
+                .find(|c| c.type_id == "parachute.canopy" && text(&c.values, "role").as_deref() == Some(role))
+                .map(|c| (bp, c))
+        })
+    };
+    let canopy = |c: &crate::craft_model::build::BuiltComponent| {
+        let v = |k: &str| c.values.get(k).or_else(|| c.derived.get(k)).and_then(Value::num);
+        let reef = v("reef_fraction").unwrap_or(1.0);
+        Some(crate::chute::Canopy {
+            cd_area: v("cd_area")?,
+            diameter: v("diameter")?,
+            fill_constant: v("fill_constant")?,
+            reefing: if reef < 1.0 {
+                vec![crate::chute::Reef { cd_fraction: reef, until: v("reef_time").unwrap_or(0.0) }]
+            } else {
+                Vec::new()
+            },
+            deploy_max_q: v("deploy_max_q")?,
+            max_load: v("max_load")?,
+        })
+    };
+    let (bp, main) = of("main")?;
+    let height = |c: &crate::craft_model::build::BuiltComponent| {
+        c.values.get("deploy_height").and_then(Value::num).filter(|&h| h > 0.0)
+    };
+    let mount = main.place.map_or_else(|| bp.pose.point(DVec3::ZERO), |f| bp.pose.point(f.pos));
+    let drogue = of("drogue");
+    Some(crate::chute::ChuteSpec {
+        mount,
+        drogue: drogue.and_then(|(_, c)| canopy(c)),
+        main: canopy(main)?,
+        main_height: height(main).unwrap_or(0.0),
+        drogue_height: drogue.and_then(|(_, c)| height(c)),
+    })
 }
 
 /// A build's stage sequence until its flight software carries one (D145;

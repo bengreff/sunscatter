@@ -27,8 +27,9 @@ fn t0() -> Epoch {
 }
 
 /// The generic launcher built from the catalogue (`small-launcher`,
-/// D147); the parachute tests below stay on the old small rocket until the
-/// catalogue has a parachute type (tear-out.md 4.2).
+/// D147); the parachute tests fly the catalogue's capsule, but for the two
+/// that need a craft too heavy for its mains and a sensor switched off (the
+/// old small rocket until the data network flies).
 fn launcher() -> std::sync::Arc<sim::craft::Craft> {
     sim::craft::craft_of(&sim::craft::from_model::id("small-launcher"))
 }
@@ -229,6 +230,23 @@ fn above_the_cape(w: &World, height: f64, down: f64, mass: Option<f64>) -> Vesse
     vessel
 }
 
+/// The catalogue's crewed capsule (`craft/capsule.ron`: two drogues and
+/// three reefed mains from its `parachute.canopy` components) `height` m
+/// above Cape Canaveral falling at `down` m/s relative to the ground.
+fn capsule_above_the_cape(w: &World, height: f64, down: f64) -> Vessel {
+    let (earth, _) = earth(w);
+    let e = sim::body::earth();
+    let t = t0();
+    let deg = std::f64::consts::PI / 180.0;
+    let fixed = e.surface_point(28.6 * deg, -80.6 * deg, height);
+    let r = e.rotation.to_inertial(fixed, t).raw();
+    let v = e.rotation.omega(t).raw().cross(r) - r.normalize() * down;
+    let craft = sim::craft::craft_of(&sim::craft::from_model::id("capsule"));
+    let vessel = Vessel::coasting(w, VesselId(1), t, earth, r, v, &craft);
+    assert!(matches!(vessel.phase, Phase::Powered { .. }), "{:?}", vessel.phase);
+    vessel
+}
+
 /// Whether the vessel was destroyed: crashed whole, or broken up by its
 /// parts' loads (D103), waiting for its split.
 fn wrecked(vessel: &Vessel) -> bool {
@@ -307,96 +325,118 @@ fn a_full_craft_tears_its_mains_and_crashes_but_lands_in_debug_mode() {
     assert!(matches!(debug.phase, Phase::Landed { .. }), "{:?}", debug.phase);
 }
 
+/// The capsule's descent on its own parachutes (D146: its `parachute.canopy`
+/// components flown by the descent model): from 7.3 km at 110 m/s the
+/// drogues open under their design q, then the reefed mains at their
+/// height, each peak load under the cluster's breaking load, and it lands
+/// at about the terminal speed √(2mg/ρ·CdA) of its full mains.
 #[test]
-fn a_nominal_descent_opens_drogues_then_reefed_mains_within_their_design_loads() {
+fn the_capsule_descends_under_its_drogues_then_reefed_mains() {
     let w = world();
-    // A 5 t craft at 7.3 km (Apollo's 24,000 ft,
-    // TN D-7437) falling at 110 m/s (q ≈ 3.4 kPa, inside Apollo's 2.5 to
-    // 5.5 kPa drogue qualification range), the command given at once.
-    let mut vessel = above_the_cape(&w, 7_300.0, 110.0, Some(5_000.0));
+    let mut vessel = capsule_above_the_cape(&w, 7_300.0, 110.0);
     let controls = Controls { chute: true, sas: true, ..Default::default() };
     let weight = vessel.mass() * 9.80;
-    let (mut drogue_peak, mut main_peak, mut drogue_q, mut main_q) = (0.0f64, 0.0f64, None, None);
+    let c = vessel.craft.chute.clone();
+    let (d, m) = (c.drogue.clone().expect("drogues"), c.main.clone());
+    let terminal = (2.0 * vessel.mass() * 9.80 / (1.225 * (vessel.craft.cd_area + m.cd_area))).sqrt();
+    let (mut drogue_peak, mut main_peak, mut drogue_q, mut main_q, mut last) = (0.0f64, 0.0f64, None, None, 0.0);
     for _ in 0..200_000 {
         vessel.advance(&w, vessel.time.add_seconds(0.02), &controls, usize::MAX);
         if !matches!(vessel.phase, Phase::Powered { .. }) {
             break;
         }
+        if last == 0.0 && height(&w, &vessel) < 50.0 {
+            last = ground_speed(&w, &vessel);
+        }
         let load = chute_load(&w, &vessel);
+        let q = || {
+            let (anchor, r, v) = vessel.state(&w);
+            let air = sim::vessel::air_at(&w, &w.snapshot(vessel.time), anchor, r, v).unwrap();
+            0.5 * air.rho * air.wind.length_squared()
+        };
         match (vessel.chute.drogue, vessel.chute.main) {
             (CanopyState::Open { age, .. }, _) => {
                 drogue_peak = drogue_peak.max(load);
                 if age < 0.03 {
-                    let (anchor, r, v) = vessel.state(&w);
-                    let air = sim::vessel::air_at(&w, &w.snapshot(vessel.time), anchor, r, v).unwrap();
-                    drogue_q = Some(0.5 * air.rho * air.wind.length_squared());
+                    drogue_q = Some(q());
                 }
             }
             (_, CanopyState::Open { age, .. }) => {
                 main_peak = main_peak.max(load);
                 if age < 0.03 {
-                    let (anchor, r, v) = vessel.state(&w);
-                    let air = sim::vessel::air_at(&w, &w.snapshot(vessel.time), anchor, r, v).unwrap();
-                    main_q = Some(0.5 * air.rho * air.wind.length_squared());
+                    main_q = Some(q());
                 }
             }
             _ => {}
         }
     }
-    let c = &vessel.craft.chute;
-    let (d, m) = (c.drogue.as_ref().unwrap(), &c.main);
     println!(
-        "drogue at q {:.0} Pa, peak {:.0} kN ({:.2} g); main at q {:.0} Pa, peak {:.0} kN ({:.2} g); {:?}",
-        drogue_q.unwrap(),
+        "capsule {:.0} kg: drogues (CdA {:.1} m², break {:.0} kN) at q {:.0} Pa, peak {:.1} kN ({:.2} g); \
+         mains (CdA {:.0} m², break {:.0} kN) at q {:.0} Pa, peak {:.1} kN ({:.2} g); \
+         {last:.2} m/s at 50 m for {terminal:.2} m/s; {:?}",
+        vessel.mass(),
+        d.cd_area,
+        d.max_load / 1e3,
+        drogue_q.unwrap_or(f64::NAN),
         drogue_peak / 1e3,
         drogue_peak / weight,
-        main_q.unwrap(),
+        m.cd_area,
+        m.max_load / 1e3,
+        main_q.unwrap_or(f64::NAN),
         main_peak / 1e3,
         main_peak / weight,
         vessel.phase
     );
     assert!(matches!(vessel.phase, Phase::Landed { .. }), "{:?}", vessel.phase);
-    // Each canopy opened under its design q, and each peak between most of
-    // the weight (they decelerate the craft) and Apollo's design limit
-    // loads (2 × 17,200 lb drogues, 4 × 23,800 lb mains; TN D-7437). In g
-    // the light craft feels more than Apollo's 2.9 g main design (37,500 lb
-    // on 13,000 lb): four mains on 5 t against three on 5.9 t (the small
-    // rocket: drogue ~1.6 g, mains ~4.2 g).
     assert!(drogue_q.unwrap() < d.deploy_max_q && main_q.unwrap() < m.deploy_max_q);
-    assert!(main_q.unwrap() < drogue_q.unwrap(), "the drogue decelerated it");
-    assert!(drogue_peak < 2.0 * 76.5e3 && drogue_peak > 0.8 * weight, "{drogue_peak}");
-    assert!(main_peak < 4.0 * 105.9e3 && main_peak > weight, "{main_peak}");
-    assert!(drogue_peak < d.max_load && main_peak < m.max_load);
+    assert!(main_q.unwrap() < drogue_q.unwrap(), "the drogues decelerated it");
+    assert!(drogue_peak > 0.8 * weight && drogue_peak < d.max_load, "{drogue_peak}");
+    assert!(main_peak > weight && main_peak < m.max_load, "{main_peak}");
+    assert!((last / terminal - 1.0).abs() < 0.1, "{last} against {terminal} m/s");
 }
 
-/// Overload is physical at both canopies (D079): a drogue fired far above
-/// its design q tears, and the small rocket's slender hull then brings it
-/// to the mains' height well above their design q, so they tear as well
-/// and it hits the ground (the finned test craft's broadside drag once
-/// slowed it enough for the mains alone).
+/// Overload is physical at the drogues (D079): the capsule's, fired far
+/// above their design q, tear. Its mains then open at their height and hold:
+/// the 170 kg fixture's blunt hull alone slows it to about 50 m/s there
+/// (q ≈ 1.1 kPa, under their 1.5 kPa design), and it lands intact. (Mains
+/// torn behind a torn drogue need a craft heavy for its mains: the old small
+/// rocket's `a_full_craft_tears_its_mains…` until a capsule fixture of a
+/// real capsule's mass exists; called early by a second press here they
+/// hold too, as it sheds its speed while they fill.)
 #[test]
-fn a_drogue_fired_far_above_its_design_q_tears_and_so_do_the_mains_behind_it() {
+fn a_drogue_fired_far_above_its_design_q_tears() {
     let w = world();
-    // 350 m/s at 10 km (q ≈ 25 kPa, 4.6 × the drogue's 5.5 kPa).
-    let mut vessel = above_the_cape(&w, 10_000.0, 350.0, Some(5_000.0));
+    // 350 m/s at 10 km (q ≈ 25 kPa, three times the drogues' 8 kPa).
+    let mut vessel = capsule_above_the_cape(&w, 10_000.0, 350.0);
     let controls = Controls { chute: true, sas: true, ..Default::default() };
     vessel.advance(&w, vessel.time.add_seconds(1.0), &controls, usize::MAX);
     assert_eq!(vessel.chute.drogue, CanopyState::Failed);
-    vessel.advance(&w, vessel.time.add_seconds(1_800.0), &controls, usize::MAX);
-    assert_eq!(vessel.chute.main, CanopyState::Failed);
-    assert!(wrecked(&vessel), "{:?}", vessel.phase);
+    let mut opened = None;
+    while matches!(vessel.phase, Phase::Powered { .. }) {
+        vessel.advance(&w, vessel.time.add_seconds(0.5), &controls, usize::MAX);
+        if opened.is_none() && matches!(vessel.chute.main, CanopyState::Open { .. }) {
+            opened = Some((height(&w, &vessel), ground_speed(&w, &vessel)));
+        }
+        assert_ne!(vessel.chute.main, CanopyState::Failed);
+    }
+    let (h, v) = opened.expect("the mains opened");
+    println!("mains at {h:.0} m and {v:.1} m/s; {:?}", vessel.phase);
+    assert!(h < 3_000.0 && v < 60.0, "{h} m, {v} m/s");
+    assert!(matches!(vessel.phase, Phase::Landed { .. }) && !wrecked(&vessel), "{:?}", vessel.phase);
 }
 
+/// The capsule from 3 km on its own parachutes lands intact (its three
+/// 15 m mains on the 170 kg fixture: 2.5 m/s at sea level, under the
+/// impact limit's 8 m/s).
 #[test]
 fn a_light_craft_lands_intact_under_its_parachute() {
     let w = world();
     let controls = Controls { chute: true, sas: true, ..Default::default() };
-    // 5 t: the landing mass the chute is sized for (~7 m/s at sea level,
-    // under the gear's 8 m/s).
-    let mut vessel = above_the_cape(&w, 3_000.0, 0.0, Some(5_000.0));
+    let mut vessel = capsule_above_the_cape(&w, 3_000.0, 0.0);
     let terminal =
         (2.0 * vessel.mass() * 9.80 / (1.225 * (vessel.craft.cd_area + vessel.craft.chute.main.cd_area))).sqrt();
-    assert!(terminal > 6.0 && terminal < 7.5, "{terminal} m/s");
+    println!("the capsule's terminal speed under its mains: {terminal:.2} m/s");
+    assert!(terminal > 2.0 && terminal < 8.0, "{terminal} m/s");
     vessel.advance(&w, vessel.time.add_seconds(1_800.0), &controls, usize::MAX);
     assert!(matches!(vessel.phase, Phase::Landed { .. }), "{:?}", vessel.phase);
 }
@@ -445,7 +485,7 @@ fn falling_without_parachute_crashes() {
     let fixed = e.surface_point(0.0, 10.0 * deg, 3_000.0);
     let r = e.rotation.to_inertial(fixed, t).raw();
     let v = e.rotation.omega(t).raw().cross(r);
-    let mut vessel = Vessel::coasting(&w, VesselId(1), t, earth, r, v, &sim::craft::small::rocket());
+    let mut vessel = Vessel::coasting(&w, VesselId(1), t, earth, r, v, &launcher());
     vessel.advance(&w, t.add_seconds(600.0), &Controls::default(), usize::MAX);
     assert!(wrecked(&vessel), "{:?}", vessel.phase);
 }
@@ -525,7 +565,7 @@ fn powered_vessel_shown_at_the_clock_is_continuous() {
 #[test]
 fn landed_vessel_state_at_follows_the_rotation() {
     let w = world();
-    let ship = Vessel::landed_at(&w, VesselId(1), "Earth", 0.0, 0.0, t0(), &sim::craft::small::rocket());
+    let ship = Vessel::landed_at(&w, VesselId(1), "Earth", 0.0, 0.0, t0(), &launcher());
     let (_, r0, v0) = ship.state(&w);
     let (_, r1, _) = ship.state_at(&w, t0().add_seconds(0.01));
     assert!(((r1 - r0) - v0 * 0.01).length() < 1e-4);

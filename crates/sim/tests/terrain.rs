@@ -55,19 +55,22 @@ fn parachute_drop(w: &World, lat: f64, lon: f64, above_ground: f64) -> Vessel {
     let r = e.rotation.to_inertial(fixed, t).raw();
     let v = e.rotation.omega(t).raw().cross(r);
     let node = w.find("Earth").unwrap().node;
-    let mut ship = Vessel::coasting(w, VesselId(1), t, node, r, v, &sim::craft::small::rocket());
-    // Debug mode: at its full mass the rocket's parachute lands it
-    // faster than its impact limit (this test is about where it lands).
-    ship.set_debug(w, true);
+    // The catalogue's capsule on its own parachutes (FOUNDATION-3).
+    let mut ship = Vessel::coasting(w, VesselId(1), t, node, r, v, &capsule());
     let controls = Controls { chute: true, sas: true, ..Default::default() };
     ship.advance(w, t.add_seconds(3_600.0), &controls, usize::MAX);
     ship
 }
 
-/// The rocket standing on the ground at its loading (its height above
-/// the contact points).
+/// The catalogue's crewed capsule (`craft/capsule.ron`).
+fn capsule() -> std::sync::Arc<sim::craft::Craft> {
+    sim::craft::craft_of(&sim::craft::from_model::id("capsule"))
+}
+
+/// The capsule standing on the ground (its height above its contact
+/// points).
 fn standing(w: &World) -> Vessel {
-    Vessel::landed_at(w, VesselId(1), "Earth", 0.0, 0.0, t0(), &sim::craft::small::rocket())
+    Vessel::landed_at(w, VesselId(1), "Earth", 0.0, 0.0, t0(), &capsule())
 }
 
 fn landed_height(w: &World, ship: &Vessel) -> f64 {
@@ -81,7 +84,7 @@ fn landed_height(w: &World, ship: &Vessel) -> f64 {
 fn landing_on_a_mountain_versus_the_sea() {
     let w = plateau_world();
     let contact = standing(&w).contact_height();
-    // Resting on its gear: the feet sink m·g / 4k ≈ 12 cm on Earth.
+    // Resting on its hull: its contact points sink m·g / (n·k), millimetres.
     let resting = |ground: f64, h: f64| h < ground + contact && h > ground + contact - 0.2;
     // Plateau: comes to rest on the terrain, 3 km above the ellipsoid.
     let ship = parachute_drop(&w, 20.0, 10.0, 4_000.0);
