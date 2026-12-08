@@ -78,6 +78,14 @@ pub const ALIGN_RATE: &str = "align_rate_deg_s";
 pub const SETTLE: &str = "settle_s";
 pub const SETTLE_WAIT: &str = "settle_wait_s";
 pub const STEER_HOLD: &str = "steer_hold_s";
+pub const PERIGEE: &str = "perigee_m";
+pub const APOGEE: &str = "apogee_m";
+pub const INCLINATION: &str = "inclination_deg";
+pub const PITCH_TIME: &str = "pitch_time_s";
+pub const PITCH_ANGLE: &str = "pitch_deg";
+pub const STAGE_WAIT: &str = "stage_wait_s";
+pub const INSERTION: &str = "insertion_deg";
+pub const JETTISON: &str = "jettison_w_m2";
 
 /// One setting in a program's config menu, as the player reads it: the
 /// program's saved state.
@@ -106,6 +114,13 @@ pub enum Value {
     /// The components it switches, and those it could (the ones that draw
     /// power, `power_guard::switchable`).
     Loads { chosen: Vec<String>, offered: Vec<String> },
+    /// An orbit's height above the body's equatorial radius (m).
+    Meters(f64),
+    /// A signed angle (rad; read and set in degrees): an inclination, a
+    /// flight-path angle.
+    Degrees(f64),
+    /// A heat flux (W/m²).
+    Flux(f64),
 }
 
 /// How a number setting is shown and edited: its value in the field's unit
@@ -147,6 +162,9 @@ impl Value {
             Value::Seconds(s) => f(s, 1.0, (0.0, 1.0e7), 1.0, " s", 2),
             Value::Angle(a) => f(a.to_degrees(), 1.0, (0.01, 90.0), 0.05, "°", 2),
             Value::Rate(w) => f(w.to_degrees(), 1.0, (0.01, 90.0), 0.05, "°/s", 2),
+            Value::Meters(h) => f(h, 1.0, (0.0, 1.0e9), 1_000.0, " m", 0),
+            Value::Degrees(a) => f(a.to_degrees(), 1.0, (-180.0, 180.0), 0.05, "°", 3),
+            Value::Flux(q) => f(q, 1.0, (0.0, 1.0e6), 10.0, " W/m²", 0),
             Value::Loads { .. } => return None,
         })
     }
@@ -188,6 +206,14 @@ fn setting(key: &str, input: &Input) -> Result<Setting, String> {
         SETTLE => Setting::SettleLead(number()?),
         SETTLE_WAIT => Setting::SettleWait(number()?),
         STEER_HOLD => Setting::SteerHold(number()?),
+        PERIGEE => Setting::Perigee(number()?),
+        APOGEE => Setting::Apogee(number()?),
+        INCLINATION => Setting::Inclination(number()?.to_radians()),
+        PITCH_TIME => Setting::PitchTime(number()?),
+        PITCH_ANGLE => Setting::PitchAngle(number()?.to_radians()),
+        STAGE_WAIT => Setting::StageWait(number()?),
+        INSERTION => Setting::InsertionAngle(number()?.to_radians()),
+        JETTISON => Setting::JettisonHeating(number()?),
         LOADS => match input {
             Input::List(l) => Setting::Loads(l.clone()),
             Input::Number(_) => return Err("`loads` is a list of component ids".into()),
@@ -266,6 +292,8 @@ pub struct Inputs {
     pub notify: bool,
     pub risks: Vec<String>,
     pub now: Epoch,
+    /// The craft has engines: the ascent guidance is aboard.
+    pub engines: bool,
 }
 
 impl Inputs {
@@ -289,12 +317,16 @@ impl Inputs {
             notify: v.notify(),
             risks: v.ship_def().map_or_else(Vec::new, |d| software.watch.seen.iter().map(|r| r.text(&d)).collect()),
             now,
+            engines: v
+                .ship_def()
+                .is_some_and(|d| !d.engines.is_empty() || d.interior.as_ref().is_some_and(|i| !i.engines.is_empty())),
         })
     }
 }
 
 /// Every program aboard, in the order the screen lists them: the planned
-/// burns, the parachutes, then the installed ones.
+/// burns, the parachutes, the installed ones, then the ascent guidance on a
+/// craft with engines.
 pub fn rows(x: &Inputs) -> Vec<Row> {
     let mut burns = maneuver(x.software.maneuver, x.burn);
     burns.settings = burn_settings(&x.software.maneuver_settings);
@@ -302,7 +334,97 @@ pub fn rows(x: &Inputs) -> Vec<Row> {
     out.extend(x.chutes.as_ref().map(parachutes));
     out.extend(x.software.warp_stop.map(|p| warp_program(&p, x.computing)));
     out.extend(x.software.programs.iter().map(|p| installed(p, x.now, x.computing, &x.switchable)));
+    if x.engines {
+        out.push(ascent(&x.software));
+    }
     out
+}
+
+/// The ascent guidance (`ascent`; `systems::ascent`, D145): from liftoff
+/// to its target orbit with its settings, started by its switch (`auto`:
+/// at once) or a press; it waits on the pad for the launch (the ignition,
+/// then the clamps' release), which stays the player's.
+pub fn ascent(software: &sim::systems::ship_os::Software) -> Row {
+    use sim::systems::ascent::Phase;
+    let s = software.ascent_settings.unwrap_or_default();
+    let t = s.target;
+    let does = format!(
+        "flies from liftoff to {} × {} at {:.2}°: up, a {:.2}° pitch-over at +{:.0} s, the gravity turn, a stage every \
+         {:.0} s while nothing burns, closed-loop steering to the cutoff; a jettison (the fairing) once the air heats \
+         under {:.0} W/m²",
+        distance(t.perigee),
+        distance(t.apogee),
+        t.inclination.to_degrees(),
+        s.pitch_angle.to_degrees(),
+        s.pitch_time,
+        s.stage_wait,
+        s.jettison
+    );
+    let slot = software.ascent_slot;
+    let phase = software.ascent.as_ref().map(|p| p.phase);
+    let running = phase.is_some_and(|p| p.flying() || p == Phase::Pad);
+    let (now, tone) = match phase {
+        None => match slot.switch {
+            Switch::Auto => ("starting".to_string(), Tone::Good),
+            Switch::Press => ("not started: waits for a press".into(), Tone::Normal),
+            Switch::Off => ("off".into(), Tone::Dim),
+        },
+        Some(p) => {
+            let tone = match p {
+                Phase::Done => Tone::Good,
+                Phase::Short => Tone::Warn,
+                Phase::Manual => Tone::Normal,
+                _ => Tone::Good,
+            };
+            (ascent_label(p).to_string(), tone)
+        }
+    };
+    let press = if running {
+        Err("it is flying".to_string())
+    } else if slot.switch == Switch::Off {
+        Err(off())
+    } else if slot.switch == Switch::Auto && phase.is_none() {
+        Err("it starts by itself".into())
+    } else {
+        Ok(format!("fly to {} × {}", distance(t.perigee), distance(t.apogee)))
+    };
+    let settings = vec![
+        Param { key: PERIGEE, label: "PERIGEE", value: Value::Meters(t.perigee) },
+        Param { key: APOGEE, label: "APOGEE", value: Value::Meters(t.apogee) },
+        Param { key: INCLINATION, label: "INCLINATION", value: Value::Degrees(t.inclination) },
+        Param { key: PITCH_TIME, label: "PITCH OVER AT", value: Value::Seconds(s.pitch_time) },
+        Param { key: PITCH_ANGLE, label: "PITCH OVER BY", value: Value::Angle(s.pitch_angle) },
+        Param { key: STAGE_WAIT, label: "STAGE EVERY", value: Value::Seconds(s.stage_wait) },
+        Param { key: INSERTION, label: "INSERTION ANGLE", value: Value::Degrees(s.fpa) },
+        Param { key: JETTISON, label: "JETTISON UNDER", value: Value::Flux(s.jettison) },
+    ];
+    Row {
+        name: "ascent".into(),
+        title: "Ascent guidance".into(),
+        does,
+        switch: slot.switch,
+        now,
+        tone,
+        press,
+        settings,
+    }
+}
+
+/// What the ascent guidance is doing, in the menus' words.
+pub fn ascent_label(p: sim::systems::ascent::Phase) -> &'static str {
+    use sim::systems::ascent::Phase;
+    match p {
+        Phase::Pad => "waiting on the pad for the launch (ignition, then the clamps' release)",
+        Phase::Rise => "rising",
+        Phase::PitchOver => "pitching over",
+        Phase::Turn => "gravity turn",
+        Phase::Staging => "staging",
+        Phase::Guided => "closed-loop steering to the target",
+        Phase::TailOff => "cutting off",
+        Phase::Done => "in the target orbit",
+        Phase::Manual => "taken over by the pilot",
+        Phase::Short => "ended short (no navigation, or nothing left to burn)",
+    }
 }
 
 /// The craft's warp stops (D128: "Notifications can be switched off per

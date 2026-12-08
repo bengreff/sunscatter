@@ -87,7 +87,7 @@ pub fn progress(c: &Counts) -> String {
 
 /// Whether a command replaces the game (the loading screen follows it).
 pub fn replaces(c: &GameCommand) -> bool {
-    matches!(c, GameCommand::Restore(_) | GameCommand::Reset | GameCommand::NewFlight(_))
+    matches!(c, GameCommand::Restore(_) | GameCommand::Reset | GameCommand::NewFlight(_) | GameCommand::NewFlightAt(..))
 }
 
 /// The loading screen's state: on at start.

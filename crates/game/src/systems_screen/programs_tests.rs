@@ -174,7 +174,7 @@ fn the_falcon_9s_programs() {
     let x = Inputs::of(sim.ship(), sim.clock).expect("a craft of parts");
     let rows = rows(&x);
     let names: Vec<(&str, Switch)> = rows.iter().map(|r| (r.name.as_str(), r.switch)).collect();
-    assert_eq!(names, [("maneuver", Switch::Auto), ("chutes", Switch::Press)]);
+    assert_eq!(names, [("maneuver", Switch::Auto), ("chutes", Switch::Press), ("ascent", Switch::Press)]);
     assert_eq!(rows[0].now, "no burn planned");
     assert_eq!(rows[1].now, "stowed: arms on a press");
 }
@@ -278,7 +278,11 @@ fn one_rule_for_the_settings() {
         ("power", vec![c(PERIOD, n(600.0))], Ok(vec![Setting::Period(600.0)])),
         ("power", vec![c(LOADS, list(&["dragon.docking", "dragon.docking"]))], Err("Load manager: dragon.docking is listed twice (at 1)")),
         ("power", vec![c(LOADS, n(1.0))], Err("`loads` is a list of component ids")),
-        ("warp", vec![c(PERIOD, n(1.0))], Err("no program `warp` aboard (it has maneuver, chutes, power)")),
+        ("ascent", vec![c(PERIGEE, n(330e3)), c(APOGEE, n(685e3)), c(INCLINATION, n(9.0)), c(PITCH_ANGLE, n(3.5))], Ok(vec![Setting::Perigee(330e3), Setting::Apogee(685e3), Setting::Inclination(9f64.to_radians()), Setting::PitchAngle(3.5f64.to_radians())])),
+        ("ascent", vec![c(APOGEE, n(100e3))], Err("Ascent guidance: a perigee of 0 m or more under the apogee, not 200000 × 100000 m")),
+        ("ascent", vec![c(INSERTION, n(-2.0)), c(JETTISON, n(1_000.0))], Ok(vec![Setting::InsertionAngle((-2f64).to_radians()), Setting::JettisonHeating(1_000.0)])),
+        ("ascent", vec![c(PERIOD, n(1.0))], Err("Ascent guidance has no setting `period_s` (it has perigee_m, apogee_m, inclination_deg, pitch_time_s, pitch_deg, stage_wait_s, insertion_deg, jettison_w_m2)")),
+        ("warp", vec![c(PERIOD, n(1.0))], Err("no program `warp` aboard (it has maneuver, chutes, power, ascent)")),
     ];
     for (program, changes, want) in table {
         let got = settings_of(&x, program, &changes);
@@ -366,4 +370,39 @@ fn a_settings_field_and_text() {
     }
     let loads = Value::Loads { chosen: vec![], offered: vec!["a".into()] };
     assert_eq!((loads.field(), loads.text().as_str()), (None, "none"));
+}
+
+/// The ascent guidance's row (D126's switch with its config menu, D145):
+/// on a press by default, a press starts it with its settings; while it
+/// waits on the pad or flies there is nothing to press, and it says what it
+/// is doing; `auto` starts it by itself; off, a press is refused.
+#[test]
+fn the_ascent_guidances_row() {
+    use sim::systems::ascent::{Phase, Program, Settings, Target};
+    let mut sw = sim::systems::ship_os::Software::default();
+    let r = ascent(&sw);
+    assert_eq!(
+        (r.name.as_str(), r.switch, r.now.as_str()),
+        ("ascent", Switch::Press, "not started: waits for a press")
+    );
+    assert!(r.press.is_ok(), "{:?}", r.press);
+    let keys: Vec<&str> = r.settings.iter().map(|p| p.key).collect();
+    assert_eq!(keys, [PERIGEE, APOGEE, INCLINATION, PITCH_TIME, PITCH_ANGLE, STAGE_WAIT, INSERTION, JETTISON]);
+    let target = Target { perigee: 330e3, apogee: 685e3, inclination: 9f64.to_radians() };
+    sw.ascent_settings = Some(Settings::new(target));
+    assert_eq!(ascent(&sw).settings[1].value, Value::Meters(685e3));
+    assert_eq!(ascent(&sw).settings[2].value.text(), "9°");
+    let mut p = Program::new(Settings::new(target), sim::frame::NodeId(3), true, t0(), Default::default());
+    sw.ascent = Some(p.clone());
+    let r = ascent(&sw);
+    assert_eq!((r.now.as_str(), r.press.clone()), (ascent_label(Phase::Pad), Err("it is flying".to_string())));
+    p.phase = Phase::Done;
+    sw.ascent = Some(p);
+    assert!(ascent(&sw).press.is_ok(), "a press starts a new one");
+    sw.ascent_slot.switch = Switch::Off;
+    assert_eq!(ascent(&sw).press, Err(off()));
+    sw.ascent = None;
+    sw.ascent_slot.switch = Switch::Auto;
+    let r = ascent(&sw);
+    assert_eq!((r.now.as_str(), r.press), ("starting", Err("it starts by itself".to_string())));
 }

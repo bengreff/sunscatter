@@ -16,7 +16,8 @@ use serde_json::{json, Value};
 pub fn tools(id: &Value) -> [Tool; 3] {
     let names: Vec<&str> = programs::SWITCHES.iter().map(|s| s.2).collect();
     let program = json!({"type": "string", "description": "The program's name, as `read {programs: true}` lists \
-        them: `maneuver` (the planned burns), `chutes` (the parachutes' deploy), or an installed program's"});
+        them: `maneuver` (the planned burns), `chutes` (the parachutes' deploy), `ascent` (the ascent guidance, on a \
+        craft with engines), or an installed program's"});
     let switch = Tool {
         name: "set_switch".into(),
         description: "A ship-computer program's switch (D126; the systems screen's PROGRAMS tab, the Maneuver \
@@ -32,8 +33,9 @@ pub fn tools(id: &Value) -> [Tool; 3] {
         name: "press".into(),
         description: "Press for a ship-computer program (D126; the PROGRAMS tab's press) on a vessel (`id`, \
             default the active one): a planned burn switched to `press` flies when it wakes; the parachutes arm, \
-            or, armed, the mains open once the drogues let them (the manual deploy, the P key's function); an \
-            installed program runs once at its next epoch. Refused, with why, when a press does nothing now (as \
+            or, armed, the mains open once the drogues let them (the manual deploy, the P key's function); the \
+            ascent guidance starts with its settings (on the pad it waits for the launch: the ignition, then the \
+            clamps' release, by `stage`); an installed program runs once at its next epoch. Refused, with why, when a press does nothing now (as \
             the tab greys it out). Sent like any command (`arrives_in_s`)."
             .into(),
         input_schema: json!({"type": "object", "properties": {"id": id, "program": program},
@@ -51,7 +53,11 @@ pub fn tools(id: &Value) -> [Tool; 3] {
             done within that angle of the burn direction, turning slower than that), `settle_s` (how long they \
             settle without a level sensor, and the lead before ignition), `settle_wait_s` (how long past the \
             ignition epoch they wait for settled propellant) and `steer_hold_s` (the burn's last seconds that \
-            hold the steering's direction). Checked as the computer will check them and applied all or none; refused with \
+            hold the steering's direction); the ascent guidance's `perigee_m` and `apogee_m` (the target's heights \
+            above the equatorial radius), `inclination_deg`, `pitch_time_s` and `pitch_deg` (the pitch-over after \
+            liftoff, from the vertical), `stage_wait_s` (between stage presses), `insertion_deg` (the flight-path angle \
+            at insertion; 0 at the perigee) and `jettison_w_m2` (a fairing jettisoned once the free-molecular heating \
+            falls under it). Checked as the computer will check them and applied all or none; refused with \
             why. Sent like any command (`arrives_in_s`)."
             .into(),
         input_schema: json!({"type": "object", "properties": {"id": id, "program": program,
@@ -133,6 +139,9 @@ fn value_json(v: &programs::Value) -> (Value, &'static str) {
         V::Angle(a) => (json!(super::digits(a.to_degrees(), 3)), "°"),
         V::Rate(w) => (json!(super::digits(w.to_degrees(), 3)), "°/s"),
         V::Loads { chosen, .. } => (json!(chosen), "component ids"),
+        V::Meters(h) => (json!(h), "m above the equatorial radius"),
+        V::Degrees(a) => (json!(super::digits(a.to_degrees(), 3)), "°"),
+        V::Flux(q) => (json!(q), "W/m²"),
     }
 }
 

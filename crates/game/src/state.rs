@@ -30,18 +30,34 @@ pub const MAX_PHYSICS_WARP: usize = 3;
 pub const PAD_LAT: f64 = 28.6082;
 pub const PAD_LON: f64 = -80.66;
 
+/// The launch sites a new flight can start from (name, latitude and
+/// longitude, deg; geocentric, as the sim takes a site: physics-verification
+/// V1): the pad above (the default), and Omelek Island, Kwajalein Atoll
+/// (Falcon 1's: falcon1.md 8.1, the island's published coordinates).
+pub const SITES: [(&str, f64, f64); 2] = [("kennedy", PAD_LAT, PAD_LON), ("omelek", 9.048, 167.743)];
+
+/// The site named `name` ([`SITES`]): its latitude and longitude.
+pub fn site(name: &str) -> Option<(f64, f64)> {
+    SITES.iter().find(|s| s.0 == name).map(|s| (s.1, s.2))
+}
+
 /// The generic two-stage launcher built from the procedural catalogue
 /// (`data/craft_model/craft/small-launcher.ron`, D137) on its launch mount:
 /// the craft a game starts with (D147).
 pub const LAUNCHER: &str = "model-small-launcher+pad=s1_thrust/bottom";
 
+/// Falcon 1 Flight 4 built from the catalogue
+/// (`data/craft_model/craft/falcon1-flight4.ron`, D137) on its launch mount.
+pub const FALCON_1: &str = "model-falcon1-flight4+pad=s1_thrust/bottom";
+
 /// The craft a new flight can start with, in menu order: the launcher
 /// built from the catalogue (D147), then the Falcon 9 Crew of the old
 /// model (`data/craft`) until it is deleted (tear-out.md step F); each id
 /// with its name in the new-flight menu.
-pub const CRAFT_CHOICES: [(&str, &str); 2] = [
+pub const CRAFT_CHOICES: [(&str, &str); 3] = [
     (LAUNCHER, "Generic two-stage launcher (catalogue)"),
     ("falcon9-crew", "Falcon 9 Block 5 · Crew Dragon (old model)"),
+    (FALCON_1, "Falcon 1 Flight 4 (catalogue)"),
 ];
 
 /// The craft flown when the wanted one does not build or none exists: the
@@ -370,8 +386,14 @@ impl SimState {
     /// Replaces the active vessel with a new one of `craft` on the pad
     /// (fuelled at its loading, crew aboard; D104).
     pub fn new_flight(&mut self, craft: &Craft) {
+        self.new_flight_at(craft, (PAD_LAT, PAD_LON));
+    }
+
+    /// [`Self::new_flight`] from the pad at `site` (latitude and
+    /// longitude, deg: [`SITES`]).
+    pub fn new_flight_at(&mut self, craft: &Craft, site: (f64, f64)) {
         let id = self.vessel_ids.allocate();
-        let mut ship = Vessel::landed_at(&self.world, id, "Earth", PAD_LAT, PAD_LON, self.clock, craft);
+        let mut ship = Vessel::landed_at(&self.world, id, "Earth", site.0, site.1, self.clock, craft);
         ship.seed_fates(self.seed);
         // Its launch (D114): the save written now is what a revert loads.
         ship.launch = Some(id);

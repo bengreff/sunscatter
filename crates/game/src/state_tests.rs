@@ -134,6 +134,11 @@ fn the_startup_craft_is_the_wanted_one_else_the_first_available() {
     assert!(craft_exists(LAUNCHER) && craft_exists("model-small-launcher") && craft_exists("falcon9-crew"));
     assert!(!craft_exists("no-such-craft") && !craft_exists("model-no-such-craft") && !craft_exists("model-"));
     assert!(sim::craft::registry::definition(&sim::craft::CraftId(LAUNCHER.into())).is_ok(), "the launcher builds");
+    assert!(craft_exists(FALCON_1), "Falcon 1 is a choice");
+    // The launch sites: the default pad, and Falcon 1's island.
+    assert_eq!(site("kennedy"), Some((PAD_LAT, PAD_LON)));
+    assert_eq!(site("omelek"), Some((9.048, 167.743)));
+    assert_eq!(site("nowhere"), None);
 }
 
 /// A new flight puts a new vessel of the chosen craft on the pad, fuelled at

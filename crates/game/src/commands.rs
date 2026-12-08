@@ -46,6 +46,8 @@ pub enum GameCommand {
     /// A new flight: the active vessel replaced by a new craft `.0` (a
     /// directory under `data/craft`) on the pad.
     NewFlight(String),
+    /// A new flight of a craft from a named launch site (`state::SITES`).
+    NewFlightAt(String, String),
     /// Debug mode (D064) on every vessel: infinite propellant, no
     /// overheating, infinite impact tolerance.
     SetDebug(bool),
@@ -248,6 +250,11 @@ pub fn apply(
             }
             GameCommand::NewFlight(craft) => {
                 sim.new_flight(&crate::state::craft_or_fallback(craft));
+                rig.focus = Focus::Ship;
+            }
+            GameCommand::NewFlightAt(craft, site) => {
+                let at = crate::state::site(site).unwrap_or((crate::state::PAD_LAT, crate::state::PAD_LON));
+                sim.new_flight_at(&crate::state::craft_or_fallback(craft), at);
                 rig.focus = Focus::Ship;
             }
             GameCommand::Ship { vessel, .. }

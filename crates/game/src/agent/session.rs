@@ -221,9 +221,10 @@ pub fn tools(dev: bool) -> Vec<Tool> {
         ),
         t(
             "new_flight",
-            "A new flight: the active vessel replaced by a new craft on the pad (`craft`: a directory under \
-             data/craft, e.g. falcon9-crew).",
-            schema(json!({"craft": {"type": "string"}}), &["craft"]),
+            "A new flight: the active vessel replaced by a new craft on the pad (`craft`: a craft of the new \
+             flight menu, e.g. model-falcon1-flight4+pad=s1_thrust/bottom, or a directory under data/craft, e.g. \
+             falcon9-crew), at a launch `site` (kennedy, the default, or omelek).",
+            schema(json!({"craft": {"type": "string"}, "site": {"type": "string"}}), &["craft"]),
         ),
         t(
             "save_game",
@@ -1075,8 +1076,13 @@ fn start(
                     crate::state::craft_choices(crate::state::craft_exists).iter().map(|c| c.0).collect();
                 return done(call, Err(format!("no craft `{craft}` (choices: {})", choices.join(", "))));
             }
-            game.write(GameCommand::NewFlight(craft.clone()));
-            done(call, Ok(json!({"craft": craft, "requested": true})))
+            let site = args.get("site").and_then(Value::as_str).unwrap_or(crate::state::SITES[0].0).to_string();
+            if crate::state::site(&site).is_none() {
+                let names: Vec<&str> = crate::state::SITES.iter().map(|s| s.0).collect();
+                return done(call, Err(format!("no site `{site}` (sites: {})", names.join(", "))));
+            }
+            game.write(GameCommand::NewFlightAt(craft.clone(), site.clone()));
+            done(call, Ok(json!({"craft": craft, "site": site, "requested": true})))
         }
         "save_game" | "load_game" => {
             let Some(name) = args.get("name").and_then(Value::as_str).and_then(crate::saves::sanitize) else {

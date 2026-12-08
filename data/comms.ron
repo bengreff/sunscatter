@@ -46,6 +46,15 @@
         // Ascension Island, far downrange (orbit insertion and first pass).
         (name: "Ascension", body: "Earth", lat_deg: -7.9069, lon_deg: -14.4025, height_m: 150.0,
          kind: GroundStation, antenna: Some((gain_dbi: 55.0, power_w: 2000.0)), min_elevation_deg: Some(0.5)),
+        // Omelek Island, Kwajalein Atoll: Falcon 1's pad (falcon1.md 8.1),
+        // wired, with the pad's own radio as the Kennedy pad's.
+        (name: "Omelek pad", body: "Earth", lat_deg: 9.048, lon_deg: 167.743, height_m: 0.0,
+         kind: LaunchSite, antenna: Some((gain_dbi: 3.0, power_w: 10.0)), min_elevation_deg: Some(0.5)),
+        // The Reagan Test Site's telemetry at Kwajalein (Falcon 1 Flight 4
+        // was heard there to T+618 s, falcon1.md 8.2); its dishes taken as
+        // the Eastern Range's (E).
+        (name: "Kwajalein", body: "Earth", lat_deg: 8.7207, lon_deg: 167.7317, height_m: 5.0,
+         kind: GroundStation, antenna: Some((gain_dbi: 55.0, power_w: 2000.0)), min_elevation_deg: Some(0.5)),
         // Deep Space Network complexes: 70 m dishes, ~74 dBi at X band, 20 kW;
         // tracked above 6 deg (DSN 810-005).
         (name: "Goldstone", body: "Earth", lat_deg: 35.4267, lon_deg: -116.8900, height_m: 1000.0,
