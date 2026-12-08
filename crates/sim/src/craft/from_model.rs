@@ -19,11 +19,12 @@
 //!   calibration factor) spread as a shell over its own primitives.
 //!   `max_load` is infinite: only the joint loads judge a build (one rule,
 //!   exterior-physics-audit.md gap 9).
-//! * **Joints**: one [`JointDef`] per built joint: its ring's radius, its
+//! * **Joints**: one [`JointDef`] per built joint of the tree (a joint
+//!   closing a loop is not flown: [`loops`]): its ring's radius, its
 //!   centre and normal from the parent's surface frame, its allowable line
-//!   load the weaker side's wall (thickness × its material's ultimate at
-//!   room temperature; a side with no wall data is not counted, none at
-//!   all: unrated). Bolted, unless separation components sit on it.
+//!   load the weaker side's wall where it meets the ring (thickness × its
+//!   material's ultimate at room temperature; a side with no wall data is
+//!   not counted, none at all: unrated). Bolted, unless separation components sit on it.
 //! * **Separation by components** (ruling 22, craft-data-model.md §5.4): a
 //!   component in a slot on a joint's surface (`Region::Face`) is a
 //!   separation component of that joint. One with an `energy` value (J) is a
@@ -53,7 +54,7 @@ use super::place::Pose;
 use super::ship::{ComponentDef, JointDef, PartInfo, ShipDef};
 use super::CraftId;
 use crate::catalog::{Wall, ROOM_K};
-use crate::craft_model::build::{build, Built};
+use crate::craft_model::build::{build, Built, BuiltPart};
 use crate::craft_model::load::{load_craft, Library};
 use crate::craft_model::mount::Mount;
 use crate::craft_model::network::Owner as NetOwner;
@@ -112,12 +113,6 @@ pub fn craft_def(b: &Built, lib: &Library) -> Result<CraftDef, Vec<String>> {
         }
         if !b.primitive_part.contains(&(i as u32)) {
             errors.push(format!("part {:?}: no shape to fly", p.id));
-        }
-    }
-    for (j, joint) in b.joints.iter().enumerate() {
-        if !joint_of.contains(&Some(j)) {
-            let (a, c) = (&b.parts[joint.a.0 as usize].id, &b.parts[joint.b.0 as usize].id);
-            errors.push(format!("joint {a:?}-{c:?}: closes a loop (a flying craft is a tree of joints)"));
         }
     }
     if !errors.is_empty() {
@@ -197,6 +192,15 @@ pub fn craft_def(b: &Built, lib: &Library) -> Result<CraftDef, Vec<String>> {
     Ok(CraftDef { spec, geometry, parts, ship: Some(Arc::new(ship)) })
 }
 
+/// The built joints that close a loop (a fairing's seam between two halves
+/// each on the adapter): not flown. Today's structure is a tree (D103's
+/// loads are exact for a rigid tree), so such a joint carries no load, and
+/// its releases and pushers do nothing yet (exterior-physics-audit.md gap 6).
+pub fn loops(b: &Built) -> Vec<usize> {
+    let (_, joint_of) = tree(b);
+    (0..b.joints.len()).filter(|j| !joint_of.contains(&Some(*j))).collect()
+}
+
 /// Each part's parent and the joint to it, by a breadth-first walk of the
 /// joints from the first part (the joints in their order at each part).
 fn tree(b: &Built) -> (Vec<Option<u32>>, Vec<Option<usize>>) {
@@ -233,7 +237,7 @@ fn joint(b: &Built, j: usize, parent: u32, child: u32) -> Option<JointDef> {
         Mount::Ring { diameter, .. } | Mount::PartialRing { diameter, .. } => diameter / 2.0,
         _ => 0.0,
     };
-    let (pa, ca) = (wall_allowable(&p.values), wall_allowable(&b.parts[child as usize].values));
+    let (pa, ca) = (wall_allowable(p), wall_allowable(&b.parts[child as usize]));
     Some(JointDef {
         name: format!("{}|{}", p.id, b.parts[child as usize].id),
         parent,
@@ -299,10 +303,16 @@ pub fn piece_elements(b: &Built, parts: &[u32]) -> Vec<(Domain, u32)> {
     out
 }
 
-/// The line load (N/m) a part's wall carries at room temperature: its
-/// `wall` thickness of its `material` (zero without them).
-fn wall_allowable(values: &Params) -> f64 {
-    let (Some(thickness), Some(material)) = (values.get("wall").and_then(Value::num), text(values, "material")) else {
+/// The line load (N/m) a part's wall carries at a ring joint at room
+/// temperature: the thickness of the wall that meets the ring (a
+/// propellant tank's skirt, a shell's wall, as its shape derived them; else
+/// the part's `wall` value) of its `material`. Zero without them (a
+/// sandwich fairing, a mass simulator: unrated, never breaks).
+fn wall_allowable(p: &BuiltPart) -> f64 {
+    let derived = |n: &str| p.shape.derived.get(n).and_then(Value::num);
+    let thickness = (derived("skirt_wall").or_else(|| derived("wall")).or_else(|| derived("barrel_wall")))
+        .or_else(|| p.values.get("wall").and_then(Value::num));
+    let (Some(thickness), Some(material)) = (thickness, text(&p.values, "material")) else {
         return 0.0;
     };
     Wall::Solid { material, thickness }.allowable(crate::materials::materials(), ROOM_K).unwrap_or(0.0)
