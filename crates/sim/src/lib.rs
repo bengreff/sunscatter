@@ -31,6 +31,7 @@ pub mod landing;
 pub mod light;
 pub mod materials;
 pub mod math;
+pub mod net;
 pub mod props;
 pub mod proximity;
 pub mod relativity;
