@@ -9,7 +9,9 @@
 //! equals single pass.
 //!
 //! * **Pieces** ([`SplitPlan`]): the connected groups of parts once the
-//!   attachments crossing the split are cut ([`crate::craft::parts::components`]);
+//!   attachments crossing the split are cut, joined across the ties that
+//!   hold (a loop's joints, a fairing's seam, until its releases fire:
+//!   [`crate::craft::parts::components`]);
 //!   a destroyed part ([`Breakup`]) is a piece of its own, a wreck. The
 //!   vessel keeps the group holding its lowest control part (else the
 //!   heaviest); the others become new vessels. Each piece's craft is a
@@ -119,14 +121,16 @@ impl Vessel {
             .filter(|&i| parts[i].parent.is_some_and(|up| out(i) != out(up as usize)))
             .map(|i| i as u32)
             .collect();
-        self.pieces_of(&cut, &[])
+        let ties = self.held_ties(self.craft.design());
+        let ties: Vec<(u32, u32)> = ties.into_iter().filter(|&(a, b)| out(a as usize) == out(b as usize)).collect();
+        self.pieces_of(&cut, &[], &ties)
     }
 
     /// The pieces of detaching the parts `parts` (indices into the craft's
     /// parts) from their parents: each leaves with what hangs from it (a
     /// decoupler's separation).
     pub fn plan_detach(&self, parts: &[u32]) -> SplitPlan {
-        self.pieces_of(parts, &[])
+        self.pieces_of(parts, &[], &self.held_ties(self.craft.design()))
     }
 
     /// The pieces of the pending breakup, if any.
@@ -134,20 +138,21 @@ impl Vessel {
         let b = self.breakup.as_ref()?;
         let mut torn: Vec<u32> = b.torn.iter().map(|t| t.0).collect();
         torn.extend(&b.separated);
-        Some(self.pieces_of(&torn, &b.destroyed))
+        Some(self.pieces_of(&torn, &b.destroyed, &self.held_ties(self.craft.design())))
     }
 
     /// The pieces after cutting the parts in `cut` from their parents and
-    /// destroying those in `destroyed`: the intact groups (the vessel's
+    /// destroying those in `destroyed`, joined across the `ties` that hold
+    /// (pairs of part indices, [`Self::held_ties`]): the intact groups (the vessel's
     /// first: never the pad's mount while vehicle is left; its lowest
     /// control part's, else the heaviest), then each
     /// destroyed part alone. With no intact group left, the vessel keeps
     /// the first wreck.
-    fn pieces_of(&self, cut: &[u32], destroyed: &[(u32, Destruction)]) -> SplitPlan {
+    fn pieces_of(&self, cut: &[u32], destroyed: &[(u32, Destruction)], ties: &[(u32, u32)]) -> SplitPlan {
         let design = self.craft.design().clone();
         let parts = &design.parts;
         let removed: Vec<u32> = destroyed.iter().map(|d| d.0).collect();
-        let mut intact = components(parts, cut, &removed);
+        let mut intact = components(parts, cut, &removed, ties);
         let mass = |g: &[u32]| g.iter().map(|&p| parts[p as usize].dry_mass).sum::<f64>();
         let control = |g: &[u32]| g.iter().copied().find(|&p| parts[p as usize].control);
         // The pad's mount (ground, not vehicle) is never the vessel's piece
@@ -180,6 +185,17 @@ impl Vessel {
         }
         let ids = intact.iter().map(|g| self.piece_id(&design, g)).collect();
         SplitPlan { pieces: intact, ids, destroyed: causes }
+    }
+
+    /// The ties (a loop's joints, `JointDef::tie`) that hold now, as pairs
+    /// of part indices of `design`: a split's pieces join across them.
+    fn held_ties(&self, design: &CraftDesign) -> Vec<(u32, u32)> {
+        let Some((def, state)) = self.ship_parts() else { return Vec::new() };
+        let index = |id: u32| design.parts.iter().position(|p| p.id == id).map(|i| i as u32);
+        (def.joints.iter().zip(&state.joints))
+            .filter(|(d, s)| d.tie && s.intact)
+            .filter_map(|(d, _)| Some((index(d.parent)?, index(d.child)?)))
+            .collect()
     }
 
     /// The craft id of the piece made of `parts` (indices into the parts),
@@ -228,6 +244,15 @@ impl Vessel {
             let text = "Clamps: release disarmed by the separation; clamps held".to_string();
             crate::systems::ship_os::commit::disarm(state, self.time, text, true);
         }
+        // The ties that let go (their releases fired, now or earlier): each
+        // pushes if this split parts its two sides.
+        let untied: Vec<usize> = self.ship_parts().map_or_else(Vec::new, |(def, state)| {
+            (def.joints.iter().zip(&state.joints))
+                .enumerate()
+                .filter(|(_, (d, s))| d.tie && !s.intact)
+                .map(|x| x.0)
+                .collect()
+        });
         let cut = Cut { old: &old, at: (anchor, r, v) };
         let mut crew = self.crew;
         let mut pieces: Vec<Vessel> = Vec::new();
@@ -260,7 +285,7 @@ impl Vessel {
         }
         if !reconfigure {
             let separated = pending.map_or_else(Vec::new, |b| b.separated);
-            push_apart(&mut pieces, &old, &separated, q);
+            push_apart(&mut pieces, &old, &separated, &untied, q);
             // Pieces of one split overlap where they parted (an engine in
             // the interstage it leaves): no contact between them until clear.
             let all: Vec<VesselId> = pieces.iter().map(|p| p.id).collect();
@@ -381,22 +406,24 @@ struct Cut<'a> {
 }
 
 /// Each separation system that fired (the joints of the `separated` parts,
-/// indices into the craft `old`'s parts) pushes the pieces apart at the
-/// joint's centre along its normal, equal and opposite (momentum exact):
+/// indices into the craft `old`'s parts, and the `untied` ties, indices
+/// into its joints, whose sides this split parts) pushes the pieces apart
+/// at the joint's centre along its normal, equal and opposite (momentum exact):
 /// the joint's fixed impulse (the old catalog's) plus its pushers' stored
 /// energy given to the two pieces as they are now ([`separation_impulse`]).
 /// A push off a piece's centre of mass also turns it (tip-off): each piece
 /// takes the angular impulse of the push about its own centre of mass, so
 /// the angular momentum of the whole is kept.
-fn push_apart(pieces: &mut [Vessel], old: &CraftDesign, separated: &[u32], q: glam::DQuat) {
+fn push_apart(pieces: &mut [Vessel], old: &CraftDesign, separated: &[u32], untied: &[usize], q: glam::DQuat) {
     let Some(ship) = &old.ship else { return };
     let holder =
         |pieces: &[Vessel], id: u32| pieces.iter().position(|p| p.craft.design().parts.iter().any(|x| x.id == id));
-    for &c in separated {
-        let child = old.parts[c as usize].id;
-        let Some(joint) = ship.joints.iter().find(|j| j.child == child) else { continue };
+    let cut = (separated.iter())
+        .filter_map(|&c| ship.joints.iter().find(|j| j.child == old.parts[c as usize].id && !j.tie))
+        .chain(untied.iter().filter_map(|&j| ship.joints.get(j)));
+    for joint in cut {
         let JointKind::Separation { impulse, .. } = joint.kind else { continue };
-        let (Some(a), Some(b)) = (holder(pieces, joint.parent), holder(pieces, child)) else { continue };
+        let (Some(a), Some(b)) = (holder(pieces, joint.parent), holder(pieces, joint.child)) else { continue };
         if a == b {
             continue;
         }

@@ -413,7 +413,10 @@ impl Vessel {
             })
             .collect();
         let moved = self.deployed_parts() != self.craft.id.deployed();
-        if separated.is_empty() && torn.is_empty() && failed.is_empty() && !moved {
+        // A tie that let go may part the craft (its plan joins across the
+        // ties still held).
+        let untied = effects.contains(&Effect::Untie);
+        if separated.is_empty() && torn.is_empty() && failed.is_empty() && !moved && !untied {
             return;
         }
         let epoch = self.time;

@@ -190,6 +190,14 @@ pub struct JointDef {
     /// 22). Empty: a separation system of the old catalog, which always fires.
     #[serde(default)]
     pub releases: Vec<u32>,
+    /// A tie: a joint that closes a loop of the structure (a fairing's
+    /// seam between two halves each on the adapter). It holds its two parts
+    /// in one piece until its releases fire (a split's pieces join across
+    /// it), and carries no load: the tree of the other joints carries every
+    /// load (D103's exact pass; a seam's own load per metre comes with its
+    /// kind, D146). `parent` and `child` are its two sides, not a tree link.
+    #[serde(default)]
+    pub tie: bool,
 }
 
 /// A plumbing line.

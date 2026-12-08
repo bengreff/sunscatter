@@ -54,14 +54,17 @@ fn the_flying_craft_carries_the_builds_mass_properties() {
     assert!(i.z_axis.z < i.x_axis.x, "a slender stack");
 }
 
-/// A joint closing a loop is not flown; a part with no shape does not
-/// fly; a `model-` id that names no file says so.
+/// A joint closing a loop is flown as a tie (no load, it holds its two
+/// parts in one piece); a part with no shape does not fly; a `model-` id
+/// that names no file says so.
 #[test]
 fn what_cannot_fly_is_refused() {
     let (mut b, lib) = built("small").unwrap();
     b.joints.push(b.joints[0].clone());
     assert_eq!(loops(&b), [1], "the second joint closes a loop");
-    assert_eq!(craft_def(&b, &lib).unwrap().ship.unwrap().joints.len(), 1, "not flown");
+    let joints = craft_def(&b, &lib).unwrap().ship.unwrap().joints.clone();
+    assert_eq!(joints.iter().map(|j| j.tie).collect::<Vec<_>>(), [false, true], "the tree's, then the tie");
+    assert_eq!((joints[1].parent, joints[1].child), (0, 1));
     let (mut b, lib) = built("small").unwrap();
     b.primitive_part.iter_mut().for_each(|p| *p = 0);
     let e = craft_def(&b, &lib).unwrap_err();

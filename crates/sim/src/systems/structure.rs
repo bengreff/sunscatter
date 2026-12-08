@@ -607,7 +607,8 @@ pub fn step(def: &ShipDef, state: &mut ShipState, b: &Bodies, m: &Motion, at: Ep
     let mut effects = Vec::new();
     for (j, d) in def.joints.iter().enumerate() {
         let (Some(c), Some(_)) = (index(d.child), index(d.parent)) else { continue };
-        if d.kind == JointKind::HoldDown || ground(d.child) || ground(d.parent) || !state.joints[j].intact {
+        // A tie (a loop's joint) carries no load: the tree carries them all.
+        if d.kind == JointKind::HoldDown || d.tie || ground(d.child) || ground(d.parent) || !state.joints[j].intact {
             continue;
         }
         let (force, about_origin) = loads[c];

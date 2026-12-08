@@ -21,8 +21,8 @@
 //!   calibration factor) spread as a shell over its own primitives.
 //!   `max_load` is infinite: only the joint loads judge a build (one rule,
 //!   exterior-physics-audit.md gap 9).
-//! * **Joints**: one [`JointDef`] per built joint of the tree (a joint
-//!   closing a loop is not flown: [`loops`]): its ring's radius, its
+//! * **Joints**: one [`JointDef`] per built joint (a joint closing a loop
+//!   is a tie: [`loops`]): its ring's radius, its
 //!   centre and normal from the parent's surface frame, its allowable line
 //!   load the weaker side's wall where it meets the ring (thickness × its
 //!   material's ultimate at room temperature; a side with no wall data is
@@ -191,6 +191,7 @@ pub fn with_pad(b: &Built, mut def: CraftDef, part: &str, surface: &str) -> Resu
         pos: c,
         energy: 0.0,
         releases: Vec::new(),
+        tie: false,
     });
     def.ship = Some(Arc::new(ship));
     Ok(def)
@@ -281,15 +282,16 @@ pub fn craft_def(b: &Built, lib: &Library) -> Result<CraftDef, Vec<String>> {
             failures: Vec::new(),
         })
         .collect();
-    let mut joints: Vec<JointDef> =
-        (0..n).filter_map(|i| joint_of[i].map(|j| joint(b, j, parent[i]?, i as u32))).flatten().collect();
-    // Each tree joint's separation components, numbered in joint order.
-    let mut components = Vec::new();
-    for (i, &j) in joint_of.iter().enumerate() {
-        let Some(j) = j else { continue };
-        let Some(def) = joints.iter_mut().find(|d| d.child == i as u32) else { continue };
-        let on = separation_components(b, lib, j);
-        for &(part, c) in &on {
+    // The tree's joints in part order, then the ties (the joints closing a
+    // loop, [`loops`]), each with its separation components, numbered in
+    // joint order.
+    let tree_joints = (0..n).filter_map(|i| Some((joint_of[i]?, parent[i]?, i as u32, false)));
+    let ties = loops(b).into_iter().map(|j| (j, b.joints[j].a.0, b.joints[j].b.0, true));
+    let (mut joints, mut components) = (Vec::new(), Vec::new());
+    for (j, parent, child, tie) in tree_joints.chain(ties).collect::<Vec<_>>() {
+        let Some(mut def) = joint(b, j, parent, child) else { continue };
+        def.tie = tie;
+        for (part, c) in separation_components(b, lib, j) {
             let bc = &b.parts[part as usize].components[c];
             let energy = bc.values.get("energy").and_then(Value::num);
             def.energy += energy.unwrap_or(0.0);
@@ -315,6 +317,7 @@ pub fn craft_def(b: &Built, lib: &Library) -> Result<CraftDef, Vec<String>> {
         if !def.releases.is_empty() {
             def.kind = JointKind::Separation { system: SeparationSystem::Pyrotechnic, impulse: 0.0, strength: 1.0 };
         }
+        joints.push(def);
     }
     let ship = ShipDef { name: b.name.clone(), parts: infos, components, joints, ..Default::default() };
     let geometry = GeometryFile { skin: super::file::DEFAULT_SKIN, primitives: b.primitives.clone() };
@@ -324,9 +327,10 @@ pub fn craft_def(b: &Built, lib: &Library) -> Result<CraftDef, Vec<String>> {
 }
 
 /// The built joints that close a loop (a fairing's seam between two halves
-/// each on the adapter): not flown. Today's structure is a tree (D103's
-/// loads are exact for a rigid tree), so such a joint carries no load, and
-/// its releases and pushers do nothing yet (exterior-physics-audit.md gap 6).
+/// each on the adapter): flown as ties ([`JointDef::tie`]). The structure's
+/// loads are a tree's (D103's exact pass), so a tie carries no load; it
+/// holds its two parts in one piece until its releases fire, and its
+/// pushers part them then (exterior-physics-audit.md gap 6).
 pub fn loops(b: &Built) -> Vec<usize> {
     let (_, joint_of) = tree(b);
     (0..b.joints.len()).filter(|j| !joint_of.contains(&Some(*j))).collect()
@@ -381,6 +385,7 @@ fn joint(b: &Built, j: usize, parent: u32, child: u32) -> Option<JointDef> {
         pos: p.pose.point(surface.frame.pos),
         energy: 0.0,
         releases: Vec::new(),
+        tie: false,
     })
 }
 

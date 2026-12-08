@@ -136,8 +136,8 @@ fn a_build_splits_into_pieces_of_itself() {
 /// PARTS's generic two-stage launcher (`data/craft_model/craft/small-launcher.ron`)
 /// bridges and flies: its interstage and payload adapter are separation
 /// systems (a release and springs each), its fairing's seam closes a loop
-/// and is not flown (audit gap 6); dropped from 10 km it falls live through
-/// the air, intact.
+/// and flies as a tie with its release and springs (audit gap 6); dropped
+/// from 10 km it falls live through the air, intact.
 #[test]
 fn the_generic_launcher_bridges_and_falls_through_the_air() {
     let w = world();
@@ -148,7 +148,11 @@ fn the_generic_launcher_bridges_and_falls_through_the_air() {
         .map(|j| j.name.as_str())
         .collect();
     println!("{} parts, {:.0} kg dry; separation systems {separable:?}", craft.parts.len(), craft.mass.dry().mass);
-    assert_eq!(separable, ["interstage|s2_thrust", "adapter|payload"]);
+    assert_eq!(separable, ["interstage|s2_thrust", "adapter|payload", "fairing_a|fairing_b"]);
+    assert_eq!(
+        def.joints.iter().filter(|j| j.tie).map(|j| j.name.as_str()).collect::<Vec<_>>(),
+        ["fairing_a|fairing_b"]
+    );
     assert!(def.joints.iter().all(|j| j.energy == 0.0 || !j.releases.is_empty()));
     let (b, _) = from_model::built("small-launcher").unwrap();
     assert_eq!(from_model::loops(&b).len(), 1, "the fairing's seam");

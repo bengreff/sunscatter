@@ -222,9 +222,11 @@ pub fn aggregate(spec: &mut CraftFile, parts: &[Part]) {
 
 /// The connected groups of parts once the attachments of `cut` (part
 /// indices: each loses the link to its parent) are broken and the parts
-/// of `removed` are taken out (all their links): each group sorted, the
-/// groups ordered by their lowest part.
-pub fn components(parts: &[Part], cut: &[u32], removed: &[u32]) -> Vec<Vec<u32>> {
+/// of `removed` are taken out (all their links), with the `ties` that hold
+/// (pairs of part indices: a loop's joints, `ShipDef`'s `JointDef::tie`)
+/// joining their two parts: each group sorted, the groups ordered by their
+/// lowest part.
+pub fn components(parts: &[Part], cut: &[u32], removed: &[u32], ties: &[(u32, u32)]) -> Vec<Vec<u32>> {
     let n = parts.len();
     // Union-find over the attachments that hold.
     let mut root: Vec<u32> = (0..n as u32).collect();
@@ -236,10 +238,12 @@ pub fn components(parts: &[Part], cut: &[u32], removed: &[u32]) -> Vec<Vec<u32>>
         i
     }
     let gone = |i: u32| removed.contains(&i);
-    for (i, p) in parts.iter().enumerate() {
-        let i = i as u32;
-        let Some(up) = p.parent else { continue };
-        if gone(i) || gone(up) || cut.contains(&i) {
+    let links = (parts.iter().enumerate())
+        .filter_map(|(i, p)| Some((i as u32, p.parent?)))
+        .filter(|(i, _)| !cut.contains(i))
+        .chain(ties.iter().copied().filter(|&(a, b)| (a as usize) < n && (b as usize) < n));
+    for (i, up) in links {
+        if gone(i) || gone(up) {
             continue;
         }
         let (a, b) = (find(&mut root, i), find(&mut root, up));
@@ -294,7 +298,20 @@ mod tests {
             (&[0], &[], vec![vec![0, 1, 2, 3, 4, 5, 6]]),
         ];
         for (cut, removed, want) in cases {
-            assert_eq!(components(&parts, cut, removed), want, "cut {cut:?} removed {removed:?}");
+            assert_eq!(components(&parts, cut, removed, &[]), want, "cut {cut:?} removed {removed:?}");
+        }
+        // Ties hold across cuts (a fairing's seam: 3 and 4 both cut from
+        // 1, tied to each other), and a removed part's ties go with it.
+        // (cut, removed, ties, groups)
+        type Tied<'a> = (&'a [u32], &'a [u32], &'a [(u32, u32)], Vec<Vec<u32>>);
+        let tied: [Tied; 4] = [
+            (&[3, 4], &[], &[(3, 4)], vec![vec![0, 1, 2, 5, 6], vec![3, 4]]),
+            (&[3, 4], &[], &[], vec![vec![0, 1, 2, 5, 6], vec![3], vec![4]]),
+            (&[1], &[], &[(4, 5)], vec![vec![0, 1, 2, 3, 4, 5, 6]]),
+            (&[3], &[4], &[(3, 4)], vec![vec![0, 1, 2, 5, 6], vec![3]]),
+        ];
+        for (cut, removed, ties, want) in tied {
+            assert_eq!(components(&parts, cut, removed, ties), want, "cut {cut:?} removed {removed:?} ties {ties:?}");
         }
     }
 

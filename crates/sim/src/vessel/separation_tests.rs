@@ -155,3 +155,137 @@ fn a_joint_without_a_release_does_not_part() {
     assert!(e.contains("no separation system"), "{e}");
     assert!(x.plan_breakup().is_none());
 }
+
+/// PARTS's generic launcher with a release on each fairing half's base
+/// (a slot on its `base` face: the catalogue's half has its release and
+/// pushers on the seam only, and a bolted base cannot let go), registered
+/// under its own id so its pieces rebuild.
+fn launcher_with_base_releases() -> Arc<Craft> {
+    let (mut b, mut lib) = from_model::built("small-launcher").unwrap();
+    let half = b.part("fairing_a").unwrap() as usize;
+    let ty = lib.parts.get_mut(&b.parts[half].type_id).unwrap();
+    ty.slots.push(SlotSpec {
+        name: "base_release".into(),
+        fits: vec!["release.*".into()],
+        region: Region::Face("base".into()),
+        min: 0,
+        max: 1,
+    });
+    let like = (b.parts[half].components.iter()).find(|c| c.type_id.starts_with("release.")).unwrap().clone();
+    for id in ["fairing_a", "fairing_b"] {
+        let p = b.part(id).unwrap() as usize;
+        let mut c = like.clone();
+        (c.name, c.slot) = ("base_bolts".into(), "base_release".into());
+        b.parts[p].components.push(c);
+    }
+    let def = from_model::craft_def(&b, &lib).unwrap();
+    let id = CraftId("test-launcher-base-releases".into());
+    registry::register(&id, def);
+    craft_of(&id)
+}
+
+/// `v` as a contact body about `origin` (a position on `v`'s anchor).
+fn body<'a>(w: &World, v: &Vessel, hull: &'a crate::proximity::Hull, origin: DVec3) -> crate::proximity::Body<'a> {
+    let (_, r, vel) = v.state(w);
+    let m = v.mass_props();
+    crate::proximity::Body {
+        hull,
+        r: r - origin,
+        v: vel,
+        q: v.attitude.q,
+        omega: v.attitude.omega,
+        com: m.com,
+        mass: m.mass,
+        inertia: m.inertia,
+    }
+}
+
+/// Loop joints as ties (exterior-physics-audit.md gap 6): the fairing's
+/// seam closes a loop (each half stands on the adapter), so the bridge
+/// flies it as a tie that holds the halves together until its release
+/// fires. Firing the seam alone parts nothing (the bases hold); firing the
+/// bases alone lets the fairing go whole; firing both parts the halves at
+/// √(2E/μ) from the seam's springs (four of 100 J), and each half, whose
+/// solids start around the payload, clears the stage within seconds and
+/// never touches it again.
+#[test]
+fn a_fairings_seam_holds_the_halves_until_its_release_fires() {
+    let w = world();
+    let craft = launcher_with_base_releases();
+    let def = craft.ship.clone().unwrap();
+    let seam = def.joint_named("fairing_a|fairing_b").expect("the seam is flown");
+    let tie = &def.joints[seam];
+    assert!(tie.tie && tie.releases.len() == 1, "{tie:?}");
+    assert_eq!(tie.energy, 400.0, "two springs of 100 J on each half");
+    for base in ["adapter|fairing_a", "adapter|fairing_b"] {
+        let j = &def.joints[def.joint_named(base).unwrap()];
+        assert!(!j.tie && j.releases.len() == 1 && j.energy == 0.0, "{j:?}");
+    }
+    let mut ids = VesselIds::default();
+    ids.allocate();
+    // The bases alone: the fairing leaves whole, held at its seam.
+    let mut x = in_orbit(&w, &craft);
+    for base in ["adapter|fairing_a", "adapter|fairing_b"] {
+        x.command(&w, &ShipCommand::Separate(base.into())).unwrap();
+    }
+    let plan = x.plan_breakup().unwrap();
+    let names = |v: &Vessel| v.craft.design().parts.iter().map(|p| p.name.clone()).collect::<Vec<_>>();
+    let fairing = x.split(&w, &plan, &plan.crafts(), &mut ids);
+    assert_eq!(fairing.len(), 1);
+    assert_eq!(names(&fairing[0]), ["fairing_a", "fairing_b"]);
+    // The seam first: nothing parts while the bases hold, then the bases
+    // let the halves go apart.
+    let mut x = in_orbit(&w, &craft);
+    let (m0, p0) = (x.mass(), x.state(&w).2 * x.mass());
+    x.command(&w, &ShipCommand::Separate("fairing_a|fairing_b".into())).unwrap();
+    let plan = x.plan_breakup().unwrap();
+    assert_eq!(plan.pieces.len(), 1, "the bases hold the halves");
+    assert!(x.split(&w, &plan, &plan.crafts(), &mut ids).is_empty());
+    assert!(!x.ship.as_ref().unwrap().joints[seam].intact);
+    for base in ["adapter|fairing_a", "adapter|fairing_b"] {
+        x.command(&w, &ShipCommand::Separate(base.into())).unwrap();
+    }
+    let plan = x.plan_breakup().unwrap();
+    let mut halves = x.split(&w, &plan, &plan.crafts(), &mut ids);
+    assert_eq!(halves.len(), 2);
+    assert_eq!((names(&halves[0]), names(&halves[1])), (vec!["fairing_a".to_string()], vec!["fairing_b".to_string()]));
+    let p = x.state(&w).2 * x.mass() + halves.iter().map(|h| h.state(&w).2 * h.mass()).sum::<DVec3>();
+    assert!((p - p0).length() < 1e-9 * p0.length(), "momentum moved by {:e}", (p - p0).length());
+    assert!((x.mass() + halves[0].mass() + halves[1].mass() - m0).abs() < 1e-9 * m0);
+    let (ma, mb) = (halves[0].mass(), halves[1].mass());
+    let want = (2.0 * 400.0 * (ma + mb) / (ma * mb)).sqrt();
+    let normal = x.attitude.q * tie.normal;
+    let rel = halves[1].state(&w).2 - halves[0].state(&w).2;
+    println!("halves {ma:.1} and {mb:.1} kg parting at {:.4} m/s (want {want:.4})", rel.dot(normal));
+    assert!((rel.dot(normal) - want).abs() < 1e-9 * want && (rel - normal * want).length() < 1e-9 * want);
+    assert!((x.state(&w).2 * x.mass() - p0 * (x.mass() / m0)).length() < 1e-6, "the stage is not pushed");
+    // Each half against the stage, every 0.1 s for 10 s: touching at the
+    // split (its solids are around the payload), clear within 2 s, and
+    // never touching again.
+    let hulls: Vec<_> = std::iter::once(&x).chain(&halves).map(|v| crate::proximity::hull_of(&v.craft.id)).collect();
+    let mut clear = [None, None];
+    for k in 0..=100 {
+        let t = t0().add_seconds(0.1 * f64::from(k));
+        x.advance(&w, t, &Controls::idle(), usize::MAX);
+        for h in halves.iter_mut() {
+            h.advance(&w, t, &Controls::idle(), usize::MAX);
+        }
+        let origin = x.state(&w).1;
+        let stage = body(&w, &x, &hulls[0], origin);
+        for (i, h) in halves.iter().enumerate() {
+            assert_eq!(h.state(&w).0, x.state(&w).0, "one anchor");
+            let touching = !crate::proximity::contact::touches(&stage, &body(&w, h, &hulls[i + 1], origin)).is_empty();
+            match clear[i] {
+                None if !touching => clear[i] = Some(0.1 * f64::from(k)),
+                Some(at) => assert!(
+                    !touching,
+                    "half {i} touches the stage again at {:.1} s (clear at {at:.1} s)",
+                    0.1 * f64::from(k)
+                ),
+                None => {}
+            }
+        }
+    }
+    println!("the halves clear the stage at {clear:?} s");
+    assert!(clear.iter().all(|c| c.is_some_and(|t| t > 0.0 && t <= 2.0)), "{clear:?}");
+}

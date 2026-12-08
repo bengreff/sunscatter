@@ -430,6 +430,10 @@ impl PartFailure {
 pub enum Effect {
     /// Separate at the joint whose child part is this (`Part::id`).
     Separate(u32),
+    /// A tie let go (`ShipDef`'s `JointDef::tie`, a loop's joint): its two
+    /// sides are no longer held together, so the craft may part in pieces
+    /// (`vessel::split`'s plan joins across the ties that hold).
+    Untie,
     /// The joint whose child part is this (`Part::id`) snapped under a load
     /// (N): the child's side tears off with what hangs from it (no
     /// separation system fires; `sim::systems::structure`).
@@ -718,7 +722,7 @@ impl ShipState {
                     return Err(format!("{name}: held, its release {id} did not fire"));
                 }
                 self.joints[j].intact = false;
-                Ok(vec![Effect::Separate(def.joints[j].child)])
+                Ok(vec![if d.tie { Effect::Untie } else { Effect::Separate(d.child) }])
             }
             ShipCommand::ReleaseClamps => {
                 // Every hold-down joint lets go: the vehicle leaves the pad's mount.
