@@ -143,15 +143,19 @@ fn lifted(w: &World, height: f64) -> Vessel {
 /// never gains mechanical energy relative to the rotating ground (motion,
 /// spin, point-mass gravity and the centrifugal potential): after the
 /// first contact takes energy out, no later moment has more; it comes to
-/// rest within 3 s, intact. The 2 m drop's height and energy over time go
-/// to `verify_drop_2m.csv`.
+/// rest within 3 s, intact, and stays there (its height in Earth's
+/// body-fixed frame moves under 0.1 mm from 3 s to 6 s). The 2 m drop's
+/// height and energy over time go to `verify_drop_2m.csv`.
 #[test]
 fn a_drop_onto_the_engines_never_gains_energy() {
     let w = world();
     for height in [0.05, 0.5, 2.0] {
         let mut x = lifted(&w, height);
         let e0 = energy(&w, &x);
-        let (_, r0, _) = x.state(&w);
+        // Heights in Earth's body-fixed frame: inertial positions turn with
+        // the ground (ωt about the pole), which reads as a fall of
+        // R·cos²φ·(1 − cos ωt), 0.6 m in 6 s, that is not there.
+        let p0 = fixed_of(&w, &x);
         let start = x.time;
         let (mut touched, mut max_after, mut rest) = (false, f64::MIN, None);
         let mut rows = Vec::new();
@@ -167,9 +171,13 @@ fn a_drop_onto_the_engines_never_gains_energy() {
             if rest.is_none() && matches!(x.phase, Phase::Landed { .. }) {
                 rest = Some(k as f64 / 60.0);
             }
-            let (_, r, _) = x.state(&w);
-            rows.push(vec![k as f64 / 60.0, (r - r0).dot(r0.normalize()) + height, e - e0]);
+            let h = (fixed_of(&w, &x) - p0).dot(p0.normalize()) + height;
+            rows.push(vec![k as f64 / 60.0, h, e - e0]);
         }
+        // At rest it stays put: no creep into the ground from 3 s to 6 s.
+        let (h3, h6) = (rows[3 * 60 - 1][1], rows[6 * 60 - 1][1]);
+        println!("drop {height} m: rests {h6:+.5} m from where it stood (3 s: {h3:+.5} m)");
+        assert!((h6 - h3).abs() < 1e-4, "creeps: {h3} m at 3 s, {h6} m at 6 s");
         println!(
             "drop {height} m ({:.3} J/kg): the most after the first contact {:+.4} J/kg, at rest after {rest:?} s",
             9.78 * height,
@@ -179,7 +187,7 @@ fn a_drop_onto_the_engines_never_gains_energy() {
         assert!(rest.is_some_and(|t| t < 3.0), "at rest: {rest:?}");
         assert!(x.destruction().is_none() && x.breakup().is_none());
         if height == 2.0 {
-            write_csv("verify_drop_2m", "t_s,height_above_rest_m,energy_change_j_per_kg", &rows);
+            write_csv("verify_drop_2m", "t_s,height_above_stand_m,energy_change_j_per_kg", &rows);
         }
     }
 }
