@@ -88,6 +88,7 @@ Later (successor): premade designs across the ranges (some engines, tanks, fairi
   4. A harness and gas line along a tank (raceways: ports on its rings), so one battery and the stage's helium serve the whole stage (Falcon 1's stage 2 shares its helium with its RCS).
   5. Structure: isogrid, a skirt construction apart from the barrel's, the fairing nose's own buckling and acoustics.
   6. Migrate CORE's `small` fixture to the catalogue's types and delete the `Tank` builder.
+- **From FOUNDATION-2 (2026-12-07 night): what the cut-over still needs from the catalogue** (tear-out.md 4.2; each blocks old-fixture tests from moving, so the old small rocket and Falcon 9 cannot be deleted before): **a parachute type** (`vessel_dynamics`' six descents, `terrain`'s drop, `chute::tests`; the old rocket's chutes are two Apollo drogues and four mains); **a landing-leg type** (`contact`, `landing::tests`, `craft_flight`'s standing test; the landing-stage fixture of tear-out 4.1); **body-mounted solar cells** (`limbo`'s year keeps a battery charged in sunlight); **a crew cabin with life support** (`warp_course`'s consumables, Falcon 9's last users); a **flat plate** shape for `limbo_physics`' radiation-pressure check (a test part, or a plate part type); and the **stress craft** on the catalogue (`tests/parts.rs`, the benches; its shape is an open owner question).
 
 ## Open for the owner
 
