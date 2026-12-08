@@ -226,6 +226,23 @@ pub fn land_mass(length: f64, width: f64, t: f64, t_req: f64, efficiency: f64, d
     }
 }
 
+/// The knockdown on a thin cylinder's buckling under lateral pressure (E:
+/// NASA SP-8007's 0.56 for external pressure).
+pub const LATERAL_KNOCKDOWN: f64 = 0.56;
+
+/// A sandwich cylinder of radius `r` under an external pressure `p` (Pa)
+/// at `sf` (a fairing at max-q): each face carries half the hoop
+/// compression, sf·p·r/(2·t_f) ≤ σu, so t_f = sf·p·r/(2σu); the wall must
+/// not buckle, p_cr = 3·D/r³ (a long ring's, Timoshenko and Gere, *Theory
+/// of Elastic Stability*, 7.2) with the sandwich's D = E_f·t_f·h²/(2(1 − ν²)),
+/// h the faces' centroid spacing (core plus one face), knocked down by
+/// [`LATERAL_KNOCKDOWN`]. The faces (m) and core (m), never below the given.
+pub fn sandwich_under_pressure(p: f64, r: f64, sf: f64, face: &Material, t_face: f64, t_core: f64) -> (f64, f64) {
+    let tf = t_face.max(sf * p * r / (2.0 * ultimate(face)));
+    let h = math::sqrt_pos(2.0 * (1.0 - 0.09) * sf * p * r * r * r / (3.0 * LATERAL_KNOCKDOWN * face.modulus * tf));
+    (tf, t_core.max(h - tf))
+}
+
 // ---------------------------------------------------------------------------
 // Correlations (answer 6): a data set of real units and its fit.
 
@@ -817,6 +834,20 @@ mod tests {
         assert_eq!(land_mass(10.0, 0.05, 0.0012, 0.0006, 0.65, 2850.0), 0.0, "the gauge already carries it");
         let want = 10.0 * 0.05 * (0.0009 / 0.65 - 0.0012) * 2850.0;
         assert!(close(land_mass(10.0, 0.05, 0.0012, 0.0009, 0.65, 2850.0), want, 1e-12));
+    }
+
+    /// A fairing's sandwich at max-q by hand: faces at their gauge (the
+    /// hoop needs microns), the core from 3·D/r³ at the knockdown.
+    #[test]
+    fn fairing_sandwich() {
+        let cfrp = materials().get("cfrp").unwrap();
+        let (p, r, sf) = (2.5e4, 0.8, 1.4);
+        let (tf, tc) = sandwich_under_pressure(p, r, sf, cfrp, 0.0006, 0.01);
+        assert!(sf * p * r / (2.0 * ultimate(cfrp)) < 0.0006 && tf == 0.0006);
+        let d_needed = sf * p * r.powi(3) / (3.0 * LATERAL_KNOCKDOWN);
+        let d = cfrp.modulus * tf * (tc + tf).powi(2) / (2.0 * (1.0 - 0.09));
+        assert!(close(d, d_needed, 1e-9), "{d} vs {d_needed}");
+        assert_eq!(sandwich_under_pressure(p, r, sf, cfrp, 0.0006, 0.05), (0.0006, 0.05), "a thicker core stands");
     }
 
     /// A turbopump's shaft power is each pump's ṁ·Δp/(ρ·η), the densities

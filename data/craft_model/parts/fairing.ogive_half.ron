@@ -18,6 +18,11 @@
         (name: "core_thickness", class: Geometry, kind: Number(unit: "m", min: Fixed(0.003), max: Fixed(0.06))),
         (name: "face_material", class: Geometry, kind: Material(["cfrp", "kevlar-49"])),
         (name: "core_material", class: Geometry, kind: Material(["al-honeycomb"])),
+        // Sizing at max-q (part-laws 2.3): the crush pressure the designer's
+        // load case puts on the fairing (0: the faces and core as given, no
+        // check); then the given faces and core are minimums.
+        (name: "design_pressure", class: Geometry, kind: Number(unit: "Pa", min: Fixed(0.0), max: Fixed(2.0e5)), default: 0.0),
+        (name: "safety_factor", class: Geometry, kind: Number(unit: "1", min: Fixed(1.1), max: Fixed(4.0)), default: 1.4),
     ],
     surfaces: [
         (name: "base", anchor: "base", mount: PartialRing(diameter: Param("diameter"), arc_deg: Lit(180.0))),

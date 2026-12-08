@@ -216,9 +216,13 @@ mod tests {
         let interstage = TAU * r * 1.8 * skin * rho + 4.0 * TAU * r * frame * rho;
         assert!(close(is.shape.shell_mass, interstage), "{} vs {interstage}", is.shape.shell_mass);
         assert!(interstage < 0.6 * TAU * r * 1.8 * bare * rho, "stringers beat the monocoque wall");
-        // A fairing half: half the area, two 0.6 mm carbon faces on 20 mm core.
+        // A fairing half: half the area of a carbon-faced honeycomb sandwich.
         let fa = &b.parts[b.part("fairing_a").unwrap() as usize];
-        let areal = 2.0 * 0.0006 * m.get("cfrp").unwrap().density + 0.02 * m.get("al-honeycomb").unwrap().density;
+        // Sized for 25 kPa at max-q (part-laws 2.3): the faces stay at 0.6 mm,
+        // the core is what 3·D/r³ needs.
+        let (tf, tc) = laws::sandwich_under_pressure(2.5e4, r, 1.4, m.get("cfrp").unwrap(), 0.0006, 0.01);
+        assert!(tf == 0.0006 && tc > 0.01, "{tf} {tc}");
+        let areal = 2.0 * tf * m.get("cfrp").unwrap().density + tc * m.get("al-honeycomb").unwrap().density;
         assert!(close(fa.shape.derived["areal_mass"].num().unwrap(), areal));
         // A 120 L bottle at 300 bar × 1.5: (3/2)·sf·p·V·ρ/σ of carbon plus
         // its 1 mm aluminium liner.

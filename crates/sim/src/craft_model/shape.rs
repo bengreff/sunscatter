@@ -155,7 +155,7 @@ impl Builder {
             Builder::Tank | Builder::Engine | Builder::MassSimulator => &[],
             Builder::PropellantTank => &["length", "barrel_wall", "dome_wall", "skirt_wall", "bulkhead_wall"],
             Builder::Shell => &["wall"],
-            Builder::FairingHalf => &["length", "areal_mass"],
+            Builder::FairingHalf => &["length", "areal_mass", "face", "core"],
             Builder::LiquidEngine => &[
                 "throat_area",
                 "chamber_radius",
@@ -636,6 +636,12 @@ fn fairing_half(v: &Params, materials: &Materials) -> Result<Shaped, String> {
     let (tf, tc) = (num(v, "face_thickness")?, num(v, "core_thickness")?);
     let face = material_of(v, "face_material", materials)?;
     let core = material_of(v, "core_material", materials)?;
+    // Sized at max-q when the type gives a crush pressure (part-laws 2.3):
+    // the given faces and core are then minimums.
+    let (tf, tc) = match opt(v, "design_pressure") {
+        Some(p) => laws::sandwich_under_pressure(p, r, num(v, "safety_factor")?, face, tf, tc),
+        None => (tf, tc),
+    };
     let areal = 2.0 * tf * face.density + tc * core.density;
     let band = |i: usize, n: usize| {
         let (z0, z1) = (ln * i as f64 / n as f64, ln * (i + 1) as f64 / n as f64);
@@ -686,7 +692,7 @@ fn fairing_half(v: &Params, materials: &Materials) -> Result<Shaped, String> {
             mass,
             law: format!("half the area × sandwich areal mass {areal:.2} kg/m² (part-laws 2.3)"),
         }],
-        derived: derived(&[("length", lc + ln), ("areal_mass", areal)]),
+        derived: derived(&[("length", lc + ln), ("areal_mass", areal), ("face", tf), ("core", tc)]),
     })
 }
 

@@ -40,9 +40,11 @@ A cylinder or a cone frustum of length l, unstiffened, its wall the thinnest tha
 
 Source: NASA SP-8007 (cylinders), SP-8019 (cones). D, γ E. A thrust structure is a shell for now (brief-parts) whose design load is its engines' thrust, with an engine mount per engine on its bottom face (`engine_count`, `centre_engines`, `engine_circle`: geometry). A payload adapter's `fairing_diameter` gives two half-ring anchors for the fairing's halves. Holds for: monocoque or stringer walls with ring frames (2.6); no isogrid; no local loads at the engine mounts. Tests: `shape::tests::shells_fairings_and_simulators`, `laws::tests::buckling_walls`.
 
-### 2.3 Fairing half (`Builder::FairingHalf`; type `fairing.ogive_half`)
+### 2.3 Fairing half (`Builder::FairingHalf`; type `fairing.ogive_half`; `laws::sandwich_under_pressure`)
 
-A cylinder under a tangent ogive (radius ρ = (R² + L²)/(2R); y(z) = √(ρ² − z²) − (ρ − R)), its area summed over 64 frustum bands, halved; a sandwich wall of two face sheets and a core, areal mass 2·t_f·ρ_f + t_c·ρ_c. The face and core thicknesses are the designer's (geometry); **no sizing check yet** (the max-q pressure and acoustic loads that size a real fairing's sandwich come later). D (geometry) with E thicknesses. Its primitives are the whole fairing's until a half-shell primitive exists, so the two halves draw one fairing. Test: `shape::tests::shells_fairings_and_simulators`.
+A cylinder under a tangent ogive (radius ρ = (R² + L²)/(2R); y(z) = √(ρ² − z²) − (ρ − R)), its area summed over 64 frustum bands, halved; a sandwich wall of two face sheets and a core, areal mass 2·t_f·ρ_f + t_c·ρ_c.
+
+**Sized at max-q** when the design gives a crush pressure p (`design_pressure`, the designer's load case; 0 leaves the faces and core as given): each face carries half the hoop compression, so t_f = SF·p·r/(2σu); the wall must not buckle, p_cr = 3·D/r³ for a long cylinder (Timoshenko and Gere, *Theory of Elastic Stability*, 7.2) with the sandwich's bending stiffness D = E_f·t_f·h²/(2(1 − ν²)), h the faces' centroid spacing (core plus one face), ν = 0.3, knocked down by 0.56 (SP-8007's lateral-pressure factor, E). The given faces and core are minimums. The generic fairing at 25 kPa and 1.4: the hoop needs microns, so the 0.6 mm faces stand; the core comes out 22.6 mm. D (E knockdown). Not yet: acoustic loads, the nose's own buckling (the ogive is taken as the cylinder), local loads at the separation joint. Its primitives are the whole fairing's until a half-shell primitive exists, so the two halves draw one fairing. Tests: `laws::tests::fairing_sandwich`, `shape::tests::shells_fairings_and_simulators`, `catalogue::tests::the_mass_breakdown_by_hand`.
 
 ### 2.4 Mass simulator (`Builder::MassSimulator`; type `payload.mass_simulator`)
 
@@ -156,13 +158,13 @@ Built from the catalogue like a player would: five 90 kN gas-generator engines a
 | fairing, payload | 47, 150 kg | 47, 150 kg |
 | dry total | 878 kg | 1,289 kg |
 
-Then stiffening (2.6) and the regulators (7): the tanks gain frames and lands (first stage 290 → 299 kg with its two 1.4 kg regulators), every shell gains end frames, and the interstage on Z stringers falls from 73 to 45 kg. The IMU by its data set (5): 2.5 kg stated → 0.08 kg, a MEMS unit. **Stage 1 878 kg, stage 2 206 kg, dry total 1,282 kg** (measured 2026-12-07, run).
+Then stiffening (2.6) and the regulators (7): the tanks gain frames and lands (first stage 290 → 299 kg with its two 1.4 kg regulators), every shell gains end frames, and the interstage on Z stringers falls from 73 to 45 kg. The IMU by its data set (5): 2.5 kg stated → 0.08 kg, a MEMS unit. The fairing sized at max-q (2.3): 47 → 49 kg. **Stage 1 878 kg, stage 2 206 kg, fairing 49 kg, payload 150 kg, dry total 1,283 kg** (measured 2026-12-07, run).
 
 A real launcher of this class is still heavier: Falcon 1, the nearest, has stages of 1,361 kg and 544 kg dry (P, [falcon1.md](../vehicles/falcon1.md) 3.3-3.4; a sanity check only, not a target for any type). What is missing, in the order it matters:
 1. **The thrust structure's beams and engine mounts** (it is still a shell), isogrid, stiffened tank skirts apart from their barrel (one `construction` covers both today).
 2. **The engine's remaining pieces** (4.6): gimbal and TVC actuators, igniter, manifolds.
 3. **The harness and avionics** beyond one computer, one IMU and one battery per stage; insulation; pressurisation plumbing (regulators, valves, lines from the bottles).
-4. **Fairing sizing** against max-q pressure and acoustics (2.3).
+4. **Fairing acoustics** and the nose's own buckling (2.3; the crush pressure is sized).
 
 Each is a law or a component to add, not a factor: D138 rules out the allowance that would hide them.
 
