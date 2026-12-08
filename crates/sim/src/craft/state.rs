@@ -354,9 +354,9 @@ pub struct ShipState {
     #[serde(default)]
     pub events: Vec<Event>,
     /// A build's interior on the new networks (`craft::interior`): its
-    /// fluid islands' states. Not saved yet: a save of a build with one
-    /// does not fit ([`ShipState::misfit`]) until the solver's state is.
-    #[serde(skip)]
+    /// fluid islands' states, saved (a save from before has none, as its
+    /// craft then had none: backward compatible, no `SAVE_VERSION` bump).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub interior: Option<super::interior::InteriorState>,
 }
 

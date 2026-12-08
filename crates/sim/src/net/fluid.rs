@@ -292,15 +292,16 @@ pub struct FluidNet {
 }
 
 /// A volume's warm start (the last converged closure).
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Guess {
     pub p: f64,
     pub t_liquid: f64,
     pub t_gas: f64,
 }
 
-/// The network's state: everything a save holds.
-#[derive(Clone, Debug, PartialEq)]
+/// The network's state: everything a save holds (a vessel's save carries
+/// it, `craft::interior::InteriorState`).
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct FluidState {
     /// Epoch (s) and the lattice's anchor.
     pub t: f64,

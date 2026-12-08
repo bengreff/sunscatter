@@ -165,8 +165,9 @@ pub struct Contents {
     pub point_parts: Vec<u32>,
 }
 
-/// The interior's state: each island's (aligned with `Interior::islands`).
-#[derive(Clone, Debug, Default, PartialEq)]
+/// The interior's state: each island's (aligned with `Interior::islands`);
+/// a save holds it (`ShipState::interior`).
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct InteriorState {
     pub islands: Vec<FluidState>,
     /// The pilot's throttle at the last step: closing it (open to 0) shuts

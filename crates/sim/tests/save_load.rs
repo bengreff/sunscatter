@@ -1,5 +1,7 @@
 //! Saves: save → load → propagate gives bit-identical results to propagating
-//! without the save, for coasting, landed and powered vessels.
+//! without the save, for coasting, landed and powered vessels. The craft is
+//! the generic launcher built from the catalogue (`small-launcher`, D147),
+//! its fluid network's state saved with it.
 
 use glam::DVec3;
 use sim::ephem::Ephemeris;
@@ -10,6 +12,18 @@ use sim::time::Epoch;
 use sim::vessel::{CoastStart, Controls, HoldMode, Phase, Segment, Vessel, VesselId, VesselIds};
 use sim::world::World;
 use std::sync::Arc;
+
+use sim::craft::{craft_of, from_model, Craft};
+
+/// The generic two-stage launcher built from the catalogue.
+fn launcher() -> Arc<Craft> {
+    craft_of(&from_model::id("small-launcher"))
+}
+
+/// The same standing on its launch mount, held by the clamps.
+fn on_pad() -> Arc<Craft> {
+    craft_of(&from_model::pad_id("small-launcher", "s1_thrust", "bottom"))
+}
 
 fn world() -> World {
     let path = format!("{}/../../{}", env!("CARGO_MANIFEST_DIR"), sol::EPHEMERIS_PATH);
@@ -64,7 +78,7 @@ fn fly(w: &World, v: &mut Vessel, from: Epoch, end: Epoch, dt: f64, controls: &C
 fn coasting_vessel_continues_bit_identically_after_load() {
     let w = world();
     let (earth, r, v) = leo(&w);
-    let mut ship = Vessel::coasting(&w, VesselId(1), t0(), earth, r, v, &sim::craft::small::rocket());
+    let mut ship = Vessel::coasting(&w, VesselId(1), t0(), earth, r, v, &launcher());
     let controls = Controls { sas: true, ..Default::default() };
     let mid = t0().add_seconds(1_234.567);
     fly(&w, &mut ship, t0(), mid, 0.25, &controls);
@@ -101,42 +115,59 @@ fn chunked_extension_across_a_save_equals_single_pass() {
     assert_eq!(one, resumed);
 }
 
+/// The launcher on its pad, saved and loaded: the save names its craft by
+/// its id and holds none of the craft's static data (its contact points,
+/// mass model and drag area are rebuilt from the id), and the loaded vessel
+/// goes through its ignition and the clamps' release the same bits as the
+/// one never saved, and lifts off.
 #[test]
 fn landed_vessel_lifts_off_identically_after_load() {
     let w = world();
-    let rocket = sim::craft::small::rocket();
-    let pad = Vessel::landed_at(&w, VesselId(1), "Earth", 28.6082, -80.6041, t0(), &rocket);
+    let pad = Vessel::landed_at(&w, VesselId(1), "Earth", 28.6082, -80.6041, t0(), &on_pad());
     let idle = Controls { sas: true, ..Default::default() };
     let mut a = pad.clone();
     let wait = t0().add_seconds(100.0);
     fly(&w, &mut a, t0(), wait, 1.0, &idle);
+    let text = SaveGame::capture(&w, wait, std::slice::from_ref(&a), ids_up_to(1), 0).to_ron();
+    let id = from_model::pad_id("small-launcher", "s1_thrust", "bottom").0;
+    assert!(text.contains(&format!("craft: ({id:?})")), "the craft named by its id");
+    for field in ["contacts:", "bottom_z:", "cd_area:", "impact_max_speed:"] {
+        assert!(!text.contains(field), "the craft's {field} saved");
+    }
     let mut b = through_save(&w, wait, std::slice::from_ref(&a)).remove(0);
-    // Its engines start through the sequence, on both alike.
+    assert_eq!(a, b);
+    // Its engines start through the sequence, then the clamps' release is
+    // armed, on both alike.
     for v in [&mut a, &mut b] {
-        assert_eq!(v.next_stage(&w).unwrap().0, "Ignition");
+        assert_eq!(v.next_stage(&w).unwrap().0, "ignition");
+        assert_eq!(v.next_stage(&w).unwrap().0, "release");
     }
     let burn = Controls { throttle: 1.0, sas: true, ..Default::default() };
-    let end = wait.add_seconds(30.0);
+    let end = wait.add_seconds(4.0);
     fly(&w, &mut a, wait, end, 1.0 / 60.0, &burn);
     fly(&w, &mut b, wait, end, 1.0 / 60.0, &burn);
     assert!(matches!(a.phase, Phase::Powered { .. }));
+    assert!(!a.clamped(), "released");
     assert_eq!(a, b);
 }
 
 #[test]
 fn powered_flight_continues_identically_after_load() {
     let w = world();
-    let mut a = Vessel::landed_at(&w, VesselId(1), "Earth", 28.6082, -80.6041, t0(), &sim::craft::small::rocket());
-    assert_eq!(a.next_stage(&w).unwrap().0, "Ignition");
+    let mut a = Vessel::landed_at(&w, VesselId(1), "Earth", 28.6082, -80.6041, t0(), &on_pad());
+    assert_eq!(a.next_stage(&w).unwrap().0, "ignition");
+    assert_eq!(a.next_stage(&w).unwrap().0, "release");
     // Roll input (about the thrust axis: the craft does not tip over).
     let burn = Controls { throttle: 1.0, sas: true, rotate: DVec3::new(0.0, 0.0, 0.3), ..Default::default() };
     // A clock that is not a whole number of ticks: the vessel trails it.
-    let mid = t0().add_seconds(12.345);
+    // Saved mid-burn: the fluid network's state goes with it.
+    let mid = t0().add_seconds(4.345);
     fly(&w, &mut a, t0(), mid, 1.0 / 60.0, &burn);
     assert!(matches!(a.phase, Phase::Powered { .. }));
+    assert!(a.engine_running());
     assert!(a.time < mid);
     let mut b = through_save(&w, mid, std::slice::from_ref(&a)).remove(0);
-    let end = mid.add_seconds(40.0);
+    let end = mid.add_seconds(4.0);
     fly(&w, &mut a, mid, end, 1.0 / 60.0, &burn);
     fly(&w, &mut b, mid, end, 1.0 / 60.0, &burn);
     assert_eq!(a, b);
@@ -148,52 +179,15 @@ fn powered_flight_continues_identically_after_load() {
     assert_eq!(a, b);
 }
 
-/// The Falcon 9 (D100) on the pad, saved and loaded: the save names its
-/// craft by its id and holds none of the craft's static data (its contact
-/// points, mass model and drag area are rebuilt from the id), and the
-/// loaded vessel goes through its ignition and the clamps' release the
-/// same bits as the one never saved.
-#[test]
-fn the_falcon9_lifts_off_identically_after_load() {
-    let w = world();
-    let craft = sim::craft::craft_of(&sim::craft::CraftId("falcon9-crew".into()));
-    let mut a = Vessel::landed_at(&w, VesselId(1), "Earth", 28.6084, -80.6043, t0(), &craft);
-    let idle = Controls { sas: true, ..Default::default() };
-    let wait = t0().add_seconds(90.0);
-    fly(&w, &mut a, t0(), wait, 1.0, &idle);
-    let text = SaveGame::capture(&w, wait, std::slice::from_ref(&a), ids_up_to(1), 0).to_ron();
-    assert!(text.contains("craft: (\"falcon9-crew\")"), "the craft named by its id");
-    for field in ["contacts:", "bottom_z:", "cd_area:", "impact_max_speed:"] {
-        assert!(!text.contains(field), "the craft's {field} saved");
-    }
-    let mut b = through_save(&w, wait, std::slice::from_ref(&a)).remove(0);
-    assert_eq!(a, b);
-    let up = Controls { throttle: 1.0, sas: true, ..Default::default() };
-    for v in [&mut a, &mut b] {
-        assert_eq!(v.next_stage(&w).unwrap().0, "Ignition");
-    }
-    let release = wait.add_seconds(2.0);
-    fly(&w, &mut a, wait, release, 1.0 / 60.0, &up);
-    fly(&w, &mut b, wait, release, 1.0 / 60.0, &up);
-    for v in [&mut a, &mut b] {
-        assert_eq!(v.next_stage(&w).unwrap().0, "Liftoff");
-    }
-    let end = release.add_seconds(3.0);
-    fly(&w, &mut a, release, end, 1.0 / 60.0, &up);
-    fly(&w, &mut b, release, end, 1.0 / 60.0, &up);
-    assert!(matches!(a.phase, Phase::Powered { .. }));
-    assert_eq!(a, b);
-}
-
 /// A save naming a craft this build does not have is a format error.
 #[test]
 fn a_save_of_an_unknown_craft_is_rejected() {
     let w = world();
     let (earth, r, v) = leo(&w);
-    let ship = Vessel::coasting(&w, VesselId(1), t0(), earth, r, v, &sim::craft::small::rocket());
+    let ship = Vessel::coasting(&w, VesselId(1), t0(), earth, r, v, &launcher());
     let text = SaveGame::capture(&w, t0(), &[ship], ids_up_to(1), 0).to_ron();
     assert!(SaveGame::from_ron(&text).is_ok());
-    let unknown = text.replace("craft: (\"small-rocket\")", "craft: (\"no-such-craft\")");
+    let unknown = text.replace("craft: (\"model-small-launcher\")", "craft: (\"no-such-craft\")");
     assert_ne!(unknown, text);
     assert!(matches!(SaveGame::from_ron(&unknown), Err(SaveError::Format(_))));
 }
@@ -203,7 +197,7 @@ fn save_files_round_trip_and_check_the_ephemeris() {
     let w = world();
     let (earth, r, v) = leo(&w);
     let mut ids = VesselIds::default();
-    let rocket = sim::craft::small::rocket();
+    let rocket = launcher();
     let ship = Vessel::coasting(&w, ids.allocate(), t0(), earth, r, v, &rocket);
     let pad = Vessel::landed_at(&w, ids.allocate(), "Moon", 0.67, 23.47, t0(), &rocket);
     let fleet = [ship, pad];
@@ -233,7 +227,7 @@ fn every_vessels_controls_and_settings_in_flight_round_trip() {
     let w = world();
     let (earth, r, v) = leo(&w);
     let mut ids = VesselIds::default();
-    let craft = sim::craft::small::rocket();
+    let craft = launcher();
     let mut fleet: Vec<Vessel> = (0..3)
         .map(|k| Vessel::coasting(&w, ids.allocate(), t0(), earth, r + DVec3::Z * (1e4 * k as f64), v, &craft))
         .collect();
@@ -267,7 +261,7 @@ fn every_vessels_controls_and_settings_in_flight_round_trip() {
 #[test]
 fn saves_with_duplicate_or_unissued_vessel_ids_are_rejected() {
     let w = world();
-    let rocket = sim::craft::small::rocket();
+    let rocket = launcher();
     let pad = |id| Vessel::landed_at(&w, id, "Moon", 0.67, 23.47, t0(), &rocket);
     let load = |fleet: &[Vessel], ids| SaveGame::from_ron(&SaveGame::capture(&w, t0(), fleet, ids, 0).to_ron());
     assert!(load(&[pad(VesselId(1)), pad(VesselId(2))], ids_up_to(2)).is_ok());
@@ -277,21 +271,34 @@ fn saves_with_duplicate_or_unissued_vessel_ids_are_rejected() {
     assert!(matches!(unissued, Err(SaveError::Format(_))), "unissued id accepted");
 }
 
-/// A craft's state saved against other craft data (here one power switch
-/// short, as a Crew Dragon saved before its cabin and barometric sensors)
-/// is refused at load as a format error, never indexed into later.
+/// A craft's state saved against other craft data (here without its fluid
+/// network's state, as a build saved before its interior was) is refused
+/// at load as a format error, never indexed into later.
 #[test]
 fn a_ship_state_that_does_not_fit_its_craft_is_refused_at_load() {
     let w = world();
-    let craft = sim::craft::craft_of(&sim::craft::CraftId("falcon9-crew".into()));
-    let a = Vessel::landed_at(&w, VesselId(1), "Earth", 28.6084, -80.6043, t0(), &craft);
+    let a = Vessel::landed_at(&w, VesselId(1), "Earth", 28.6084, -80.6043, t0(), &on_pad());
     let text = SaveGame::capture(&w, t0(), std::slice::from_ref(&a), ids_up_to(1), 0).to_ron();
     assert!(SaveGame::from_ron(&text).is_ok());
-    let list = text.find("power:").expect("the power switches");
-    let open = list + text[list..].find('[').unwrap() + 1;
-    let first = open + text[open..].find(')').unwrap() + 1;
-    let first = first + text[first..].find(['(', ']']).unwrap();
-    let old = format!("{}{}", &text[..open], &text[first..]);
+    // Cut `interior: Some(..),` out: from the field to its closing bracket.
+    let at = text.find("interior: Some(").expect("the interior saved");
+    let mut depth = 0;
+    let mut close = at;
+    for (i, c) in text[at..].char_indices() {
+        match c {
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    close = at + i + 1;
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    let close = close + text[close..].find(|c: char| !(c == ',' || c.is_whitespace())).unwrap();
+    let old = format!("{}{}", &text[..at], &text[close..]);
     match SaveGame::from_ron(&old) {
         Err(sim::save::SaveError::Format(e)) => assert!(e.contains("does not fit"), "{e}"),
         other => panic!("{:?}", other.map(|_| ())),
