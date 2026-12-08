@@ -11,7 +11,7 @@
         "throat_radius": 0.06, "contraction_ratio": 3.0, "characteristic_length": 1.1, "convergent_angle": 30.0,
         "area_ratio": 16.0, "bell_fraction": 0.8, "bell_entry": 26.0, "bell_exit": 10.0,
         "cooling": "regenerative", "cooled_area_ratio": 16.0,
-        "liner_material": "copper-narloy-z", "liner_thickness": 0.001, "channel_height": 0.003, "land_fraction": 0.4,
+        "liner_material": "copper-narloy-z", "liner_thickness": 0.001, "coolant_velocity": 15.0, "channel_aspect": 5.0, "land_fraction": 0.4,
         "structure_material": "inconel-718", "structure_k": 500.0, "coolant_pressure_ratio": 1.5,
         "injector_material": "inconel-718", "injector_drop": 0.2, "safety_factor": 1.4, "min_gauge": 0.0005,
         "mount_diameter": 0.4, "mount": "gimbal", "gimbal_range": 5.0,

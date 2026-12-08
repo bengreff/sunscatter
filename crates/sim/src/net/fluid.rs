@@ -2046,7 +2046,8 @@ impl Elem<'_> {
         if ch.height <= 0.0 {
             return Ok((0.0, 0.0, 0.0));
         }
-        let (_, st) = super::jacket::stations(&c, c.x_at_area_ratio(self.need("cooled_area_ratio")?), &ch);
+        let x_end = c.x_at_area_ratio(self.need("cooled_area_ratio")?);
+        let (_, st) = super::jacket::stations_of(&c, x_end, &ch, self.num("channel_count"));
         let f = self.props.fluid(fuel).ok_or_else(|| format!("{}: no table for {fuel}", self.e.name))?;
         let t = storage_t(f);
         let liq = f.liquid(t, 1e6);

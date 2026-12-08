@@ -38,7 +38,13 @@
         (name: "cooled_area_ratio", class: Geometry, kind: Number(unit: "1", min: Fixed(1.0), max: Fixed(400.0))),
         (name: "liner_material", class: Geometry, kind: Material(["copper-narloy-z", "inconel-718", "silica-phenolic"]), default: "copper-narloy-z"),
         (name: "liner_thickness", class: Geometry, kind: Number(unit: "m", min: Fixed(0.0), max: Fixed(0.06)), default: 0.0),
-        (name: "channel_height", class: Geometry, kind: Number(unit: "m", min: Fixed(0.0), max: Fixed(0.02)), default: 0.0),
+        // A regenerative jacket's channels (part-laws 4.11): the fuel's design
+        // velocity past the throat (E: a kerosene jacket runs about 10-40
+        // m/s there) and the channels' depth over width (1: square; milled
+        // channels run up to about 5). Their depth, width and count derive.
+        (name: "coolant_velocity", class: Geometry, kind: Number(unit: "m/s", min: Fixed(1.0), max: Fixed(80.0)), default: 15.0),
+        (name: "channel_aspect", class: Geometry,
+         kind: Number(unit: "1", min: Fixed(0.5), max: ByLevel(field: "F6", table: [(0.0, 2.0), (1.0, 4.0), (2.0, 6.0), (3.0, 8.0)])), default: 1.0),
         (name: "land_fraction", class: Geometry, kind: Number(unit: "1", min: Fixed(0.0), max: Fixed(0.8)), default: 0.0),
         (name: "structure_material", class: Geometry, kind: Material(["inconel-718", "stainless-301", "niobium-c103", "ti-6al-4v", "cfrp"])),
         // The structure's design temperature: a jacket under its coolant, a

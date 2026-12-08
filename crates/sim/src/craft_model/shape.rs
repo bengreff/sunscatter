@@ -80,7 +80,11 @@ const LIQUID_ENGINE: &[&str] = &[
     "cooled_area_ratio",
     "liner_material",
     "liner_thickness",
-    "channel_height",
+    "coolant_velocity",
+    "channel_aspect",
+    "oxidizer",
+    "fuel",
+    "mixture_ratio",
     "land_fraction",
     "structure_material",
     "structure_k",
@@ -206,6 +210,9 @@ impl Builder {
                 "length",
                 "chamber_volume",
                 "wall",
+                "channel_height",
+                "channel_width",
+                "channel_count",
             ],
         }
     }
@@ -1010,12 +1017,49 @@ fn engine_primitives(c: &Contour, layers: &Layers, p: f64, x_c: f64, extension: 
     primitives
 }
 
+/// A regenerative engine's channels (part-laws 4.11): the fuel's design
+/// flow ṁ·1/(1 + O/F), ṁ = Pc·A_t/c* (the ideal c* of the combustion table at
+/// the design's Pc and O/F: the rated c* efficiency is the design's rating,
+/// not geometry, so the real flow is that much higher and the channels a
+/// little faster than designed), at the fuel's density at 290 K; `None` for
+/// any other cooling.
+fn jacket_channels(v: &Params, r_t: f64) -> Result<Option<chamber::Channels>, String> {
+    if text(v, "cooling")? != "regenerative" {
+        return Ok(None);
+    }
+    let props = crate::props::Props::standard();
+    let name = |k: &str| {
+        let medium = text(v, k)?;
+        crate::props::table_name(medium).ok_or(format!("{k} {medium:?}: no property table"))
+    };
+    let (ox, fu) = (name("oxidizer")?, name("fuel")?);
+    let table = props.combustion(ox, fu).ok_or(format!("no combustion table for {ox}/{fu}"))?;
+    let (pc, of) = (num(v, "chamber_pressure")?, num(v, "mixture_ratio")?);
+    let cstar = table.state(crate::props::combustion::Model::Equilibrium, pc, of, 0.0, 2.0).cstar;
+    let rho = props.fluid(fu).ok_or(format!("no fluid table {fu}"))?.liquid(290.0, 1.0e6).rho;
+    let m_fuel = pc * PI * r_t * r_t / cstar / (1.0 + of);
+    Ok(Some(chamber::channels(
+        m_fuel,
+        rho,
+        num(v, "coolant_velocity")?,
+        r_t,
+        nonneg(v, "liner_thickness")?,
+        nonneg(v, "land_fraction")?,
+        num(v, "channel_aspect")?,
+    )))
+}
+
 /// A liquid engine's wall layers (part-laws 4.2), whether its structure
-/// holds a coolant (and at what multiple of Pc), and the law's words.
-fn engine_layers<'a>(v: &Params, materials: &'a Materials) -> Result<(Layers<'a>, Option<f64>, String), String> {
+/// holds a coolant (and at what multiple of Pc), and the law's words; its
+/// channels' depth `h` from [`jacket_channels`].
+fn engine_layers<'a>(
+    v: &Params,
+    h: f64,
+    materials: &'a Materials,
+) -> Result<(Layers<'a>, Option<f64>, String), String> {
     let liner = material_of(v, "liner_material", materials)?;
     let t_liner = nonneg(v, "liner_thickness")?;
-    let (h, f) = (nonneg(v, "channel_height")?, nonneg(v, "land_fraction")?);
+    let f = nonneg(v, "land_fraction")?;
     let (hot, h, f, coolant, what) = match text(v, "cooling")? {
         "regenerative" if t_liner > 0.0 && h > 0.0 && f > 0.0 => {
             let k = num(v, "coolant_pressure_ratio")?;
@@ -1063,7 +1107,8 @@ fn liquid_engine(v: &Params, materials: &Materials) -> Result<Shaped, String> {
     if eps_c > d.area_ratio {
         return Err(format!("cooled_area_ratio {eps_c} is past the exit's {}", d.area_ratio));
     }
-    let (layers, coolant, what) = engine_layers(v, materials)?;
+    let ch = jacket_channels(v, c.throat_radius)?;
+    let (layers, coolant, what) = engine_layers(v, ch.map_or(0.0, |c| c.height), materials)?;
     let (rt, rc) = (c.throat_radius, c.chamber_radius);
     let (x_t, x_c) = (c.throat_x(), c.x_at_area_ratio(eps_c));
     let x_e = c.points[c.points.len() - 1].0;
@@ -1123,6 +1168,9 @@ fn liquid_engine(v: &Params, materials: &Materials) -> Result<Shaped, String> {
         ("length", x_e),
         ("chamber_volume", c.volume),
         ("wall", wall.t),
+        ("channel_height", ch.map_or(0.0, |c| c.height)),
+        ("channel_width", ch.map_or(0.0, |c| c.width)),
+        ("channel_count", ch.map_or(0.0, |c| c.count)),
     ]);
     derived.insert("chamber_governs".into(), Value::Text(wall.governs.name().into()));
     Ok(Shaped {
@@ -1260,7 +1308,11 @@ mod tests {
             ("cooled_area_ratio", n(4.0)),
             ("liner_material", t("copper-narloy-z")),
             ("liner_thickness", n(0.001)),
-            ("channel_height", n(0.003)),
+            ("oxidizer", t("LOX")),
+            ("fuel", t("RP-1")),
+            ("mixture_ratio", n(2.3)),
+            ("coolant_velocity", n(15.0)),
+            ("channel_aspect", n(4.0)),
             ("land_fraction", n(0.4)),
             ("structure_material", t("inconel-718")),
             ("structure_k", n(500.0)),
@@ -1280,6 +1332,7 @@ mod tests {
     /// boundary reads is derived; a radiative wall holds only the gas.
     #[test]
     fn liquid_engine_by_hand() {
+        use crate::props::combustion::Model::Equilibrium;
         let mats = crate::materials::materials();
         let (cu, inco, nb) =
             (mats.get("copper-narloy-z").unwrap(), mats.get("inconel-718").unwrap(), mats.get("niobium-c103").unwrap());
@@ -1296,12 +1349,22 @@ mod tests {
         })
         .unwrap();
         let rc = 0.06 * 3f64.sqrt();
-        let jacket = 1.4 * 1.5 * 5.0e6 * (rc + 0.004) / inco.strength_at(500.0).1;
-        let areal = cu.density * (0.001 + 0.4 * 0.003) + jacket * inco.density;
+        // The channels (part-laws 4.11): the fuel's share of Pc·A_t/c* at
+        // 15 m/s, spread round 60 % of the circumference behind the liner.
+        let props = crate::props::Props::standard();
+        let cstar = props.combustion("oxygen", "rp-1").unwrap().state(Equilibrium, 5.0e6, 2.3, 0.0, 2.0).cstar;
+        let rho = props.fluid("rp-1").unwrap().liquid(290.0, 1.0e6).rho;
+        let m_fuel = 5.0e6 * PI * 0.0036 / cstar / 3.3;
+        let h = m_fuel / (rho * 15.0) / (0.6 * TAU * 0.061);
+        let count = (0.6 * TAU * 0.061 * 4.0 / h).floor();
+        assert!((s.derived["channel_height"].num().unwrap() - h).abs() < 1e-15);
+        assert_eq!(s.derived["channel_count"], Value::Num(count));
+        let jacket = 1.4 * 1.5 * 5.0e6 * (rc + 0.001 + h) / inco.strength_at(500.0).1;
+        let areal = cu.density * (0.001 + 0.4 * h) + jacket * inco.density;
         let line = |what: &str| s.lines.iter().find(|l| l.what == what).unwrap().mass;
         let barrel = TAU * rc * c.chamber_length * areal;
         assert!((line("chamber") - barrel).abs() < 1e-9 * barrel, "{} vs {barrel}", line("chamber"));
-        assert_eq!(s.derived["wall"], Value::Num(jacket));
+        assert!((s.derived["wall"].num().unwrap() - jacket).abs() < 1e-15 * jacket.max(1.0));
         // Past area ratio 4: niobium at 0.8 mm over the rest of the bell.
         let x4 = c.x_at_area_ratio(4.0);
         let ext: f64 = c.bands(x4, f64::INFINITY).iter().map(|&b| chamber::band_area(b)).sum();

@@ -10,7 +10,7 @@
 
 use super::laws::{self, Governs, Wall};
 use crate::materials::Material;
-use crate::math::{self, PI};
+use crate::math::{self, PI, TAU};
 
 /// The throat's downstream arc over the throat radius (Rao; Huzel and Huang,
 /// *Modern Engineering for Design of Liquid-Propellant Rocket Engines*, ch. 4).
@@ -278,6 +278,36 @@ pub fn injector(a: f64, p: f64, sf: f64, m: &Material, min_gauge: f64) -> (Wall,
     (plate, dome, mass)
 }
 
+/// A regenerative jacket's milled channels, as the designer sizes them at
+/// the throat (part-laws 4.11): their depth, width there and count, and the
+/// fuel's design velocity in them.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Channels {
+    pub height: f64,
+    pub width: f64,
+    pub count: f64,
+    pub velocity: f64,
+}
+
+/// The fewest channels a jacket has (the jacket model's floor).
+pub const MIN_CHANNELS: f64 = 8.0;
+
+/// The channels that carry the coolant's design flow `m_fuel` (kg/s) of
+/// density `rho` (kg/m³) past the throat at `velocity` (m/s) (part-laws
+/// 4.11): the flow area A = ṁ/(ρ·v) spread round the circumference behind
+/// the liner, C = (1 − land)·2π·(r_t + liner), so every channel is A/C deep;
+/// `aspect` times deeper than wide, N = C·aspect/depth of them (whole, at
+/// least [`MIN_CHANNELS`]; the width then C/N). The depth does not depend on
+/// the aspect: a deep narrow channel and a square one carry the same flow at
+/// the same speed, the narrow ones wetting more wall (their fins).
+pub fn channels(m_fuel: f64, rho: f64, velocity: f64, r_t: f64, liner: f64, land: f64, aspect: f64) -> Channels {
+    let c = (1.0 - land) * TAU * (r_t + liner);
+    let height = m_fuel / (rho * velocity) / c;
+    let count = (c * aspect / height).floor().max(MIN_CHANNELS);
+    let width = c / count;
+    Channels { height, width, count, velocity }
+}
+
 /// The gas pressure on a nozzle's wall at area ratio `eps` past the throat,
 /// bounded above by Pc/ε (an isentropic expansion falls faster for any γ
 /// above 1 past ε ≈ 1.1: at γ = 1.2 and ε = 2, p/Pc is 0.09 against 0.5),
@@ -392,5 +422,22 @@ mod tests {
         for (eps, want) in cases {
             assert_eq!(wall_pressure(5.0e6, eps), want, "ε {eps}");
         }
+    }
+
+    /// The channels by hand (part-laws 4.11): their depth is the flow area
+    /// over the circumference behind the liner whatever their shape; four
+    /// times deeper than wide is four times as many; a flood through a
+    /// small throat keeps the floor of eight.
+    #[test]
+    fn channels_by_hand() {
+        let (m, rho, v, rt, liner, land) = (10.0, 800.0, 20.0, 0.05, 0.001, 0.4);
+        let c = 0.6 * TAU * 0.051;
+        let square = channels(m, rho, v, rt, liner, land, 1.0);
+        let deep = channels(m, rho, v, rt, liner, land, 4.0);
+        let h = m / (rho * v) / c;
+        assert!((square.height - h).abs() < 1e-15 && (deep.height - h).abs() < 1e-15);
+        assert_eq!((square.count, deep.count), ((c / h).floor(), (4.0 * c / h).floor()));
+        assert!((deep.width - c / deep.count).abs() < 1e-15 && deep.velocity == v);
+        assert_eq!(channels(1.0e4, rho, v, rt, liner, land, 1.0).count, MIN_CHANNELS);
     }
 }

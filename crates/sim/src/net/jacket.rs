@@ -68,8 +68,16 @@ pub struct Station {
 /// area ratio's station), with the channel count N: square channels at
 /// the throat, N = (1 − land)·2π(r_t + liner)/h, at least 8.
 pub fn stations(contour: &Contour, x_end: f64, ch: &Channels) -> (f64, Vec<Station>) {
+    stations_of(contour, x_end, ch, None)
+}
+
+/// [`stations`] with the design's channel count when it states one (the
+/// engine type derives it from the channels' depth over width, part-laws
+/// 4.11), else square channels at the throat.
+pub fn stations_of(contour: &Contour, x_end: f64, ch: &Channels, count: Option<f64>) -> (f64, Vec<Station>) {
     let circ = |r: f64| 2.0 * PI * (r + ch.liner);
-    let n = ((1.0 - ch.land) * circ(contour.throat_radius) / ch.height).floor().max(8.0);
+    let square = || ((1.0 - ch.land) * circ(contour.throat_radius) / ch.height).floor().max(8.0);
+    let n = count.filter(|n| *n >= 1.0).unwrap_or_else(square);
     let out = (contour.bands(0.0, x_end).into_iter())
         .map(|(x0, r0, x1, r1)| {
             let r = 0.5 * (r0 + r1);

@@ -624,6 +624,50 @@ mod tests {
         assert!(lander.warnings.is_empty() && cap.warnings.is_empty(), "{:?} {:?}", lander.warnings, cap.warnings);
     }
 
+    /// The regenerative engines' jackets hold at their design points
+    /// (part-laws 4.11; NETWORKS-3's finding at c0e0443: square channels at
+    /// 12 m/s let both catalogue engines' throats pass NARloy-Z's 1,330 K):
+    /// with the channels the designs now size, every regenerative chamber of
+    /// the generic launcher and Falcon 1 keeps its hottest liner wall (Bartz,
+    /// `net::jacket`) below 0.8 of its liner's destruction temperature (E: the
+    /// design margin) on a jacket drop under 30 % of Pc (E: what the pump's
+    /// rise affords).
+    #[test]
+    fn regenerative_throats_hold_at_their_design_points() {
+        use crate::craft_model::network::Owner;
+        use crate::craft_model::types::Domain;
+        use crate::net::fluid::{specs_from_built, Spec};
+        let lib = library();
+        let mut seen = 0;
+        for name in ["small-launcher", "falcon1-flight4"] {
+            let b = build(&craft(name), &lib, &Levels::Sandbox).unwrap_or_else(|e| panic!("{e:#?}"));
+            let specs = specs_from_built(&b, &lib, crate::props::Props::standard()).unwrap();
+            for (e, s) in b.network(Domain::Fluids).elements.iter().zip(&specs) {
+                let (Spec::Chamber { design: Some(d), .. }, Owner::Part(p)) = (s, e.owner) else { continue };
+                let bp = &b.parts[p as usize];
+                if e.model != "chamber" || bp.value("cooling").and_then(Value::text) != Some("regenerative") {
+                    continue;
+                }
+                let liner = bp.value("liner_material").and_then(Value::text).unwrap();
+                let limit = 0.8 * materials().get(liner).unwrap().destruction_k;
+                let g = |k: &str| bp.value(k).and_then(Value::num).unwrap();
+                println!(
+                    "{name} {}: {} channels {:.2} × {:.2} mm, wall {:.0} K (limit {limit:.0}), drop {:.0} % of Pc",
+                    e.name,
+                    g("channel_count"),
+                    g("channel_width") * 1e3,
+                    g("channel_height") * 1e3,
+                    d.jacket_wall,
+                    d.jacket / d.pc * 100.0
+                );
+                assert!(d.jacket_wall < limit, "{name} {}: {:.0} K", e.name, d.jacket_wall);
+                assert!(d.jacket < 0.3 * d.pc, "{name} {}: drop {:.2} MPa", e.name, d.jacket / 1e6);
+                seen += 1;
+            }
+        }
+        assert_eq!(seen, 7, "six launcher engines and the Merlin");
+    }
+
     /// The stress craft has exactly the parts asked for and builds: stages
     /// of four, the rest legs on the lowest stage.
     #[test]
