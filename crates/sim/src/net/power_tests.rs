@@ -170,10 +170,14 @@ fn the_generic_launchers_power_network() {
     assert!(pnet.loads() > 0);
 }
 
-/// A netlist by hand: `elements` as (name, model, terminals), `joins` as
-/// pairs of (element, terminal), each element its own component of part
-/// `part[k]`.
-fn draft(elements: &[(&str, &str, &[&str], u32)], joins: &[((usize, &str), (usize, &str))]) -> Network {
+/// An element by hand: name, model, terminals, part.
+type Hand<'a> = (&'a str, &'a str, &'a [&'a str], u32);
+/// A join by hand: two (element, terminal) pairs.
+type Join<'a> = ((usize, &'a str), (usize, &'a str));
+
+/// A netlist by hand: `elements` as (name, model, terminals, part), `joins`
+/// as pairs of (element, terminal), each element its own component.
+fn draft(elements: &[Hand], joins: &[Join]) -> Network {
     let mut d = Draft::new(Domain::Power);
     let ids: Vec<u32> = (elements.iter().enumerate())
         .map(|(k, (name, model, terms, part))| {
