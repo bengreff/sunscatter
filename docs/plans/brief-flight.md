@@ -102,3 +102,10 @@ Later in the week (you or a successor): generic ascent guidance as a layer-2 pro
 - **The pitch-over defaults** (10 s, 2°) are E; they flew the Falcon 9 to orbit with nothing breaking (the booster the only piece to leave); its angle of attack was not measured. Falcon 1's are its settings, to be found by flying it.
 - **Which computer is the flight computer:** a build's control part (D083's probe core: the piece a split keeps, the one that can be commanded) should be the part hosting the flight computer, but the catalogue's flight computer and engine computers are designs of one type (`computer.flight`), so no generic rule tells them apart. Taken: no control part on a build yet (a split keeps the heaviest dry piece). Proposed: a role parameter on the component (flight or engine), or separate types.
 
+
+**Owner answers, 2026-12-07 21:15** (to the night's questions):
+- The flight computer is its own component type, separate from engine controllers (one function per class, D130).
+- The fairing half is a clamshell like the real one: it hinges at its base and releases along its seam. Other release options stay available as designs.
+- FLIGHT-2's optional saved guidance field without a SAVE_VERSION bump is fine.
+- The engine boundary's defaults (c* efficiency 0.95, mixture ratio 2.3, injector drop 20 % of Pc, all E) are accepted.
+- Budget: about 12 more runs tonight at 400-500k tokens each, 2-3 at a time. Wrap at about 400k.

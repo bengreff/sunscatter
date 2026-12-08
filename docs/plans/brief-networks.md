@@ -65,3 +65,10 @@ Later (successor): the gas-generator cycle with similarity-scaled pump and turbi
 4. **Newton's Jacobian** is by finite differences this week (step 1e-5 of each unknown's scale, measured to converge in 3-4 iterations); the analytic one from the tables' derivatives comes later for speed.
 5. **The fixture's engine** (`craft_model/small`: 100 kN rated, Pc about 5 MPa) sits on a tank rated to 0.6 MPa with no pump, so its blowdown burns at 0.48 MPa. Fine for the solver's tests; PARTS's catalogue may want an engine's feed type (pressure-fed or pumped) checked against its tanks.
 6. **A pressurant bottle routed straight to an ullage** (PARTS's generic launcher): the solver refuses two volumes on one net rather than invent a regulator. Taken: the catalogue should carry the regulator (a component, like the valves); until then that craft's fluid network does not assemble.
+
+**Owner answers, 2026-12-07 21:15** (to the night's questions):
+- The flight computer is its own component type, separate from engine controllers (one function per class, D130).
+- The fairing half is a clamshell like the real one: it hinges at its base and releases along its seam. Other release options stay available as designs.
+- FLIGHT-2's optional saved guidance field without a SAVE_VERSION bump is fine.
+- The engine boundary's defaults (c* efficiency 0.95, mixture ratio 2.3, injector drop 20 % of Pc, all E) are accepted.
+- Budget: about 12 more runs tonight at 400-500k tokens each, 2-3 at a time. Wrap at about 400k.

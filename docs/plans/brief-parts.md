@@ -91,3 +91,10 @@ Later (successor): premade designs across the ranges (some engines, tanks, fairi
 9. **The feed check refuses rather than warns** when a pressure-fed engine's Pc·(1 + injector drop) is above a feeding tank's design pressure: the engine cannot run, so the craft is not a design. It leaves out line and valve losses (the network's), so passing is necessary, not sufficient. An engine that states no cycle is only warned about, so the `small` fixture still builds.
 10. **The IMU fit is by gyro technology, not grade**: the data set's units span MEMS (55-145 g), FOG and RLG (0.7-15 kg); grade (bias stability) does not order mass. The launcher's tactical IMU is now a MEMS unit (0.08 kg, was 2.5 kg stated); FOG and RLG need a third unit each before a design can pick them.
 11. **The fairing's crush pressure is a designer's load case** (25 kPa on the generic fairing, E), like the shells' design loads, until the exterior physics gives the max-q pressure field.
+
+**Owner answers, 2026-12-07 21:15** (to the night's questions):
+- The flight computer is its own component type, separate from engine controllers (one function per class, D130).
+- The fairing half is a clamshell like the real one: it hinges at its base and releases along its seam. Other release options stay available as designs.
+- FLIGHT-2's optional saved guidance field without a SAVE_VERSION bump is fine.
+- The engine boundary's defaults (c* efficiency 0.95, mixture ratio 2.3, injector drop 20 % of Pc, all E) are accepted.
+- Budget: about 12 more runs tonight at 400-500k tokens each, 2-3 at a time. Wrap at about 400k.
