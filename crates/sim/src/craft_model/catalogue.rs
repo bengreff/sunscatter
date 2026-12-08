@@ -116,6 +116,7 @@ mod tests {
             "pump",
             "turbine",
             "gas_generator",
+            "regulator",
         ];
         let models = (lib.parts.values().flat_map(|t| &t.elements))
             .chain(lib.components.values().flat_map(|t| &t.elements))
@@ -250,6 +251,42 @@ mod tests {
         let s2 = &b.parts[b.part("s2_engine").unwrap() as usize];
         let line = |w: &str| s2.shape.lines.iter().find(|l| l.what == w).unwrap().mass;
         assert!(line("nozzle extension") > line("nozzle"));
+    }
+
+    /// The build checks a pressure-fed engine against its tanks (part-laws
+    /// 7): the 1 MPa pressure-fed engine needs 1.2 MPa at its injector, so
+    /// the 3 bar upper-stage tank is refused and a 1.5 MPa one builds; the
+    /// fixture's engine states no cycle and is only warned about. Each
+    /// bottle reaches its compartment through a regulator.
+    #[test]
+    fn feeds_are_checked() {
+        let mut lib = library();
+        let mut file = craft("small-launcher");
+        let s2 = file.parts.iter().position(|p| p.id == "s2_engine").unwrap();
+        file.parts[s2].design = "engine-30kN-pf".into();
+        let errors = build(&file, &lib, &Levels::Sandbox).unwrap_err();
+        assert!(errors.iter().any(|e| e.contains("needs 1.20 MPa") && e.contains("s2_tank")), "{errors:#?}");
+        let mut strong: Design = lib.designs["tank-1.6m-cb-2m"].clone();
+        strong.id = "tank-1.6m-cb-2m-15bar".into();
+        strong.geometry.insert("design_pressure".into(), Value::Num(1.5e6));
+        lib.designs.insert(strong.id.clone(), strong);
+        let tank = file.parts.iter().position(|p| p.id == "s2_tank").unwrap();
+        file.parts[tank].design = "tank-1.6m-cb-2m-15bar".into();
+        let b = build(&file, &lib, &Levels::Sandbox).unwrap_or_else(|e| panic!("{e:#?}"));
+        assert!(b.warnings.is_empty(), "{:?}", b.warnings);
+        // The thicker tank is heavier by its walls, as the laws say.
+        assert!(b.parts[tank].derived_mass > launcher().parts[tank].derived_mass);
+        let fixture =
+            build(&crate::craft_model::small::rocket(), &crate::craft_model::small::library(), &Levels::Sandbox);
+        assert!(fixture.unwrap().warnings.iter().any(|w| w.contains("not checked")));
+        // Regulators between the bottles and the tanks.
+        let fl = launcher();
+        let fluids = fl.network(crate::craft_model::types::Domain::Fluids);
+        let at = |e: &str, t: &str| fluids.net_of(e, t).unwrap();
+        assert_eq!(at("s1_tank:he_1/bottle", "port"), at("s1_tank:reg_1/regulator", "in"));
+        assert_eq!(at("s1_tank:reg_1/regulator", "out"), at("s1_tank/lower", "pressurant"));
+        assert_ne!(at("s1_tank:he_1/bottle", "port"), at("s1_tank/lower", "pressurant"));
+        assert_eq!(at("s2_tank:reg_2/regulator", "out"), at("s2_tank/upper", "pressurant"));
     }
 
     /// The composability test (brief-parts step 5; spec section 12): a

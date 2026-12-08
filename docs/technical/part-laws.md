@@ -72,7 +72,7 @@ A helical spring's wire is in torsion: a solid round wire stores τ²·V/(4G) at
 
 ### 3.5 A stated mass, until the data set (`Mass::Param`)
 
-`valve.propellant`, `computer.flight`, `sensor.pressure`, `sensor.imu`, `release.pyro_bolt`, `release.clamp_band`, `thruster.cold_gas`: physics is thin, so D138 wants a correlation over a data set of many real units (section 5). Until each set is collected, the design states the mass with an E label and its reason. When a set lands, the type's `mass: Param("mass")` becomes `mass: Fit(set: …, x: …)` and the designs drop their mass: no code change.
+`valve.propellant`, `regulator.gas`, `computer.flight`, `sensor.pressure`, `sensor.imu`, `release.pyro_bolt`, `release.clamp_band`, `thruster.cold_gas`: physics is thin, so D138 wants a correlation over a data set of many real units (section 5). Until each set is collected, the design states the mass with an E label and its reason. When a set lands, the type's `mass: Param("mass")` becomes `mass: Fit(set: …, x: …)` and the designs drop their mass: no code change.
 
 ## 4. The liquid engine (`Builder::LiquidEngine`; types `engine.liquid_gas_generator`, `engine.liquid_pressure_fed`; `craft_model::chamber`)
 
@@ -153,3 +153,11 @@ A real launcher of this class is still heavier: Falcon 1, the nearest, has stage
 4. **Fairing sizing** against max-q pressure and acoustics (2.3).
 
 Each is a law or a component to add, not a factor: D138 rules out the allowance that would hide them.
+
+## 7. Checks across parts (`craft_model::checks`, at build)
+
+What one part's laws cannot see alone. A refusal is an error of the build; what the build cannot check goes to `Built::warnings`.
+
+- **A pressure-fed engine against its tanks** (`checks::feeds`): every tank compartment whose outlet reaches the engine's chamber through links only (lines, valves, joined ports; never through a node or a pump) must have a design pressure of at least Pc·(1 + Δ), the chamber pressure plus the injector's drop. The lines' and valves' losses come on top and are the fluid network's, so passing is necessary, not sufficient. A pump-fed engine's tanks need only feed its pumps. An engine that states no `cycle` and `chamber_pressure` (the `small` fixture's interim engine: 5 MPa class on a tank rated to 0.6 MPa) is not checked, and a warning says so. Test: `catalogue::tests::feeds_are_checked` (the 1 MPa pressure-fed design needs 1.2 MPa: refused on the 3 bar upper-stage tank, built on a 1.5 MPa one).
+- **Pressurisation:** each pressurant bottle reaches its compartment through a regulator (`regulator.gas`: `set_pressure`, `inlet_pressure`, `cda`, the fluid network's `regulator` element). The generic launcher's regulators are set between the pressure held in flight and the design pressure (3 bar first stage, 2.5 bar second), their flow area for the stage's full draw at a tenth of the bottle's 300 bar (helium choked at 30 bar, E). No isolation valve yet: the bottles feed from the start.
+

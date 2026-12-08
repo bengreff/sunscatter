@@ -1,0 +1,25 @@
+// A pressurant regulator: it lets gas from a bottle into a tank's ullage
+// to hold the tank at its set pressure. Its set pressure and effective flow
+// area are geometry (the fluid network's `regulator` reads `set_pressure`
+// and `cda`). Its mass is stated by the design (E) until the regulator and
+// valve data set is collected (part-laws 5), the fit then replacing the
+// parameter with no code change.
+(
+    id: "regulator.gas",
+    family: "regulator",
+    version: 1,
+    make: Parametric,
+    params: [
+        (name: "set_pressure", class: Geometry, kind: Number(unit: "Pa", min: Fixed(5.0e4), max: Fixed(3.0e7))),
+        // The highest inlet pressure it is rated for (its bottle's).
+        (name: "inlet_pressure", class: Geometry, kind: Number(unit: "Pa", min: Fixed(1.0e5), max: Fixed(7.0e7))),
+        (name: "cda", class: Geometry, kind: Number(unit: "m²", min: Fixed(1.0e-8), max: Fixed(1.0e-2))),
+        (name: "mass", class: Geometry, kind: Number(unit: "kg", min: Fixed(0.01), max: Fixed(50.0))),
+    ],
+    envelope: Box(x: Lit(0.12), y: Lit(0.08), z: Lit(0.08)),
+    mass: Param("mass"),
+    elements: [
+        (name: "regulator", domain: Fluids, role: Link, model: "regulator", terminals: ["in", "out"]),
+    ],
+    failures: [(name: "stuck", kind: Fatigue)],
+)

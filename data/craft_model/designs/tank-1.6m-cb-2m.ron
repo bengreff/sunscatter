@@ -3,7 +3,8 @@
 // 62 % of the whole by volume, the domes adding to the RP-1), about 5.6 m³.
 // Load case (the designer's, by hand): the adapter, fairing and payload
 // with the fairing's max-q drag and bending ≈ 100 kN; 1.5 bar held in
-// flight against it.
+// flight against it. The bottle feeds each compartment through its own
+// regulator set at 2.5 bar (E, as the first stage's).
 (
     id: "tank-1.6m-cb-2m",
     of: "tank.common_bulkhead",
@@ -16,6 +17,7 @@
         fills: {
             "feed_line": [(name: "rp1_line", pick: Sized(of: "line.tube", params: {"diameter": 0.04, "length": 2.0, "pressure": 3.0e5}))],
             "pressurant": [(name: "he_1", pick: Design("he-bottle-0.05"))],
+            "regulators": [(name: "reg_1", pick: Sized(of: "regulator.gas", params: {"set_pressure": 2.5e5, "inlet_pressure": 3.0e7, "cda": 3.0e-5, "mass": 1.4})), (name: "reg_2", pick: Sized(of: "regulator.gas", params: {"set_pressure": 2.5e5, "inlet_pressure": 3.0e7, "cda": 3.0e-5, "mass": 1.4}))],
             "sensors": [
                 (name: "p_lox", pick: Sized(of: "sensor.pressure", params: {"range": 1.0e6, "mass": 0.15})),
                 (name: "p_rp1", pick: Sized(of: "sensor.pressure", params: {"range": 1.0e6, "mass": 0.15})),
@@ -23,7 +25,10 @@
         },
         routes: [
             ("upper.outlet", "rp1_line:line.a"),
-            ("he_1:bottle.port", "lower.pressurant"),
+            ("he_1:bottle.port", "reg_1:regulator.in"),
+            ("reg_1:regulator.out", "lower.pressurant"),
+            ("he_1:bottle.port", "reg_2:regulator.in"),
+            ("reg_2:regulator.out", "upper.pressurant"),
             ("lower.sense", "p_lox:tap.port"),
             ("upper.sense", "p_rp1:tap.port"),
         ],

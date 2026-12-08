@@ -47,6 +47,9 @@
     ],
     slots: [
         (name: "pressurant", fits: ["bottle.*"], region: Volume, min: 0, max: 6),
+        // Between each bottle and its compartment: a regulator (and an
+        // isolation valve if the design wants one).
+        (name: "regulators", fits: ["regulator.*", "valve.*"], region: Volume, min: 0, max: 12),
         (name: "sensors", fits: ["sensor.*"], region: Wall, min: 0, max: 8),
     ],
     elements: [

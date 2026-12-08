@@ -95,6 +95,9 @@ pub struct Built {
     /// Every part's primitives in craft axes, and the part of each.
     pub primitives: Vec<Primitive>,
     pub primitive_part: Vec<u32>,
+    /// What the build could not check, or found doubtful without refusing
+    /// (`super::checks`).
+    pub warnings: Vec<String>,
 }
 
 impl Built {
@@ -137,6 +140,10 @@ pub fn build(file: &CraftFile, lib: &Library, levels: &Levels) -> Result<Built, 
         return Err(errors);
     }
     let networks = networks(&parts, &joints, lib, &mut errors);
+    let mut warnings = Vec::new();
+    if let Some(fluids) = networks.iter().find(|n| n.domain == Domain::Fluids) {
+        super::checks::feeds(&parts, fluids, &mut errors, &mut warnings);
+    }
     let calibration = calibrate(file, lib, &parts, &mut errors);
     let mut primitives = Vec::new();
     let mut primitive_part = Vec::new();
@@ -165,7 +172,17 @@ pub fn build(file: &CraftFile, lib: &Library, levels: &Levels) -> Result<Built, 
         .filter(|k| !paired.contains(k))
         .collect();
     let calibration = calibration.unwrap_or_default();
-    Ok(Built { name: file.name.clone(), parts, joints, open, networks, calibration, primitives, primitive_part })
+    Ok(Built {
+        name: file.name.clone(),
+        parts,
+        joints,
+        open,
+        networks,
+        calibration,
+        primitives,
+        primitive_part,
+        warnings,
+    })
 }
 
 /// Resolves, shapes and fills one part.

@@ -3,7 +3,12 @@
 // the volume share of LOX/RP-1 at a mixture ratio of 2.3), about 19.7 m³.
 // Load case (the designer's, by hand): the upper stage, adapter, fairing
 // and payload, about 6.5 t, at 5.5 g plus max-q bending ≈ 400 kN; 2 bar
-// held in flight against it.
+// held in flight against it. Each bottle feeds its compartment through a
+// regulator set at 3 bar (between the 2 bar held and the 3.5 bar design),
+// its flow area for a first stage's full draw at a tenth of the bottle's
+// 300 bar (by hand: helium choked at 30 bar, E), its mass 1.4 kg (E: the
+// class of the intake's Moog 50-1451, 1.36 kg at 18.6 MPa, P, until the
+// regulator data set).
 (
     id: "tank-1.6m-cb-9m",
     of: "tank.common_bulkhead",
@@ -16,6 +21,7 @@
         fills: {
             "feed_line": [(name: "rp1_line", pick: Sized(of: "line.tube", params: {"diameter": 0.08, "length": 6.6, "pressure": 3.5e5}))],
             "pressurant": [(name: "he_1", pick: Design("he-bottle-0.12")), (name: "he_2", pick: Design("he-bottle-0.12"))],
+            "regulators": [(name: "reg_1", pick: Sized(of: "regulator.gas", params: {"set_pressure": 3.0e5, "inlet_pressure": 3.0e7, "cda": 3.0e-5, "mass": 1.4})), (name: "reg_2", pick: Sized(of: "regulator.gas", params: {"set_pressure": 3.0e5, "inlet_pressure": 3.0e7, "cda": 3.0e-5, "mass": 1.4}))],
             "sensors": [
                 (name: "p_lox", pick: Sized(of: "sensor.pressure", params: {"range": 1.0e6, "mass": 0.15})),
                 (name: "p_rp1", pick: Sized(of: "sensor.pressure", params: {"range": 1.0e6, "mass": 0.15})),
@@ -23,8 +29,10 @@
         },
         routes: [
             ("upper.outlet", "rp1_line:line.a"),
-            ("he_1:bottle.port", "lower.pressurant"),
-            ("he_2:bottle.port", "upper.pressurant"),
+            ("he_1:bottle.port", "reg_1:regulator.in"),
+            ("reg_1:regulator.out", "lower.pressurant"),
+            ("he_2:bottle.port", "reg_2:regulator.in"),
+            ("reg_2:regulator.out", "upper.pressurant"),
             ("lower.sense", "p_lox:tap.port"),
             ("upper.sense", "p_rp1:tap.port"),
         ],
