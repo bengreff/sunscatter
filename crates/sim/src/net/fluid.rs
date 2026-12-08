@@ -513,6 +513,39 @@ impl FluidNet {
         self.n
     }
 
+    /// Each unknown's name (element and quantity), for diagnostics.
+    pub fn unknown_names(&self, net: &Network) -> Vec<String> {
+        let mut out = vec![String::new(); self.n];
+        let name = |e: u32| net.elements[e as usize].name.clone();
+        for v in &self.volumes {
+            if v.liquid.is_some() {
+                out[v.var] = format!("{} liquid mass", name(v.element));
+                out[v.var + 1] = format!("{} liquid energy", name(v.element));
+            }
+            let o = self.gas_slot(v);
+            for (k, &g) in self.gases.iter().enumerate() {
+                out[o + k] = format!("{} {} mass", name(v.element), self.props.fluids[g].name);
+            }
+            out[o + self.gases.len()] = format!("{} gas energy", name(v.element));
+        }
+        for l in &self.links {
+            if let Some(i) = l.var {
+                out[i] = format!("{} flow", name(l.element));
+            }
+        }
+        for c in &self.chambers {
+            out[c.var] = format!("{} Pc", name(c.element));
+            out[c.var + 1] = format!("{} ox injector flow", name(c.element));
+            out[c.var + 2] = format!("{} fuel injector flow", name(c.element));
+        }
+        for (hi, h) in self.hubs.iter().enumerate() {
+            if let Some(i) = h.var {
+                out[i] = format!("junction {hi} pressure");
+            }
+        }
+        out
+    }
+
     fn gas_slot(&self, v: &Volume) -> usize {
         v.var + if v.liquid.is_some() { 2 } else { 0 }
     }
@@ -774,7 +807,14 @@ impl FluidNet {
                     Some(cda * s * s * (3.0 - 2.0 * s) * one_way(dp))
                 }
             };
-            if let Some(area) = area {
+            // A shut valve or vent passes nothing: m = 0 exactly. Its area is
+            // its commanded position's, held over the step, so this is not a
+            // switch inside Newton; the polynomial law there would converge
+            // only linearly (it halves m each iteration from the open flow).
+            let shut = matches!(l.law, Law::Valve { .. } | Law::Vent { .. }) && area == Some(0.0);
+            if shut {
+                law[var] = m;
+            } else if let Some(area) = area {
                 law[var] = orifice(m, area, up.rho, dp, gas);
             }
             self.transfer(&mut acc, x, &closure, a, b, m, &up);
@@ -1036,6 +1076,12 @@ impl FluidNet {
         s.x[ch.var] = 0.5 * f.hub_p[ch.inlets[0]].min(f.hub_p[ch.inlets[1]]);
     }
 
+    /// Puts chamber `c` out now (a shutdown or a flame-out): its pressure
+    /// follows the ambient's and it makes no thrust.
+    pub fn extinguish(&self, s: &mut FluidState, c: usize) {
+        s.lit[c] = None;
+    }
+
     /// Each chamber's outputs at the state (thrust, Isp, plume), and its Pc.
     pub fn engines(&self, s: &FluidState, env: Env) -> Vec<(f64, Outputs)> {
         let f = self.flows(&s.x, s, env, false);
@@ -1080,6 +1126,11 @@ impl FluidNet {
         let Some(id) = self.props.fluid_id(name) else { return 0.0 };
         let Some(k) = self.gases.iter().position(|&g| g == id) else { return 0.0 };
         self.volumes.iter().map(|v| s.x[self.gas_slot(v) + k]).fold(0.0, |a, b| a + b)
+    }
+
+    /// Each chamber's injector flows (oxidizer, fuel; kg/s) at the state.
+    pub fn injector_flows(&self, s: &FluidState) -> Vec<[f64; 2]> {
+        self.chambers.iter().map(|c| [s.x[c.var + 1], s.x[c.var + 2]]).collect()
     }
 
     /// The flows through each link (kg/s) at the state.

@@ -143,6 +143,47 @@ fn mixture_flash() {
     assert!(dp > 0.0);
 }
 
+/// Below its tables' lowest density a gas is ideal: continuous at the
+/// floor, zero at zero density, linear through it; so a trace of a species
+/// in a mixture adds its own share and no more (network-solvers.md 17.4: a
+/// trace of oxygen, held at the floor, added about 75 Pa to a helium ullage
+/// and made Newton cycle).
+#[test]
+fn trace_species_are_ideal() {
+    let props = Props::standard();
+    let (he, o2, n2) =
+        (props.fluid("helium").unwrap(), props.fluid("oxygen").unwrap(), props.fluid("nitrogen").unwrap());
+    for (f, t) in [(o2, 290.0), (o2, 100.0), (n2, 290.0), (he, 290.0), (he, 30.0)] {
+        assert_eq!(f.gas(t, 0.0).p, 0.0, "{} at {t} K", f.name);
+        // Linear below the floor: p(ρ)/ρ is the same for 1e-9 and 1e-20.
+        let (a, b) = (f.gas(t, 1e-9), f.gas(t, 1e-20));
+        assert!(rel(a.p / 1e-9, b.p / 1e-20) < 1e-12 && a.u == b.u, "{} at {t} K", f.name);
+        // The ideal gas at the floor: p/ρ = R·T within 1 %.
+        let r = 8.314_462_618 / f.molar_mass;
+        assert!(rel(a.p / 1e-9, r * t) < 1e-2, "{}: {} against {}", f.name, a.p / 1e-9, r * t);
+        let m = f.gas(t, -1e-9);
+        assert!(rel(m.p, -a.p) < 1e-12);
+    }
+    // Continuous where the table takes over: scan densities across the floor.
+    for f in [he, o2, n2] {
+        let t = 290.0;
+        let mut last = f.gas(t, 1e-7).p / 1e-7;
+        let mut rho = 1e-7;
+        while rho < 10.0 {
+            rho *= 1.01;
+            let z = f.gas(t, rho).p / rho;
+            assert!(rel(z, last) < 2e-3, "{} at {rho} kg/m³: p/ρ {z} after {last}", f.name);
+            last = z;
+        }
+    }
+    // A trace of oxygen in a helium ullage changes its pressure by its share.
+    let (t, r_he) = (290.0, 2.0);
+    let e = r_he * he.gas(t, r_he).u;
+    let (_, p0, _) = mix(&[(he, r_he)], e, t, FLASH_ITERS);
+    let (_, p1, _) = mix(&[(he, r_he), (o2, 1e-20), (n2, 0.0)], e, t, FLASH_ITERS);
+    assert!(rel(p1, p0) < 1e-15, "{p0} {p1}");
+}
+
 /// The cross-machine check (answer 56): a fixed set of evaluations and
 /// flashes over every table, hashed bit for bit. CI runs it on macOS and
 /// Windows; it was also run on Linux (backhouse). A changed table or

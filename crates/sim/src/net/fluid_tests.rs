@@ -149,8 +149,13 @@ fn every_fluid_model_is_known() {
 /// A generic pressure-fed stage drafted by hand (test values, E; not any real
 /// vehicle's numbers): a helium bottle through a regulator and two orifices
 /// into the LOX and RP-1 ullages; each tank through a line and a valve into
-/// the engine.
+/// the engine. LOX 2,700 kg and RP-1 1,150 kg.
 fn stage() -> (Network, FluidNet, FluidState, [usize; 2]) {
+    stage_with(2700.0, 1150.0)
+}
+
+/// The same stage with the given LOX and RP-1 loads (kg).
+fn stage_with(lox_kg: f64, rp1_kg: f64) -> (Network, FluidNet, FluidState, [usize; 2]) {
     let props = Props::standard();
     let mut d = Draft::new(Domain::Fluids);
     let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
@@ -214,8 +219,8 @@ fn stage() -> (Network, FluidNet, FluidState, [usize; 2]) {
     let fnet = FluidNet::new(&net, specs, props).unwrap();
     let fills = vec![
         Some(Fill { liquid: 0.0, t_liquid: 290.0, p: 30e6, t_gas: 290.0, gas: "helium".into() }),
-        Some(Fill { liquid: 2700.0, t_liquid: 90.0, p: 1.2e6, t_gas: 90.0, gas: "helium".into() }),
-        Some(Fill { liquid: 1150.0, t_liquid: 290.0, p: 1.2e6, t_gas: 290.0, gas: "helium".into() }),
+        Some(Fill { liquid: lox_kg, t_liquid: 90.0, p: 1.2e6, t_gas: 90.0, gas: "helium".into() }),
+        Some(Fill { liquid: rp1_kg, t_liquid: 290.0, p: 1.2e6, t_gas: 290.0, gas: "helium".into() }),
     ];
     let mut st = fnet.initial(0.0, &fills).unwrap();
     for v in ["engine:lox_valve/valve", "engine:rp1_valve/valve"] {
@@ -268,52 +273,133 @@ fn pressure_fed_stage_burns() {
     assert!(out.isp > 300.0 && out.isp < 350.0 && pc > 0.5e6, "{} {pc}", out.isp);
 }
 
-/// The same stage burned to depletion: the LOX-low event is located inside a
-/// step, the burn stops there, mass conserved. Long: run with
-/// `cargo test -p sim --release -- --ignored stage_burns_to_depletion`.
+/// A short load of the same stage burned to depletion, routinely: the
+/// LOX-low event is located inside a step, one call and frame-sized chunks
+/// meet it at the same epoch with the same bits (rule 4), mass is conserved,
+/// and closing the valves and putting the chamber out stops the flow.
+#[test]
+fn a_short_stage_burns_to_depletion() {
+    let watch = |t: &[usize; 2]| [(t[0], 20.0), (t[1], 10.0)];
+    let (net, fnet, mut one, tanks) = stage_with(200.0, 90.0);
+    let (m0, _) = fnet.totals(&one);
+    let he0 = fnet.gas_total(&one, "helium");
+    let hit = fnet.advance(&mut one, 100.0, ENV, &watch(&tanks)).unwrap();
+    let (_, _, mut chunked, _) = stage_with(200.0, 90.0);
+    let mut hit2 = None;
+    let mut t = 0.0;
+    while hit2.is_none() && t < 100.0 {
+        t += 1.0 / 60.0;
+        hit2 = fnet.advance(&mut chunked, t, ENV, &watch(&tanks)).unwrap();
+    }
+    let (Some((event, at)), Some((event2, at2))) = (hit, hit2) else { panic!("no depletion: {hit:?} {hit2:?}") };
+    assert_eq!((event, at, state_hash(&one)), (event2, at2, state_hash(&chunked)));
+    assert_eq!(event, Event::LiquidLow { volume: tanks[0] });
+    let (lox, ..) = fnet.contents(&one, tanks[0]);
+    let (m1, _) = fnet.totals(&one);
+    let burned = one.burned[0][0] + one.burned[0][1];
+    let he1 = fnet.gas_total(&one, "helium");
+    println!(
+        "short stage: LOX low at {at:.6} s after {} steps ({:.2} iterations a step), LOX {lox:.6} kg; lost {:.4} kg, \
+         burned {burned:.4} kg; helium drift {:.1e}",
+        one.steps,
+        one.iterations as f64 / one.steps as f64,
+        m0 - m1,
+        (he1 - he0) / he0
+    );
+    assert!((lox - 20.0).abs() < 1e-6, "{lox}");
+    assert!(((m0 - m1) - burned).abs() < 1e-9 * m0 && ((he1 - he0) / he0).abs() < 1e-14);
+    // Shutdown at the event: valves shut, the chamber out; the flows stop.
+    for v in ["engine:lox_valve/valve", "engine:rp1_valve/valve"] {
+        one.position[fnet.link(&net, v).unwrap()] = 0.0;
+    }
+    fnet.extinguish(&mut one, 0);
+    let burned = one.burned[0];
+    fnet.advance(&mut one, at + 1.0, ENV, &[]).unwrap();
+    let flows = fnet.link_flows(&one, ENV);
+    let after = one.burned[0][0] + one.burned[0][1] - burned[0] - burned[1];
+    println!("after shutdown: burned {after:.3e} kg more; flows {flows:?}");
+    assert!(after < 0.2 && fnet.engines(&one, ENV)[0].1.thrust == 0.0, "{after}");
+    assert!(flows[5].abs() < 1e-6 && flows[6].abs() < 1e-6, "{flows:?}");
+}
+
+/// The full stage burned to depletion (network-solvers.md 17.4: this stalled
+/// at 34.24 s until a trace species' partial pressure went to zero with its
+/// density). Long (85 s in a debug build): run with
+/// `cargo test -p sim -- --ignored stage_burns_to_depletion`. With
+/// `NET_CSV=<path>` it writes the burn's time series there every 0.5 s (t,
+/// Pc, thrust, Isp, O/F, each tank's ullage pressure and liquid mass, the
+/// bottle's pressure and temperature, Newton iterations a step).
 #[test]
 #[ignore]
 fn stage_burns_to_depletion() {
     let (_, fnet, mut s, tanks) = stage();
     let (m0, _) = fnet.totals(&s);
     let he0 = fnet.gas_total(&s, "helium");
+    let mut csv = String::from(
+        "t_s,pc_mpa,thrust_kn,isp_s,of,lox_ullage_mpa,lox_kg,rp1_ullage_mpa,rp1_kg,bottle_mpa,bottle_k,newton_per_step\n",
+    );
+    let row = |s: &FluidState, its: f64, csv: &mut String| {
+        let (pc, out) = fnet.engines(s, ENV)[0];
+        let inj = fnet.injector_flows(s)[0];
+        let (lox, _, p_lox, ..) = fnet.contents(s, tanks[0]);
+        let (rp1, _, p_rp1, ..) = fnet.contents(s, tanks[1]);
+        let (_, _, p_b, _, t_b) = fnet.contents(s, 0);
+        csv.push_str(&format!(
+            "{:.3},{:.5},{:.4},{:.2},{:.4},{:.5},{:.3},{:.5},{:.3},{:.4},{:.2},{its:.2}\n",
+            s.t,
+            pc / 1e6,
+            out.thrust / 1e3,
+            out.isp,
+            inj[0] / inj[1].max(1e-12),
+            p_lox / 1e6,
+            lox,
+            p_rp1 / 1e6,
+            rp1,
+            p_b / 1e6,
+            t_b
+        ));
+    };
+    row(&s, 0.0, &mut csv);
     let mut hit = None;
-    for k in 1..=1000 {
-        match fnet.advance(&mut s, k as f64, ENV, &[(tanks[0], 20.0), (tanks[1], 10.0)]) {
-            Ok(Some(h)) => {
-                hit = Some(h);
-                break;
-            }
-            Ok(None) => {}
-            Err(e) => {
-                let (_, _, p_lox, ..) = fnet.contents(&s, tanks[0]);
-                let (_, _, p_b, _, t_b) = fnet.contents(&s, 0);
-                panic!(
-                    "{e:?} after t {:.2} s: LOX ullage {p_lox:.0} Pa, bottle {p_b:.0} Pa at {t_b:.1} K, flows {:?}",
-                    s.t,
-                    fnet.link_flows(&s, ENV)
-                );
-            }
-        }
+    let mut k = 0;
+    while hit.is_none() && k < 2000 {
+        k += 1;
+        let (n0, i0) = (s.steps, s.iterations);
+        hit = fnet.advance(&mut s, 0.5 * k as f64, ENV, &[(tanks[0], 20.0), (tanks[1], 10.0)]).unwrap_or_else(|e| {
+            let (_, _, p_lox, ..) = fnet.contents(&s, tanks[0]);
+            let (_, _, p_b, _, t_b) = fnet.contents(&s, 0);
+            panic!("{e:?} after t {:.2} s: LOX ullage {p_lox:.0} Pa, bottle {p_b:.0} Pa at {t_b:.1} K", s.t)
+        });
+        let n = (s.steps - n0).max(1);
+        row(&s, (s.iterations - i0) as f64 / n as f64, &mut csv);
+    }
+    if let Ok(path) = std::env::var("NET_CSV") {
+        std::fs::write(&path, &csv).unwrap_or_else(|e| panic!("{path}: {e}"));
     }
     let (m1, _) = fnet.totals(&s);
     let he1 = fnet.gas_total(&s, "helium");
     let (pc, out) = fnet.engines(&s, ENV)[0];
     let (lox, ..) = fnet.contents(&s, tanks[0]);
+    let (_, _, p_b, _, t_b) = fnet.contents(&s, 0);
+    let (_, _, p_rp1, ..) = fnet.contents(&s, tanks[1]);
     println!(
         "depletion: {hit:?} after {} steps ({:.2} Newton iterations a step); LOX {lox:.3} kg; Pc {:.3} MPa, thrust {:.2} kN; \
-         helium drift {:.1e}; propellant lost {:.2} kg, burned {:.2} kg; hash {:016x}",
+         RP-1 ullage {:.3} MPa, bottle {:.2} MPa at {t_b:.1} K; helium drift {:.1e}; propellant lost {:.2} kg, burned {:.2} kg; \
+         hash {:016x}",
         s.steps,
         s.iterations as f64 / s.steps as f64,
         pc / 1e6,
         out.thrust / 1e3,
+        p_rp1 / 1e6,
+        p_b / 1e6,
         (he1 - he0) / he0,
         m0 - m1,
         s.burned[0][0] + s.burned[0][1],
         state_hash(&s)
     );
-    assert!(hit.is_some());
+    assert_eq!(hit.map(|h| h.0), Some(Event::LiquidLow { volume: tanks[1] }));
     assert!(((he1 - he0) / he0).abs() < 1e-13);
+    assert!(((m0 - m1) - (s.burned[0][0] + s.burned[0][1])).abs() < 1e-9 * m0);
 }
 
 /// PARTS's generic two-stage launcher (`data/craft_model/craft/small-launcher.ron`)

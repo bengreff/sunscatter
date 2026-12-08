@@ -318,23 +318,55 @@ impl Fluid {
         (l + d * (t - self.t_hi), d)
     }
 
-    /// p and u of a single-phase gas at (T, ρ). The vapour table covers low
-    /// densities up to 1.05 T_c, the gas table everything above 1.02 T_c; in
-    /// their overlap the vapour table holds what is below its reference.
-    pub fn gas(&self, t: f64, rho: f64) -> Gas {
-        let use_vap = match (&self.vap, &self.gas) {
+    /// Whether a gas at (T, ρ) is read from the vapour table (else the gas
+    /// table). The vapour table covers low densities up to 1.05 T_c, the gas
+    /// table everything above 1.02 T_c; in their overlap the vapour table
+    /// holds what is below its reference.
+    fn uses_vap(&self, t: f64, lr: f64) -> bool {
+        match (&self.vap, &self.gas) {
             (Some((v, _)), Some((g, gx))) => {
                 let t_gas = match gx {
                     XAxis::T => g.x.x0,
                     XAxis::LnT => exp(g.x.x0),
                 };
-                t < t_gas || (t < v.x.end() && ln(rho) <= self.vap_ref(t).0)
+                t < t_gas || (t < v.x.end() && lr <= self.vap_ref(t).0)
             }
             (Some(_), None) => true,
             _ => false,
-        };
+        }
+    }
+
+    /// The lowest density the tables hold at `t` (kg/m³): the vapour table's
+    /// lowest node below its reference, or the gas table's.
+    fn rho_floor(&self, t: f64) -> f64 {
+        match (&self.vap, &self.gas) {
+            (Some((v, _)), _) if self.uses_vap(t, f64::NEG_INFINITY) => exp(self.vap_ref(t).0 + v.y.x0),
+            (_, Some((g, _))) => exp(g.y.x0),
+            _ => 0.0,
+        }
+    }
+
+    /// p and u of a single-phase gas at (T, ρ) (see [`Fluid::uses_vap`] for
+    /// which table). **Below the tables' lowest density the gas is ideal:**
+    /// p = p(T, ρ_floor)·ρ/ρ_floor and u = u(T, ρ_floor), continuous at the
+    /// floor and zero at zero density, so a trace of a species adds the
+    /// partial pressure it holds and no more. (Held at the floor instead, a
+    /// trace of oxygen in a helium ullage, put there by round-off, added
+    /// about 75 Pa and made Newton cycle: network-solvers.md 17.4.) Zero
+    /// and negative densities (a Newton iterate) take the same line.
+    pub fn gas(&self, t: f64, rho: f64) -> Gas {
+        let floor = self.rho_floor(t);
+        if (rho < floor || rho.is_nan()) && floor > 0.0 {
+            let g = self.gas_table(t, floor);
+            let k = rho / floor;
+            return Gas { p: g.p * k, u: g.u, dp_dt: g.dp_dt * k, du_dt: g.du_dt, dp_drho: g.p / floor, du_drho: 0.0 };
+        }
+        self.gas_table(t, rho)
+    }
+
+    fn gas_table(&self, t: f64, rho: f64) -> Gas {
         let lr = ln(rho);
-        if use_vap {
+        if self.uses_vap(t, lr) {
             let (tb, ax) = self.vap.as_ref().expect("vap");
             let (lrv, dlrv) = self.vap_ref(t);
             let (x, dxdt) = Self::x_of(*ax, t);
@@ -398,17 +430,21 @@ impl Fluid {
 /// An ideal mixture of real gases in one volume (an ullage): each species at
 /// its own partial density, p = Σ pₛ(T, ρₛ), U/V = Σ ρₛ·uₛ(T, ρₛ). Returns
 /// (T, p, ∂p/∂T at fixed densities) from the energy per volume `e` (J/m³),
-/// `iters` Newton steps from `t0`. The species sums run in the given order.
+/// `iters` Newton steps from `t0`, held inside the widest range any listed
+/// species' tables cover. The species sums run in the given order.
+///
+/// Every species with a non-zero density counts, a trace or a negative
+/// Newton iterate included: [`Fluid::gas`] is ideal below its tables, so a
+/// species' share goes to zero with its density and the closure stays smooth
+/// in every species' mass (network-solvers.md 17.4). The temperature range
+/// does not depend on which species are present, for the same reason.
 pub fn mix(species: &[(&Fluid, f64)], e: f64, t0: f64, iters: usize) -> (f64, f64, f64) {
-    let (lo, hi) = species
-        .iter()
-        .filter(|(_, rho)| *rho > 0.0)
-        .fold((0.0f64, f64::INFINITY), |(lo, hi), (f, _)| (lo.max(f.t_min), hi.min(f.t_max)));
+    let (lo, hi) = species.iter().fold((f64::INFINITY, 0.0f64), |(lo, hi), (f, _)| (lo.min(f.t_min), hi.max(f.t_max)));
     let mut t = t0.clamp(lo, hi);
     let eval = |t: f64| {
         let (mut p, mut ev, mut dp, mut de) = (0.0, 0.0, 0.0, 0.0);
         for (f, rho) in species {
-            if *rho > 0.0 {
+            if *rho != 0.0 {
                 let g = f.gas(t, *rho);
                 p += g.p;
                 ev += rho * g.u;
