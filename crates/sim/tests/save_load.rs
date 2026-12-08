@@ -250,8 +250,14 @@ fn every_vessels_controls_and_settings_in_flight_round_trip() {
     let mut loaded = save.vessels;
     assert_eq!(loaded[0].controls().throttle, 0.25);
     assert!(!loaded[1].controls().sas);
+    // Each advanced to `now` (a setting acts from its arrival at the
+    // vessel's own time, D129), then asked what it acts on.
     for t in [1.0, 1.5, 2.0] {
         let now = t0().add_seconds(t);
+        for v in [&mut fleet[2], &mut loaded[2]] {
+            let c = *v.received_controls();
+            v.advance(&w, now, &c, usize::MAX);
+        }
         let (a, b) = (fleet[2].acting_controls(now, delay), loaded[2].acting_controls(now, delay));
         assert_eq!(a, b, "at {t} s");
         assert_eq!(a.throttle, if t < 1.5 { 0.0 } else { 1.0 }, "at {t} s");

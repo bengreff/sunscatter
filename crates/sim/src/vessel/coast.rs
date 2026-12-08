@@ -148,8 +148,7 @@ impl Vessel {
         // A wreck has no engine or controls; the pilot's RCS mode gates and
         // scales the inputs (`systems::rcs::pilot`).
         let cut = Controls::default();
-        let pilot = crate::systems::rcs::pilot(controls);
-        let controls = if self.destroyed.is_some() { &cut } else { &pilot };
+        let (caller, wreck) = (*controls, self.destroyed.is_some());
         let live_at_start = matches!(self.phase, Phase::Powered { .. });
         loop {
             // Broken up, or in a bubble waiting for a split (D082): nothing
@@ -163,6 +162,11 @@ impl Vessel {
             if self.breakup.is_some() {
                 return (self.time, budget.spent);
             }
+            // The settings that have reached an uncrewed vessel by now act
+            // from here (D129, `helm`); it stops at the next arrival as at
+            // an order.
+            let pilot = crate::systems::rcs::pilot(&self.reached_controls(&caller));
+            let controls = if wreck { &cut } else { &pilot };
             // A planned burn's program wakes at its own epoch (D129).
             self.wake_program(world, controls);
             let step = match self.order_stop() {

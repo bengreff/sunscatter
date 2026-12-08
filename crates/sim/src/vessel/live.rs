@@ -362,7 +362,9 @@ impl Vessel {
         while self.time.add_seconds(TICK) <= target {
             // Orders due by this tick's start (a craft of parts).
             self.apply_orders(world);
-            if self.breakup.is_some() {
+            // A setting arriving by this tick's start: the advance acts on it
+            // from this tick (`helm`).
+            if self.breakup.is_some() || self.arrival_due() {
                 return;
             }
             let design = self.craft.design().clone();

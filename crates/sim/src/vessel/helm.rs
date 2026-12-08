@@ -13,6 +13,14 @@
 //!
 //! The pilot's momentary inputs (rotation and translation keys) are the
 //! active vessel's only: the game zeroes them on the vessel it leaves.
+//!
+//! A setting acts from its own arrival epoch, whatever the frames (D129;
+//! warp-invariance.md D2): the advance stops there as at an order's epoch
+//! (a coast exactly at it, live ticks from the first tick at or after it)
+//! and acts on what arrived in place of the controls its caller passed from
+//! the frame's start ([`Helm::reached`]). The caller sends each setting at
+//! the frame's clock (the one accepted break: input lands at the epoch of
+//! the frame it arrives in).
 
 use super::{Controls, Vessel, VesselId};
 use crate::time::Epoch;
@@ -64,6 +72,11 @@ pub struct Helm {
     /// ones until the caller passes others.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     taken: Option<Controls>,
+    /// The caller's controls that a setting arriving inside its step
+    /// superseded ([`Helm::reached`]): while the caller passes these, the
+    /// vessel acts on `received` in their place.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    superseded: Option<Controls>,
     /// Notifications on (D128, software-layers.md §5): a risk to this craft
     /// stops time warp (`ship_os::warp_stop`). Off, nothing on it does; its
     /// events are still logged. The game's setting for the craft, not a
@@ -89,7 +102,7 @@ impl Default for Helm {
 impl Helm {
     /// Controls `set`, already received.
     pub fn new(set: Controls) -> Self {
-        Helm { set, received: set, queue: VecDeque::new(), taken: None, notify: true }
+        Helm { set, received: set, queue: VecDeque::new(), taken: None, superseded: None, notify: true }
     }
 
     /// Whether a risk to the craft stops warp (D128).
@@ -140,6 +153,13 @@ impl Helm {
     /// otherwise those that have reached it, the setting at `now` sent with
     /// one-way `delay` (s; `None`: no signal, nothing sent).
     pub fn acting(&mut self, now: Epoch, crewed: bool, delay: Option<f64>) -> Controls {
+        self.acting_until(now, now, crewed, delay)
+    }
+
+    /// [`Helm::acting`], receiving only what has arrived by `reached` (the
+    /// vessel's own time: what arrives after it acts from its arrival
+    /// inside the vessel's advance, [`Helm::reached`]).
+    fn acting_until(&mut self, now: Epoch, reached: Epoch, crewed: bool, delay: Option<f64>) -> Controls {
         if crewed {
             self.queue.clear();
             self.received = self.set;
@@ -151,10 +171,42 @@ impl Helm {
                 self.queue.push_back((now.add_seconds(d), self.set));
             }
         }
+        self.receive(reached);
+        self.received
+    }
+
+    /// Takes every setting that has arrived by `now`; whether any did.
+    fn receive(&mut self, now: Epoch) -> bool {
+        let mut any = false;
         while self.queue.front().is_some_and(|(t, _)| now.seconds_since(*t) >= 0.0) {
             self.received = self.queue.pop_front().expect("front").1;
+            any = true;
         }
-        self.received
+        any
+    }
+
+    /// The epoch the next setting on its way reaches the vessel.
+    pub(super) fn next_arrival(&self) -> Option<Epoch> {
+        self.queue.front().map(|q| q.0)
+    }
+
+    /// The controls the vessel acts on at `now` (its time, inside an
+    /// advance) with the caller's `controls`: once a setting has arrived
+    /// inside the caller's step, what arrived, in place of the caller's
+    /// (from the frame's start) for as long as the caller passes them; the
+    /// caller's otherwise (a crewed vessel's, or a new frame's).
+    pub(super) fn reached(&mut self, now: Epoch, controls: &Controls) -> Controls {
+        if self.receive(now) {
+            self.superseded = Some(*controls);
+        }
+        match self.superseded {
+            Some(s) if s == *controls => self.received,
+            Some(_) => {
+                self.superseded = None;
+                *controls
+            }
+            None => *controls,
+        }
     }
 
     /// Settings sent and not yet received.
@@ -194,7 +246,27 @@ impl Vessel {
     /// one-way `delay` from its operator (s; `None`: no signal).
     pub fn acting_controls(&mut self, now: Epoch, delay: Option<f64>) -> Controls {
         let crewed = self.crew() > 0;
-        self.helm.acting(now, crewed, delay)
+        let reached = if self.time < now { self.time } else { now };
+        self.helm.acting_until(now, reached, crewed, delay)
+    }
+
+    /// The controls the vessel acts on at its time with its caller's
+    /// `controls` ([`Helm::reached`]): settings that reached it inside the
+    /// caller's step act from their arrival.
+    pub(super) fn reached_controls(&mut self, controls: &Controls) -> Controls {
+        self.helm.reached(self.time, controls)
+    }
+
+    /// Whether a setting reaches the vessel at or before its time: a tick
+    /// loop returns to its advance, which acts on it from this tick.
+    pub(super) fn arrival_due(&self) -> bool {
+        self.helm.next_arrival().is_some_and(|a| a.seconds_since(self.time) <= 0.0)
+    }
+
+    /// The epoch the next setting on its way reaches the vessel: a
+    /// continuous advance stops there (`order_stop`).
+    pub(super) fn next_arrival(&self) -> Option<Epoch> {
+        self.helm.next_arrival()
     }
 }
 

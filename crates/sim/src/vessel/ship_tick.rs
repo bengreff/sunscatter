@@ -126,7 +126,10 @@ impl Vessel {
         // scheduled program runs at its own (D129).
         let wake = continuous.then(|| self.program_stop()).flatten();
         let programs = continuous.then(|| self.programs_stop()).flatten();
-        [order, wake, programs].into_iter().flatten().reduce(|a, b| if b < a { b } else { a })
+        // A setting on its way to an uncrewed vessel acts from its arrival
+        // (`helm`), any craft's.
+        let arrival = continuous.then(|| self.next_arrival()).flatten();
+        [order, wake, programs, arrival].into_iter().flatten().reduce(|a, b| if b < a { b } else { a })
     }
 
     /// Applies every order due at the vessel's time (see the module), then
@@ -161,7 +164,8 @@ impl Vessel {
     pub(super) fn advance_held(&mut self, world: &World, target: Epoch, controls: &Controls) {
         while self.time.add_seconds(TICK) <= target {
             self.apply_orders(world);
-            if self.breakup.is_some() || !self.clamped() || !self.ship_needs_ticks() {
+            // A setting arriving now: the advance acts on it from this tick.
+            if self.breakup.is_some() || !self.clamped() || !self.ship_needs_ticks() || self.arrival_due() {
                 return;
             }
             let Phase::Landed { body, .. } = self.phase else { return };

@@ -671,14 +671,15 @@ fn d1_a_target_hold_on_a_vessel_is_the_same_at_every_warp() {
 }
 
 /// D2: an uncrewed vessel's new setting (prograde instead of holding its
-/// attitude), sent at t₀ with a 1.3 s light delay, reaches it at t₀ + 1.3 s,
-/// but the vessel acts on it from the first frame start after that
-/// (`Helm::acting`, called once per frame by `fleet_controls`): 1.32 s at
-/// 1×, a whole 300 s frame at 10⁵×. The game's other delayed commands
+/// attitude), sent at t₀ with a 1.3 s light delay, reaches it at t₀ + 1.3 s
+/// and acts from there at every warp: the advance stops at the arrival as
+/// at an order's epoch (`vessel::helm`, `Helm::reached`). Before the fix
+/// the vessel acted on it from the first frame start after the arrival
+/// (`Helm::acting`, once per frame): 1.32 s at 1×, a whole 300 s frame at
+/// 10⁵×, 109.5° apart after 300 s. The game's other delayed commands
 /// (`game::commands::InFlight`: plans, holds, the sequence's edits) are
-/// applied the same way; ship orders are not (`Vessel::order_at`, exact).
+/// still applied at frame starts (warp-invariance.md D2).
 #[test]
-#[ignore = "D129 divergence D2: delayed settings act at frame starts (warp-invariance.md)"]
 fn d2_an_uncrewed_setting_acts_at_its_arrival_at_every_warp() {
     let w = world();
     let mut v = small_at(&w, 1, 0.0);
