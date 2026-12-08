@@ -2,25 +2,28 @@
 //! `docs/technical/aero-thermal.md`).
 //!
 //! [`bake`] runs once per craft design; [`aero_forces`] runs per tick. Both
-//! are pure. The runtime blends three regimes:
+//! are pure. The runtime blends the regimes:
 //!
-//! * **Hypersonic continuum (M ≥ 5):** modified Newtonian, Cp = Cp,max·sin²θ
-//!   on exposed cells, Cp,max from the Rayleigh pitot formula ([`air::cp_max`])
-//!   with the effective γ of equilibrium air behind the shock at the
-//!   flight speed ([`air::real_gas_gamma`]: Cp,max 1.84 → ≈ 1.94 at
-//!   11 km/s).
 //! * **Subsonic (M < 0.8):** pressure drag q·Cd₀·A along the flow (A the
 //!   projected area, Cd₀ a craft property; blunt bodies ≈ 0.8): the Newtonian pressure
 //!   distribution scaled to that drag, so the centre of pressure is the
 //!   shape's. Where the scale would exceed Cp,max (slender shapes), the
 //!   normal force stays Newtonian and the extra drag acts at the Newtonian
 //!   drag lever.
-//! * **Transonic and supersonic:** the wave drag of the area distribution
-//!   along the flow ([`wave`], von Kármán's slender-body integral, capped
-//!   for blunt shapes) joins the Cd₀ drag from M 0.8, fully from M 1;
-//!   **1.2–5:** linear in M to the hypersonic force and moment.
+//! * **Supersonic and hypersonic (M ≥ 1.2):** each exposed cell facing the
+//!   flow takes its local-inclination pressure ([`supersonic`]): the
+//!   tangent cone's (Rasmussen's closed form, within 3 % of Taylor-Maccoll)
+//!   while a cone of its inclination would carry an attached shock,
+//!   modified Newtonian's beyond (Cp,max from the Rayleigh pitot formula,
+//!   [`air::cp_max`], with the effective γ of equilibrium air behind the
+//!   shock at the flight speed, [`air::real_gas_gamma`]: Cp,max 1.84 →
+//!   ≈ 1.94 at 11 km/s). Cd₀ plays no part: the forebody's wave drag is the
+//!   law's, the base's suction [`base`]'s.
+//! * **Transonic (0.8-1.2):** the subsonic model blends into the supersonic
+//!   law at M 1.2 ([`supersonic_share`], smoothstep): the drag rise.
 //! * **Slender bodies and fins** ([`slender`]), full to M 4 and faded out
-//!   by M 5 (where Newtonian takes over): where the craft is slender along
+//!   by M 5 (where the local-inclination law's own normal force takes
+//!   over): where the craft is slender along
 //!   the flow, the slender-body normal force (Munk's potential term and
 //!   Allen–Perkins crossflow, per section along the long axis) with the
 //!   drag as an axial force replaces the distribution's force; fins add
@@ -48,6 +51,7 @@ pub mod lattice;
 pub mod relief;
 pub mod shock;
 pub mod slender;
+pub mod supersonic;
 pub mod wave;
 
 pub use bake::{bake, AeroBake, BakeOptions, CellGeometry, DirSums, Exposure, Relief};
@@ -55,8 +59,12 @@ pub use bake::{bake, AeroBake, BakeOptions, CellGeometry, DirSums, Exposure, Rel
 use crate::math;
 use glam::DVec3;
 
-/// Hypersonic from this Mach number.
+/// The slender-body and fin lift models are gone by this Mach number.
 pub const HYPERSONIC_MACH: f64 = 5.0;
+/// The subsonic model starts to blend into the supersonic law here.
+pub const TRANSONIC_MACH: f64 = 0.8;
+/// The supersonic law ([`supersonic`]) alone from this Mach number.
+pub const SUPERSONIC_MACH: f64 = 1.2;
 /// Slender-body and fin lift at full strength up to this Mach number,
 /// fading to none at [`HYPERSONIC_MACH`].
 pub const LIFT_FULL_MACH: f64 = 4.0;
@@ -107,6 +115,13 @@ pub fn bridge(knudsen: f64) -> f64 {
     }
 }
 
+/// The supersonic law's share of the pressure model at Mach `mach`: none
+/// below [`TRANSONIC_MACH`], smoothstep to all of it at [`SUPERSONIC_MACH`].
+pub fn supersonic_share(mach: f64) -> f64 {
+    let x = ((mach - TRANSONIC_MACH) / (SUPERSONIC_MACH - TRANSONIC_MACH)).clamp(0.0, 1.0);
+    x * x * (3.0 - 2.0 * x)
+}
+
 /// Weight of the attached-flow lift models (slender body, fins): 1 to
 /// [`LIFT_FULL_MACH`], 0 from [`HYPERSONIC_MACH`], linear between.
 fn lift_weight(mach: f64) -> f64 {
@@ -122,34 +137,35 @@ fn continuum(bake: &AeroBake, s: &DirSums, d: DVec3, flow: &Flow, cd0: f64) -> (
 }
 
 /// The pressure model by regime (bases at the subsonic Cd₀'s suction,
-/// fading with it into Newtonian).
+/// fading with it into the supersonic law).
 fn pressure(bake: &AeroBake, s: &DirSums, d: DVec3, flow: &Flow, cd0: f64) -> (DVec3, DVec3) {
     let (mach, gamma) = (flow.mach, flow.gamma);
-    let newtonian = |cp: f64| (s.newton * cp, s.newton_moment * cp);
-    // Newtonian with the equilibrium-air stagnation pressure at entry speeds.
-    let g_eff = flow.gas.real_gas_gamma(gamma, flow.speed);
-    if mach >= HYPERSONIC_MACH {
-        return newtonian(air::cp_max(g_eff, mach));
-    }
-    // Subsonic: the Newtonian distribution scaled so its drag is Cd₀·A
-    // (the centre of pressure stays the shape's); where that scale exceeds
-    // Cp,max (slender shapes), lift stays Newtonian and the extra drag acts
-    // at the Newtonian drag lever.
-    // Transonic and supersonic: the wave drag of the area distribution
-    // along the flow joins the drag, at the same lever.
     let drag_n = s.newton.dot(d);
-    let wave = wave::mach_factor(mach) * bake.wave_at(d).min(wave::WAVE_CAP * s.area);
-    let kappa = if drag_n > 1e-12 { (cd0 * s.area + wave) / drag_n } else { 0.0 };
-    let k_lift = kappa.min(air::cp_max_limit(gamma));
-    let extra = kappa - k_lift;
-    let sub = (s.newton * k_lift + d * (drag_n * extra), s.newton_moment * k_lift + s.drag_lever.cross(d) * extra);
-    let (mut f, mut m) = if mach < 1.2 {
-        sub
-    } else {
-        let hyper = newtonian(air::cp_max(g_eff, HYPERSONIC_MACH));
-        let w = (mach - 1.2) / (HYPERSONIC_MACH - 1.2);
-        (sub.0 + (hyper.0 - sub.0) * w, sub.1 + (hyper.1 - sub.1) * w)
-    };
+    let share = supersonic_share(mach);
+    let (mut f, mut m) = (DVec3::ZERO, DVec3::ZERO);
+    if share < 1.0 {
+        // Subsonic: the Newtonian distribution scaled so its drag is Cd₀·A
+        // (the centre of pressure stays the shape's); where that scale
+        // exceeds Cp,max (slender shapes), lift stays Newtonian and the
+        // extra drag acts at the Newtonian drag lever.
+        let kappa = if drag_n > 1e-12 { cd0 * s.area / drag_n } else { 0.0 };
+        let k_lift = kappa.min(air::cp_max_limit(gamma));
+        let extra = kappa - k_lift;
+        let w = 1.0 - share;
+        f += (s.newton * k_lift + d * (drag_n * extra)) * w;
+        m += (s.newton_moment * k_lift + s.drag_lever.cross(d) * extra) * w;
+    }
+    if share > 0.0 {
+        // The local-inclination law, at M 1.2 through the transonic blend;
+        // with the equilibrium-air γ at entry speeds.
+        let at = mach.max(SUPERSONIC_MACH);
+        let g_eff = flow.gas.real_gas_gamma(gamma, flow.speed);
+        let law = supersonic::Law::new(at, g_eff, air::cp_max(g_eff, at));
+        let e = bake.exposure_weights(d);
+        let (fs, ms) = supersonic::sums(&bake.geometry, d, &law, |i| e.at(i));
+        f += fs * share;
+        m += ms * share;
+    }
     let lift = lift_weight(mach);
     if lift == 0.0 {
         return (f, m);

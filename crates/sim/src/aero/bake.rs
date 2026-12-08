@@ -40,8 +40,9 @@ impl Default for BakeOptions {
 }
 
 /// The sums for one flow direction **d** (body axes; moments about the
-/// craft origin). With w = A·f (area × exposure) and s = sin θ = −n·d over
-/// exposed cells (s > 0):
+/// craft origin). With w = A·f (area × exposure), s = sin θ the cell's
+/// mean −n·d ([`CellGeometry::sin_to`]) over exposed cells (s > 0), and n
+/// its vector area per unit area ([`CellGeometry::mean_normal`]):
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct DirSums {
     /// Newtonian force per unit q·Cp,max: Σ w s² (−n) (m²).
@@ -58,9 +59,12 @@ pub struct DirSums {
     /// Effective nose radius for stagnation heating (m).
     pub nose_radius: f64,
     /// Over the bases, the cells turned downstream more steeply than 45°
-    /// (separated; [`super::base`]): Σ A·n (m², its component along the
-    /// flow the projected base area) and its moment Σ c × A·n (m³): a
-    /// uniform base suction pulls along them.
+    /// (separated; [`super::base`]), each by the share of it seen from
+    /// behind (its exposure to the reversed flow, so a base behind engine
+    /// bells counts only where the bells do not cover it, and their exits
+    /// count instead): Σ e·V (m², its component along the flow the
+    /// projected base area) and its moment Σ c × e·V (m³): a uniform base
+    /// suction pulls along them.
     pub base: DVec3,
     pub base_moment: DVec3,
 }
@@ -74,11 +78,45 @@ pub struct CellGeometry {
     /// Second moment of the cell's area about its centroid (m⁴): xx, yy,
     /// zz, xy, xz, yz (from its triangles; zero from [`Self::of`]).
     pub spread: [f64; 6],
+    /// The cell's vector area Σ A·n over its triangles (m²; `normal × area`
+    /// from [`Self::of`]): shorter than `area` where the cell is curved (a
+    /// cell spanning half a ring near a cone's tip has |V| ≈ 0.68·A).
+    pub vector: DVec3,
 }
 
 impl CellGeometry {
     pub fn of(c: &Cell) -> Self {
-        CellGeometry { centroid: c.centroid, normal: c.normal, area: c.area, spread: [0.0; 6] }
+        CellGeometry {
+            centroid: c.centroid,
+            normal: c.normal,
+            area: c.area,
+            spread: [0.0; 6],
+            vector: c.normal * c.area,
+        }
+    }
+
+    /// The mean of sin θ = −n·d over the cell's triangles (θ the
+    /// inclination to the flow direction `d`), −V·d/A: so that A·sin θ is
+    /// the cell's exact projected area along `d`. The unit `normal`'s
+    /// −n·d overstates it on a curved cell (by 48 % on a half ring of a
+    /// 17.6° cone: averaging the triangles' normals shortens the radial
+    /// part, not the axial one).
+    pub fn sin_to(&self, d: DVec3) -> f64 {
+        if self.area > 0.0 {
+            -self.vector.dot(d) / self.area
+        } else {
+            0.0
+        }
+    }
+
+    /// The cell's vector area per unit area, V/A: the direction and share
+    /// of a uniform pressure's force on it (−p·V).
+    pub fn mean_normal(&self) -> DVec3 {
+        if self.area > 0.0 {
+            self.vector / self.area
+        } else {
+            DVec3::ZERO
+        }
     }
 
     /// Half the cell's extent along the unit direction `d`: √(3·σ²) with σ²
@@ -278,6 +316,9 @@ pub fn bake(surface: &Surface, cells: &Cells, opts: &BakeOptions) -> AeroBake {
     for (t, &(_, n, a)) in tris.iter().enumerate() {
         vector[cells.tri_cell[t] as usize] += n * a;
     }
+    for (g, v) in geometry.iter_mut().zip(&vector) {
+        g.vector = *v;
+    }
     let mut fins = super::fin_search::find_fins(surface, cells, &geometry, WING_RATIO * 2.0 * radius);
     super::slender::attach(&mut fins, &geometry, &sections);
     let shared = Shared {
@@ -387,19 +428,26 @@ fn direction(shared: &Shared, scratch: &mut Scratch, d: DVec3) -> Direction {
     }
     // From the quantised exposure, as the run time sees it.
     let fq = |i: usize| f64::from(exposure[i]) / 255.0;
-    let area = direction_sums(shared.geometry, d, fq).area;
+    let area = direction_sums(shared.geometry, d, fq, |_| 0.0).area;
     let nose_radius = nose(shared.geometry, d, fq, area);
     Direction { exposure, nose_radius, extent: hi - lo, wave, relief, area }
 }
 
-/// The sums for direction `d` given each cell's exposure (no nose radius).
-pub fn direction_sums(cells: &[CellGeometry], d: DVec3, f: impl Fn(usize) -> f64) -> DirSums {
+/// The sums for direction `d` given each cell's exposure `f` and its
+/// exposure `rear` to the reversed flow (for the bases; no nose radius).
+pub fn direction_sums(
+    cells: &[CellGeometry],
+    d: DVec3,
+    f: impl Fn(usize) -> f64,
+    rear: impl Fn(usize) -> f64,
+) -> DirSums {
     let mut s = DirSums::default();
     for (i, c) in cells.iter().enumerate() {
-        let sin = -c.normal.dot(d);
+        let sin = c.sin_to(d);
         if -sin > super::friction::SEPARATED {
-            s.base += c.normal * c.area;
-            s.base_moment += c.centroid.cross(c.normal * c.area);
+            let v = c.vector * rear(i);
+            s.base += v;
+            s.base_moment += c.centroid.cross(v);
         }
         if sin <= 0.0 {
             continue;
@@ -408,8 +456,9 @@ pub fn direction_sums(cells: &[CellGeometry], d: DVec3, f: impl Fn(usize) -> f64
         if w <= 0.0 {
             continue;
         }
-        s.newton -= c.normal * (w * sin * sin);
-        s.newton_moment -= c.centroid.cross(c.normal) * (w * sin * sin);
+        let n = c.mean_normal();
+        s.newton -= n * (w * sin * sin);
+        s.newton_moment -= c.centroid.cross(n) * (w * sin * sin);
         s.drag_lever += c.centroid * (w * sin * sin * sin);
         s.area += w * sin;
         s.area_moment += c.centroid * (w * sin);
@@ -552,6 +601,7 @@ impl AeroBake {
             }
             put(g.area);
             g.spread.into_iter().for_each(&mut put);
+            g.vector.to_array().into_iter().for_each(&mut put);
         }
         self.nose_radius.iter().for_each(|&r| put(r));
         put(self.length);
@@ -579,10 +629,11 @@ impl AeroBake {
 
     /// The sums at flow direction `d` (unit, body axes): over the cells,
     /// with the exposure interpolated barycentrically between the three
-    /// grid directions around `d`; the nose radius interpolated likewise.
+    /// grid directions around `d` (the bases' around −d); the nose radius
+    /// interpolated likewise.
     pub fn sums_at(&self, d: DVec3) -> DirSums {
-        let e = self.exposure_weights(d);
-        let mut s = direction_sums(&self.geometry, d, |i| e.at(i));
+        let (e, rear) = (self.exposure_weights(d), self.exposure_weights(-d));
+        let mut s = direction_sums(&self.geometry, d, |i| e.at(i), |i| rear.at(i));
         s.nose_radius = self.nose_radius_at(d);
         s
     }

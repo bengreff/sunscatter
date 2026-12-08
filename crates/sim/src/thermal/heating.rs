@@ -220,8 +220,10 @@ fn sunlight(bake: &AeroBake, cells: &[Cell], sun: DVec3, scratch: &mut [f64], ou
     if flux > 0.0 {
         let l = sun / flux;
         bake.exposure_at(l, scratch);
-        for ((o, c), &f) in out.iter_mut().zip(cells).zip(scratch.iter()) {
-            let cos = -c.normal.dot(l);
+        for (((o, c), g), &f) in out.iter_mut().zip(cells).zip(&bake.geometry).zip(scratch.iter()) {
+            // The cell's mean cos θ over its triangles: A·cos θ its exact
+            // projected area (a curved cell's unit normal overstates it).
+            let cos = g.sin_to(l);
             if cos > 0.0 {
                 *o += c.emissivity * flux * cos * f * c.area;
             }
@@ -243,8 +245,8 @@ pub fn free_molecular_heat(
     out: &mut [f64],
 ) {
     bake.exposure_at(dir, scratch);
-    for ((h, c), &f) in out.iter_mut().zip(cells).zip(scratch.iter()) {
-        let cos = -c.normal.dot(dir);
+    for (((h, c), g), &f) in out.iter_mut().zip(cells).zip(&bake.geometry).zip(scratch.iter()) {
+        let cos = g.sin_to(dir);
         if cos > 0.0 {
             *h += flux * cos * f * c.area * weight;
         }
@@ -284,10 +286,10 @@ pub fn coast_heat(
     for (row, s) in exposure.chunks_exact_mut(n.max(1)).zip(&samples) {
         bake.exposure_at(s.0, row);
     }
-    for (i, (o, c)) in out.iter_mut().zip(cells).enumerate() {
+    for (i, ((o, c), g)) in out.iter_mut().zip(cells).zip(&bake.geometry).enumerate() {
         let mut h = 0.0;
         for (k, &(d, flux, weight)) in samples.iter().enumerate() {
-            let cos = -c.normal.dot(d);
+            let cos = g.sin_to(d);
             let f = exposure[k * n + i];
             let add = match (cos > 0.0, k >= lit, sun_weight) {
                 (false, _, _) => 0.0,

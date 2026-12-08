@@ -108,24 +108,38 @@ fn sphere_nose_radius_is_its_radius() {
 }
 
 #[test]
-fn cone_newtonian_forces_match_the_sin2_integral() {
-    // Newtonian cone at incidence α ≤ δ, per Cp,max on the base area
-    // (Anderson, Hypersonic and High-Temperature Gas Dynamics §3.3):
-    // C_A = sin²δ + ½ sin²α (1 − 3 sin²δ), C_N = ½ cos²δ sin 2α.
-    let (sd, cd) = (math::sin(CONE_HALF_ANGLE), math::cos(CONE_HALF_ANGLE));
-    for alpha_deg in [0.0f64, 5.0, 10.0] {
-        let a = alpha_deg.to_radians();
-        let (sa, ca) = (math::sin(a), math::cos(a));
-        // Nose-first: the air moves along −Z, tilted toward −X.
-        let f = flow(DVec3::new(-sa, 0.0, -ca), 20.0, 1e-5);
-        let (force, _) = aero_forces(cone(), &f, 0.8);
-        let norm = f.q * cp_max(1.4, 20.0) * math::PI;
-        let (axial, normal) = (-force.z / norm, -force.x / norm);
-        let want_a = sd * sd + 0.5 * sa * sa * (1.0 - 3.0 * sd * sd);
-        let want_n = 0.5 * cd * cd * math::sin(2.0 * a);
-        assert!((axial / want_a - 1.0).abs() < 0.03, "α {alpha_deg}: C_A {axial} vs {want_a}");
-        assert!((normal - want_n).abs() < 0.03 * want_a.max(want_n), "α {alpha_deg}: C_N {normal} vs {want_n}");
-        assert!(force.y.abs() < 1e-3 * force.length(), "α {alpha_deg}: {force}");
+fn cone_forces_match_taylor_maccoll_and_the_exact_normal_force_slope() {
+    // The 20° cone's axial force at zero incidence against Taylor-Maccoll's
+    // surface pressure (C_p 0.2458 at Mach 20, 0.2843 at Mach 3, γ 1.4:
+    // `tests/verify_drag.rs`'s solver), and its normal-force slope at small
+    // incidence (the base's suction is along the axis) against the exact
+    // inviscid cone values plotted by
+    // Syvertson & Dennis (NACA TN 3527, fig. 2, from Sims' tables: 1.68 per
+    // radian at Mach 3, 1.76 at Mach 10 for 20°, read from the figure
+    // ±0.01). Newtonian gives 0.2151 and 1.62. The tangent cone per cell
+    // overstates the slope at moderate Mach (measured +3.4 % at Mach 10,
+    // +11.5 % at Mach 3: each cell takes the cone of its own inclination,
+    // not the yawed cone's flow).
+    for (mach, cp_exact, slope_exact, slope_tol) in
+        [(20.0, 0.2458, 1.76, 0.05), (10.0, 0.2489, 1.76, 0.05), (3.0, 0.2843, 1.68, 0.12)]
+    {
+        let axial = |alpha_deg: f64| {
+            let a = alpha_deg.to_radians();
+            // Nose-first: the air moves along −Z, tilted toward −X.
+            let f = flow(DVec3::new(-math::sin(a), 0.0, -math::cos(a)), mach, 1e-5);
+            let (force, _) = aero_forces(cone(), &f, 0.8);
+            assert!(force.y.abs() < 1e-3 * force.length(), "α {alpha_deg}: {force}");
+            (-force.z / (f.q * math::PI), -force.x / (f.q * math::PI))
+        };
+        // The forebody's: less the base's suction (`base`, on the disc).
+        let c_a = axial(0.0).0 - base::pressure(mach);
+        let (_, c_n) = axial(2.0);
+        let slope = c_n / 2f64.to_radians();
+        println!(
+            "cone 20° M {mach}: C_A {c_a:.4} (Taylor-Maccoll {cp_exact}), C_Nα {slope:.3}/rad (exact {slope_exact})"
+        );
+        assert!((c_a / cp_exact - 1.0).abs() < 0.03, "M {mach}: C_A {c_a}");
+        assert!((slope / slope_exact - 1.0).abs() < slope_tol, "M {mach}: C_Nα {slope}");
     }
 }
 
@@ -328,7 +342,7 @@ fn the_bake_is_deterministic() {
 /// 2026-10-26: the Knudsen length became the maximum body diameter (was
 /// the bounding-sphere diameter); then the layer's 3D relief was baked;
 /// then the area and perimeter distributions came from the cells.
-const SPHERE_BAKE_HASH: u64 = 0xa09c_5df9_19c5_7322;
+const SPHERE_BAKE_HASH: u64 = 0xd537_b856_414c_ec85;
 
 /// A thin flat plate, `l` long along X, 2 m wide, 4 mm thick.
 fn plate(l: f64) -> AeroBake {

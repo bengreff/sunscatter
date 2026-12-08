@@ -13,12 +13,12 @@
 //!   the figures (±0.005).
 //! * **In the force model:** the craft's subsonic drag coefficient Cd₀
 //!   already holds its base drag (at the subsonic −C_pb), and the
-//!   pressure model fades from it to Newtonian between M 1.2 and 5
-//!   (Newtonian has no base suction). [`correction`] adds what is missing
-//!   so the base carries −C_pb(M)·q·A_base at every Mach number: none
-//!   subsonic, the transonic rise, the base drag that Newtonian leaves out
-//!   above M 5. Fins, a short afterbody or a jet change C_pb (TN 3819 figs.
-//!   19, 28): not modelled.
+//!   pressure model blends from it into the supersonic law between M 0.8
+//!   and 1.2 ([`super::supersonic_share`]; the law has no base suction).
+//!   [`correction`] adds what is missing so the base carries
+//!   −C_pb(M)·q·A_base at every Mach number: none subsonic, the transonic
+//!   rise, all of it from M 1.2. Fins, a short afterbody or a jet change
+//!   C_pb (TN 3819 figs. 19, 28): not modelled.
 //!
 //! [`DirSums::base`]: super::DirSums::base
 
@@ -61,9 +61,9 @@ pub fn pressure(mach: f64) -> f64 {
 }
 
 /// The share of the subsonic (Cd₀) model left in the pressure model at
-/// Mach `mach`: 1 to M 1.2, falling linearly to 0 at M 5.
+/// Mach `mach`: 1 to M 0.8, falling to 0 at M 1.2.
 pub fn subsonic_share(mach: f64) -> f64 {
-    ((super::HYPERSONIC_MACH - mach) / (super::HYPERSONIC_MACH - 1.2)).clamp(0.0, 1.0)
+    1.0 - super::supersonic_share(mach)
 }
 
 /// The base-pressure coefficient to add to the pressure model at Mach
@@ -93,7 +93,8 @@ mod tests {
             assert!((pressure(m + 1e-9) - pressure(m)).abs() < 1e-6, "M {m}");
         }
         assert_eq!(correction(0.3), 0.0);
-        assert!((correction(1.0) - 0.09).abs() < 1e-12);
+        assert!((correction(1.0) - (0.21 - 0.12 * 0.5)).abs() < 1e-12);
+        assert!((correction(1.2) - pressure(1.2)).abs() < 1e-12);
         assert!((correction(5.0) - 0.048).abs() < 1e-12);
     }
 }
