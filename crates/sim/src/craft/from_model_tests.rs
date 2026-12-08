@@ -185,7 +185,7 @@ fn a_builds_walls_are_destroyed_at_their_materials_destruction_temperature() {
         let adapter = b.part("adapter").unwrap();
         let skin = (b.primitives.iter().zip(&b.primitive_part))
             .find(|(_, &p)| p == adapter)
-            .and_then(|(q, _)| q.skin.clone())
+            .and_then(|(q, _)| q.skin)
             .unwrap();
         assert_eq!(skin.max_k, Some(table.get("al-7075").unwrap().destruction_k), "{name}: the adapter's aluminium");
     }
